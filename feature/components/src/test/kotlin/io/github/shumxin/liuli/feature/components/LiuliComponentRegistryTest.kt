@@ -25,12 +25,15 @@ class LiuliComponentRegistryTest {
     assertTrue(all[4].aligned)
     assertEquals("card", all[5].id)
     assertTrue(all[5].aligned)
+    assertEquals("button-group", all[6].id)
+    assertTrue(all[6].aligned)
     assertNotNull(findLiuliComponentHeader("button"))
     assertNotNull(findLiuliComponentHeader("action-button"))
     assertNotNull(findLiuliComponentHeader("tabs"))
     assertNotNull(findLiuliComponentHeader("badge"))
     assertNotNull(findLiuliComponentHeader("slide-to-confirm"))
     assertNotNull(findLiuliComponentHeader("card"))
+    assertNotNull(findLiuliComponentHeader("button-group"))
   }
 
   @Test

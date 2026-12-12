@@ -77,6 +77,7 @@ internal object LiuliComponentRegistry {
       badgeCatalogSpec(),
       slideToConfirmCatalogSpec(),
       cardCatalogSpec(),
+      buttonGroupCatalogSpec(),
       switchSpec(),
       sliderSpec(),
       selectionInputsSpec(),
@@ -95,7 +96,7 @@ internal object LiuliComponentRegistry {
 
 private fun switchSpec(): LiuliComponentSpec = LiuliComponentSpec(
   id = "switch",
-  indexLabel = "07",
+  indexLabel = "08",
   verb = "FLIP",
   name = "LiuliSwitch",
   category = LiuliComponentCategory.Selection,
