@@ -109,7 +109,10 @@ fun Modifier.liuliSurface(
   }
 
   // Idle de-isolation: only retain the offscreen backdrop layer when actively sampling it.
-  val needsBackdrop = resolvedBackdrop != null && effectiveTier != LiuliRenderTier.ScrimFallback
+  // Tinted material paints its own sculpted color without reading the backdrop behind it.
+  val needsBackdrop = resolvedBackdrop != null &&
+    !style.isTintedMaterial &&
+    effectiveTier != LiuliRenderTier.ScrimFallback
   RetainLiuliBackdrop(if (needsBackdrop) resolvedBackdrop else null)
 
   this then LiuliSurfaceElement(
@@ -254,16 +257,22 @@ private class LiuliSurfaceNode(
     val radiusPx = params.shape.resolveRadiusPx(size, this)
 
     // 1. Lightweight single-pass soft outer shadow drawn outside the glass silhouette
+    // Dynamically deepens & softens on press (matches liquid-glass glass-layer.tsx)
     if (!params.insideGlass && params.style.shadowElevation > 0.dp) {
       drawSoftLiuliShadow(
         radiusPx = radiusPx,
         elevationPx = params.style.shadowElevation.toPx(),
         isDark = params.isDark,
+        pressProgress = params.interactiveState?.pressProgress ?: 0f,
       )
     }
 
     // 2. Render glass backdrop according to resolved tier
-    val sampleBackdrop = params.backdrop?.takeUnless { it.isRecording }
+    val sampleBackdrop = if (params.style.isTintedMaterial) {
+      null
+    } else {
+      params.backdrop?.takeUnless { it.isRecording }
+    }
     val sourceLayer = sampleBackdrop?.graphicsLayer
     val coords = consumerCoords
     val relativeOffset = if (sampleBackdrop != null && coords != null) {
@@ -274,6 +283,7 @@ private class LiuliSurfaceNode(
 
     val renderedGpuBackdrop = when {
       params.tier == LiuliRenderTier.FullAgsl &&
+        !params.style.isTintedMaterial &&
         sourceLayer != null &&
         relativeOffset != null &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
@@ -290,6 +300,7 @@ private class LiuliSurfaceNode(
       }
 
       params.tier == LiuliRenderTier.BlurFallback &&
+        !params.style.isTintedMaterial &&
         sourceLayer != null &&
         relativeOffset != null &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
@@ -391,6 +402,7 @@ private class LiuliSurfaceNode(
         blurRadiusPx = blurPx * scale,
         refractionBandPx = bandPx * scale,
         refractionStrength = if (exceedsVast) 0f else params.style.optics.refractionStrength,
+        borderWidthPx = params.style.borderWidth.toPx(),
         style = params.style,
         isDark = params.isDark,
         performanceMode = params.performanceMode,
@@ -476,14 +488,30 @@ private class LiuliSurfaceNode(
     val brush = standaloneBrush ?: return false
 
     val isDark = params.isDark
-    val surfaceBg = if (isDark) Color(0xFF141720) else Color(0xFFF0F3F8)
+    val surfaceBg = if (params.style.surfaceColor != Color.Unspecified) {
+      params.style.surfaceColor
+    } else if (isDark) {
+      Color(0xFF0F1117)
+    } else {
+      Color(0xFFFFFFFF)
+    }
     val tint = params.style.tintColor
     val bodyCol = if (tint != Color.Unspecified && tint.alpha > 0.01f) {
-      tint.copy(alpha = tint.alpha.coerceIn(0.74f, 0.96f))
+      if (params.style.isTintedMaterial) {
+        tint.copy(alpha = tint.alpha.coerceIn(0.85f, 1f))
+      } else {
+        tint.copy(alpha = tint.alpha.coerceIn(0.74f, 0.96f))
+      }
     } else if (isDark) {
-      Color(0xFF282E3D).copy(alpha = 0.88f)
+      Color(0xFF232734).copy(alpha = 0.92f)
     } else {
-      Color(0xFFFFFFFF).copy(alpha = 0.86f)
+      Color(0xFFFFFFFF).copy(alpha = 0.92f)
+    }
+    val borderCol = params.style.borderColor
+    val borderWidthPx = if (borderCol != Color.Unspecified && borderCol.alpha > 0.005f) {
+      params.style.borderWidth.toPx()
+    } else {
+      0f
     }
 
     val rimMode = when (params.style.rimStyle) {
@@ -494,7 +522,7 @@ private class LiuliSurfaceNode(
     val press = params.interactiveState?.pressProgress ?: 0f
     val touchOrigin = params.interactiveState?.touchOrigin ?: Offset(0.5f, 0.5f)
     val glow = params.interactiveState?.glowProgress ?: 0f
-    val glowRadius = params.interactiveState?.glowRadius ?: 0.75f
+    val glowRadius = params.interactiveState?.glowRadius ?: 1.65f
     val glowOrigin = params.interactiveState?.glowOrigin ?: Offset(0.5f, 0.5f)
     val optics = params.style.optics
 
@@ -502,15 +530,24 @@ private class LiuliSurfaceNode(
     shader.setFloatUniform("cornerRadius", radiusPx)
     shader.setFloatUniform("bodyColor", bodyCol.red, bodyCol.green, bodyCol.blue, bodyCol.alpha)
     shader.setFloatUniform("surfaceColor", surfaceBg.red, surfaceBg.green, surfaceBg.blue, 1f)
+    if (borderWidthPx > 0f) {
+      shader.setFloatUniform("borderColor", borderCol.red, borderCol.green, borderCol.blue, borderCol.alpha)
+      shader.setFloatUniform("borderWidth", borderWidthPx)
+    } else {
+      shader.setFloatUniform("borderColor", 0f, 0f, 0f, 0f)
+      shader.setFloatUniform("borderWidth", 0f)
+    }
+    shader.setFloatUniform("edgeClear", 0.20f)
     shader.setFloatUniform("isDark", if (isDark) 1f else 0f)
     shader.setIntUniform("rimStyle", rimMode)
     shader.setFloatUniform("rimIntensity", optics.rimIntensity)
+    shader.setFloatUniform("fresnelIntensity", optics.fresnelIntensity)
     shader.setFloatUniform("innerShade", optics.innerShade)
     shader.setFloatUniform("causticStrength", optics.causticStrength)
     shader.setFloatUniform("pressProgress", press.coerceIn(0f, 1f))
     shader.setFloatUniform("touchOrigin", touchOrigin.x, touchOrigin.y)
     shader.setFloatUniform("glowProgress", glow.coerceIn(0f, 1f))
-    shader.setFloatUniform("glowRadius", glowRadius.coerceIn(0.25f, 3f))
+    shader.setFloatUniform("glowRadius", glowRadius.coerceIn(0.25f, 6f))
     shader.setFloatUniform("glowOrigin", glowOrigin.x, glowOrigin.y)
     shader.setFloatUniform("highContrast", if (params.accessibility.highContrast) 1f else 0f)
 
@@ -619,7 +656,12 @@ private class LiuliSurfaceNode(
 
     val tint = params.style.tintColor
     if (tint != Color.Unspecified && tint.alpha > 0.001f) {
-      drawRect(tint.copy(alpha = (tint.alpha * if (reduceTransparency) 0.35f else 0.75f).coerceIn(0f, 0.9f)))
+      val tintAlpha = if (params.style.isTintedMaterial) {
+        tint.alpha.coerceIn(0.85f, 1f)
+      } else {
+        (tint.alpha * if (reduceTransparency) 0.35f else 0.75f).coerceIn(0f, 0.9f)
+      }
+      drawRect(tint.copy(alpha = tintAlpha))
     }
 
     if (!reduceTransparency) {
@@ -649,43 +691,58 @@ private class LiuliSurfaceNode(
       )
     }
 
-    val strokeAlpha = when {
-      params.accessibility.highContrast -> if (isDark) 0.48f else 0.36f
-      reduceTransparency -> if (isDark) 0.18f else 0.14f
-      else -> if (isDark) 0.26f else 0.65f
+    val explicitBorder = params.style.borderColor
+    if (explicitBorder != Color.Unspecified && explicitBorder.alpha > 0.005f) {
+      drawPath(
+        path = clipPath,
+        color = explicitBorder,
+        style = Stroke(width = max(1f, params.style.borderWidth.toPx())),
+      )
+    } else {
+      val strokeAlpha = when {
+        params.accessibility.highContrast -> if (isDark) 0.48f else 0.36f
+        reduceTransparency -> if (isDark) 0.18f else 0.14f
+        else -> if (isDark) 0.26f else 0.65f
+      }
+      val strokeWidth = if (params.accessibility.highContrast) 1.5.dp.toPx() else max(1f, 0.75.dp.toPx())
+      drawPath(
+        path = clipPath,
+        brush = Brush.verticalGradient(
+          colors = listOf(
+            Color.White.copy(alpha = strokeAlpha),
+            Color.White.copy(alpha = strokeAlpha * 0.30f),
+            Color.White.copy(alpha = strokeAlpha * 0.55f),
+          )
+        ),
+        style = Stroke(width = strokeWidth),
+      )
     }
-    val strokeWidth = if (params.accessibility.highContrast) 1.5.dp.toPx() else max(1f, 0.75.dp.toPx())
-    drawPath(
-      path = clipPath,
-      brush = Brush.verticalGradient(
-        colors = listOf(
-          Color.White.copy(alpha = strokeAlpha),
-          Color.White.copy(alpha = strokeAlpha * 0.30f),
-          Color.White.copy(alpha = strokeAlpha * 0.55f),
-        )
-      ),
-      style = Stroke(width = strokeWidth),
-    )
   }
 
   private fun ContentDrawScope.drawSoftLiuliShadow(
     radiusPx: Float,
     elevationPx: Float,
     isDark: Boolean,
+    pressProgress: Float = 0f,
   ) {
-    // Use native RRect with Blur.NORMAL so Skia hits its zero-allocation analytic
-    // GrRRectBlurEffect GPU shader while avoiding Blur.OUTER's hollow bottom crescent gap.
-    val blurPx = (elevationPx * 1.15f).coerceIn(5f, 32f)
+    // Calibrated to liquid-glass glass-layer.tsx:
+    // Resting shadow is tighter & subtler; pressing lifts the shadow (opacity 0.55->1.0, blur 0.6->1.0, offset 0.5->1.0).
+    val p = pressProgress.coerceIn(0f, 1f)
+    val blurFactor = 0.60f + 0.40f * p
+    val alphaFactor = 0.55f + 0.45f * p
+    val offsetFactor = 0.50f + 0.50f * p
+
+    val blurPx = (elevationPx * 1.35f * blurFactor).coerceIn(5f, 38f)
     if (cachedShadowBlurPx != blurPx) {
       cachedShadowBlurPx = blurPx
       shadowPaint.maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
     }
-    val alpha = if (isDark) 0.28f else 0.12f
-    shadowPaint.color = Color.Black.copy(alpha = alpha).toArgb()
+    val baseAlpha = if (isDark) 0.34f else 0.19f
+    shadowPaint.color = Color.Black.copy(alpha = (baseAlpha * alphaFactor).coerceIn(0f, 0.48f)).toArgb()
 
-    val yOff = elevationPx * 0.34f
+    val yOff = elevationPx * 0.48f * offsetFactor
     val insetX = (elevationPx * 0.12f).coerceAtMost(size.width * 0.10f)
-    val insetTop = (elevationPx * 0.12f).coerceAtMost(size.height * 0.15f)
+    val insetTop = (elevationPx * 0.24f).coerceAtMost(size.height * 0.28f)
     val shadowRadius = (radiusPx - insetX * 0.5f).coerceAtLeast(0f)
     drawIntoCanvas { canvas ->
       canvas.nativeCanvas.drawRoundRect(

@@ -143,6 +143,7 @@ internal object LiuliRenderEffectFactory {
     blurRadiusPx: Float,
     refractionBandPx: Float,
     refractionStrength: Float,
+    borderWidthPx: Float,
     style: LiuliStyle,
     isDark: Boolean,
     performanceMode: LiuliPerformanceMode,
@@ -173,13 +174,14 @@ internal object LiuliRenderEffectFactory {
         }
         val resolvedTint = if (style.tintColor == Color.Unspecified) {
           when (style.variant) {
-            LiuliVariant.Clear -> if (isDark) Color(0x0EFFFFFF) else Color(0x14FFFFFF)
-            LiuliVariant.Control -> if (isDark) Color(0x14FFFFFF) else Color(0x1EFFFFFF)
-            LiuliVariant.Regular -> if (isDark) Color(0x1EFFFFFF) else Color(0x2EFFFFFF)
+            LiuliVariant.Clear -> if (isDark) Color(0x0E000000) else Color(0x14FFFFFF)
+            LiuliVariant.Control -> if (isDark) Color(0x52000000) else Color(0x70FFFFFF)
+            LiuliVariant.Regular -> if (isDark) Color(0x28000000) else Color(0x40FFFFFF)
           }
         } else {
           style.tintColor
         }
+        val resolvedBorder = style.borderColor
 
         shader.setFloatUniform("contentSize", contentWidthPx, contentHeightPx)
         shader.setFloatUniform("resolution", resolutionWidthPx, resolutionHeightPx)
@@ -190,6 +192,7 @@ internal object LiuliRenderEffectFactory {
           "refractionStrength",
           if (performanceMode.allowRefraction) refractionStrength else 0f,
         )
+        shader.setFloatUniform("magnify", optics.magnify.coerceIn(0f, 0.25f))
         shader.setFloatUniform("dispersion", optics.dispersion)
         shader.setIntUniform("dispersionMode", dispersionMode)
         shader.setFloatUniform("saturation", optics.saturation)
@@ -200,6 +203,19 @@ internal object LiuliRenderEffectFactory {
           resolvedTint.blue,
           resolvedTint.alpha,
         )
+        if (resolvedBorder != Color.Unspecified && resolvedBorder.alpha > 0.005f) {
+          shader.setFloatUniform(
+            "borderColor",
+            resolvedBorder.red,
+            resolvedBorder.green,
+            resolvedBorder.blue,
+            resolvedBorder.alpha,
+          )
+          shader.setFloatUniform("borderWidth", borderWidthPx * inputScale)
+        } else {
+          shader.setFloatUniform("borderColor", 0f, 0f, 0f, 0f)
+          shader.setFloatUniform("borderWidth", 0f)
+        }
         shader.setFloatUniform("scrimOpacity", style.scrimOpacity)
         shader.setFloatUniform("separatesTint", if (style.separatesTint) 1f else 0f)
         shader.setFloatUniform("isDark", if (isDark) 1f else 0f)
@@ -215,7 +231,7 @@ internal object LiuliRenderEffectFactory {
         shader.setFloatUniform("pressProgress", pressProgress.coerceIn(0f, 1f))
         shader.setFloatUniform("touchOrigin", touchOrigin.x, touchOrigin.y)
         shader.setFloatUniform("glowProgress", glowProgress.coerceIn(0f, 1f))
-        shader.setFloatUniform("glowRadius", glowRadius.coerceIn(0.25f, 3f))
+        shader.setFloatUniform("glowRadius", glowRadius.coerceIn(0.25f, 6f))
         shader.setFloatUniform("glowOrigin", glowOrigin.x, glowOrigin.y)
         shader.setFloatUniform("highContrast", if (accessibility.highContrast) 1f else 0f)
 

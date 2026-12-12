@@ -23,10 +23,13 @@ object LiuliShaders {
     uniform float cornerRadius;
     uniform float refractionBand;
     uniform float refractionStrength;
+    uniform float magnify;
     uniform float dispersion;
     uniform int dispersionMode;
     uniform float saturation;
     uniform float4 tintColor;
+    uniform float4 borderColor;
+    uniform float borderWidth;
     uniform float scrimOpacity;
     uniform float separatesTint;
     uniform float isDark;
@@ -79,89 +82,111 @@ object LiuliShaders {
       return content.eval(c);
     }
 
-    half3 applyColorAndTint(half3 rgb, float edgeFactor) {
+    // Zero-transcendental sRGB-space darkening matching linear k^(1/2.2) within <0.2%
+    float srgbDim(float k) {
+      float c = clamp(k, 0.0, 1.0);
+      float s1 = sqrt(c);
+      float s2 = sqrt(s1);
+      return mix(s1, s2, 0.18);
+    }
+
+    // Fast rational bell curve approximating exp(-x^2) with zero transcendentals
+    float fastGauss(float x) {
+      float x2 = x * x;
+      return 1.0 / (1.0 + x2 + 0.5 * x2 * x2);
+    }
+
+    // Saturation & neutral scrim before glass optics (matches liquid-glass order)
+    half3 applySaturationAndScrim(half3 rgb) {
       half luma = dot(rgb, half3(0.2126, 0.7152, 0.0722));
       rgb = clamp(mix(half3(luma), rgb, half(saturation)), half3(0.0), half3(1.0));
       if (scrimOpacity > 0.001) {
         half3 neutral = (isDark > 0.5) ? half3(0.09, 0.10, 0.12) : half3(0.98, 0.98, 1.0);
         rgb = mix(rgb, neutral, half(clamp(scrimOpacity, 0.0, 0.95)));
       }
+      return rgb;
+    }
+
+    // Top reflection darkening calibrated to liquid-glass engine.ts (uTopRefl = 0.30, uTopBase = 0.02):
+    // cool subtle upper-left tinting giving clear & white glass its thick crystal dome depth.
+    half3 applyTopReflection(half3 rgb, float2 p, float2 halfSize) {
+      float ny = p.y / max(halfSize.y, 1.0);
+      float nx = p.x / max(halfSize.x, 1.0);
+      float top = (1.0 - smoothstep(-0.05, 0.75, ny)) * (1.0 - nx * 0.12) * 0.18 + 0.02;
+      half dRG = half(srgbDim(1.0 - top));
+      half dB = half(srgbDim(1.0 - top * 0.72));
+      return rgb * half3(dRG, dRG, dB);
+    }
+
+    // Clear-glass tint cover applied AFTER top reflection and BEFORE inner bevel shading & rim
+    // (exact liquid-glass engine.ts line 1540: tint = 1.0 fully covers backdrop in light & dark mode)
+    half3 applyClearTint(half3 rgb) {
       if (tintColor.a > 0.001) {
-        // Jewel edge thinning: strong tints thin ~22% along the outer curved bevel
-        float edgeThin = (tintColor.a > 0.30) ? (1.0 - edgeFactor * 0.22) : 1.0;
-        float baseA = tintColor.a * edgeThin;
-        half tMix = half((separatesTint > 0.5 && isDark > 0.5) ? baseA * 0.86 : baseA);
-        rgb = mix(rgb, half3(tintColor.rgb), clamp(tMix, half(0.0), half(0.94)));
+        rgb = mix(rgb, half3(tintColor.rgb), clamp(half(tintColor.a), half(0.0), half(1.0)));
       }
       return rgb;
     }
 
-    // Zero-transcendental sRGB-space darkening matching linear k^(1/2.2) within <0.2%
-    float srgbDim(float k) {
-      float c = clamp(k, 0.0, 1.0);
-      return mix(c, sqrt(c), 0.91);
-    }
-
-    // Convex dome overhead studio lighting: luminous glossy upper dome + rich lower curvature roll-off
-    // (Light-from-above polarity makes every button read as plump & convex rather than sunken/concave)
-    half3 applyConvexDomeLight(half3 rgb, float2 p, float2 halfSize, float depthIn, float bevel) {
-      float ny = p.y / max(halfSize.y, 1.0);
-      float nx = p.x / max(halfSize.x, 1.0);
-
-      // Soft overhead specular dome sheen peaking on the upper curved shoulder (ny in -0.85..0.15)
-      float upperZone = 1.0 - smoothstep(-0.78, 0.28, ny);
-      float horizCurve = clamp(1.0 - nx * nx * 0.28, 0.65, 1.0);
-      float edgeFade = smoothstep(0.0, max(bevel * 0.24, 2.0), depthIn);
-      float topSheen = upperZone * horizCurve * mix(0.65, 1.0, edgeFade);
-      float sheenStrength = (isDark > 0.5) ? 0.11 : ((tintColor.a > 0.30) ? 0.16 : 0.12);
-      rgb = mix(rgb, half3(1.0), half(topSheen * sheenStrength));
-
-      // Gentle underside curvature roll-off along the lower dome turning away from overhead light
-      float lowerZone = smoothstep(-0.05, 0.95, ny);
-      float undersideAmt = lowerZone * ((isDark > 0.5) ? 0.08 : ((tintColor.a > 0.30) ? 0.13 : 0.06));
-      float underMul = srgbDim(1.0 - undersideAmt);
-      return rgb * half(underMul);
-    }
-
-    // Convex bevel depth shading: subtle shading on the lower/side bevel turning away from overhead light
-    half3 applyConvexBevelDepth(half3 rgb, float2 outNormal, float depthIn, float bevel) {
-      if (innerShade <= 0.002 || depthIn >= bevel) {
+    // 3-layer multiplicative inner bevel depth shading (exact liquid-glass engine.ts lines 1571-1582):
+    // 1. innerBand (narrow crisp inner groove along top/left lip)
+    // 2. deepBand (volumetric left bevel shadow)
+    // 3. ring (concave internal refraction ring peaking at 45% bevel depth)
+    half3 applyInnerBevelShading(half3 rgb, float2 outNormal, float depthIn, float bevel) {
+      if (innerShade <= 0.002 || depthIn >= bevel * 0.96) {
         return rgb;
       }
-      float down = max(outNormal.y, 0.0);
-      float left = max(-outNormal.x, 0.0);
-      float right = max(outNormal.x, 0.0);
+      float up = clamp(-outNormal.y, 0.0, 1.0);
+      float right = clamp(outNormal.x, 0.0, 1.0);
+      float left = clamp(-outNormal.x, 0.0, 1.0);
+      float down = clamp(outNormal.y, 0.0, 1.0);
 
-      // Subtle roll-off concentrated on lower bevel and curved side walls (never darkening the top!)
-      float lowerRimBand = smoothstep(bevel * 0.36, bevel * 0.04, depthIn);
-      float sideCurve = smoothstep(bevel * 0.68, bevel * 0.08, depthIn);
-      float k1 = srgbDim(1.0 - lowerRimBand * (down * 0.85 + right * 0.28 + left * 0.20) * innerShade * 1.45);
-      float k2 = srgbDim(1.0 - sideCurve * (down * 0.45 + right * 0.22 + left * 0.18) * innerShade * 0.85);
-      float shadeMul = clamp(k1 * k2, 0.82, 1.0);
-      float toneWeight = (isDark > 0.5) ? 0.78 : 1.0;
-      return rgb * half(mix(1.0, shadeMul, toneWeight));
+      float innerBand = 1.0 - smoothstep(bevel * 0.024, bevel * 0.19, depthIn);
+      float k1 = srgbDim(1.0 - innerBand * (up + left * 0.60 + right * 0.30 + down * 0.15) * innerShade * 2.2);
+
+      float deepBand = 1.0 - smoothstep(bevel * 0.13, bevel * 0.73, depthIn);
+      float k2 = srgbDim(1.0 - deepBand * left * innerShade * 2.0);
+
+      float hx = (bevel * 0.45 - depthIn) / max(bevel * 0.26, 1.0);
+      float ring = fastGauss(hx);
+      float k3 = srgbDim(1.0 - ring * (right * 0.90 + up * 0.50 + left * 0.40 + down * 0.30) * innerShade * 1.5);
+
+      return rgb * half(k1 * k2 * k3);
     }
 
-    // Dual-layer press lighting:
-    // 1. GLOW (injected internal light bloom persisting & expanding after release, saturation-preserving)
-    // 2. LIGHT (soft pointer-held white highlight following the active touch point)
+    // Dual-layer press lighting calibrated to liquid-glass engine.ts (GLOW + LIGHT):
+    // 1. GLOW: luminance-preserving lift L^(1/(1+glow)) / L (piecewise sqrt, zero transcendentals),
+    //    keeping black black and white white while richly brightening colored glass.
+    // 2. LIGHT: anchored linear radial white highlight at the press landing point.
     half3 applyPressGlow(half3 rgb, float2 local) {
-      float refDim = max(min(resolution.x, resolution.y), 1.0);
+      float refH = max(min(resolution.x, resolution.y), 1.0);
       if (glowProgress > 0.004) {
         float2 gPx = glowOrigin * resolution;
-        float dG = length(local - gPx) / max(refDim * max(glowRadius, 0.25), 1.0);
-        float gFall = clamp(1.0 - dG * 0.72, 0.0, 1.0);
-        float glow = gFall * gFall * glowProgress;
-        half liftGain = half(1.0 + glow * ((isDark > 0.5) ? 0.50 : 0.34));
-        half specAdd = half(glow * ((isDark > 0.5) ? 0.14 : 0.16));
-        rgb = clamp(rgb * liftGain + half3(specAdd), half3(0.0), half3(1.0));
+        float2 gd = (local - gPx) / max(refH * max(glowRadius, 0.25), 1.0);
+        float d2 = dot(gd, gd);
+        float glowHere = (glowProgress * 3.55) / (1.0 + d2 + 0.5 * d2 * d2);
+        if (glowHere > 0.005) {
+          float glassL = max(float(dot(rgb, half3(0.2126, 0.7152, 0.0722))), 0.002);
+          float e = 1.0 / (1.0 + glowHere);
+          float s1 = sqrt(glassL);
+          float s2 = sqrt(s1);
+          float liftedL;
+          if (e >= 0.5) {
+            liftedL = mix(glassL, s1, (1.0 - e) * 2.0);
+          } else if (e >= 0.25) {
+            liftedL = mix(s1, s2, (0.5 - e) * 4.0);
+          } else {
+            liftedL = mix(s2, 1.0, (0.25 - e) * 4.0);
+          }
+          rgb = clamp(rgb * half(liftedL / glassL), half3(0.0), half3(1.0));
+        }
       }
       if (pressProgress > 0.004) {
         float2 touchPx = touchOrigin * resolution;
-        float dTouch = length(local - touchPx) / refDim;
-        float lFall = clamp(1.0 - dTouch * 0.90, 0.0, 1.0);
-        float lightAmt = lFall * lFall * pressProgress * ((isDark > 0.5) ? 0.16 : 0.24);
-        rgb = clamp(mix(rgb, half3(1.0), half(lightAmt)), half3(0.0), half3(1.0));
+        float span = clamp(0.90 * max(resolution.x, resolution.y), refH * 0.90, max(refH * 4.5, 180.0));
+        float fall = max(1.0 - length(local - touchPx) / max(span, 1.0), 0.0);
+        float strength = (isDark > 0.5) ? 0.16 : 0.30;
+        float white = clamp(fall * pressProgress * strength, 0.0, 1.0);
+        rgb = mix(rgb, half3(1.0), half(white));
       }
       return rgb;
     }
@@ -196,26 +221,37 @@ object LiuliShaders {
       }
       half alphaMask = half(clamp(0.5 - dist, 0.0, 1.0));
 
-      float minHalf = min(halfSize.x, halfSize.y);
-      float bevel = max(minHalf * 0.92, 6.0);
-      float band = max(min(refractionBand, minHalf * 0.46), 2.0);
+      // Design-unit calibration (DESIGN_HEIGHT = 120 in liquid-glass):
+      // Bevel scales cleanly with button height, capped on large chrome surfaces.
+      float minDim = min(resolution.x, resolution.y);
+      float minHalf = minDim * 0.5;
+      float refDim = min(minDim, max(refractionBand * 3.8, 120.0));
+      float unit = max(refDim / 120.0, 0.25);
+      float bevelFull = mix(50.4, 62.0, pressProgress) * unit;
+      float isPill = step(minHalf - 1.5, cornerRadius);
+      float bevel = (isPill > 0.5) ? bevelFull : min(bevelFull, max(cornerRadius * 1.2, 4.0));
+      float band = max(min(bevelFull * 0.35, minHalf * 0.48), 2.0);
       float depthIn = max(-dist, 0.0);
 
-      // Subtle convex lens dome magnification (bulging center ~5% toward viewer on small/medium glass)
-      float domeT = clamp(depthIn / bevel, 0.0, 1.0);
-      float domeH = sqrt(max((2.0 - domeT) * domeT, 0.0));
-      float magFactor = (refractionStrength > 0.01) ? clamp(refractionStrength * 0.085, 0.0, 0.075) : 0.0;
-      float2 magCoord = fragCoord - p * (magFactor * domeH);
+      // Height profile matching liquid-glass: t = (depthIn/bevel)^(1/1.4) ≈ mix(s, sqrt(s), 0.42)
+      float bt = clamp(depthIn / max(bevel, 1.0), 0.0, 1.0);
+      float ht = mix(bt, sqrt(bt), 0.42);
+      float hVal = sqrt(max(1.0 - (1.0 - ht) * (1.0 - ht), 0.0));
 
-      // Early-out 2: Convex glass interior — 1 magnified texture fetch + convex dome lighting!
+      float2 magCoord = (magnify > 0.001)
+        ? (fragCoord - p * (magnify * hVal / (1.0 + magnify * hVal)))
+        : fragCoord;
+
+      // Early-out 2: Flat glass interior — 1 texture fetch + algebraic bevel depth & press lighting!
       if (depthIn >= band) {
         half4 centerSample = sampleClamped(magCoord);
-        half3 rgb = applyColorAndTint(centerSample.rgb, 0.0);
-        rgb = applyConvexDomeLight(rgb, p, halfSize, depthIn, bevel);
-        if (depthIn < bevel && innerShade > 0.002) {
-          float fieldR0 = clamp(max(cornerRadius, band * 0.76), 0.0, minHalf);
+        half3 rgb = applySaturationAndScrim(centerSample.rgb);
+        rgb = applyTopReflection(rgb, p, halfSize);
+        rgb = applyClearTint(rgb);
+        if (depthIn < bevel * 0.92 && innerShade > 0.002) {
+          float fieldR0 = clamp(max(cornerRadius, band), 0.0, minHalf);
           float2 outN0 = gradSdRoundedRect(p, halfSize, fieldR0);
-          rgb = applyConvexBevelDepth(rgb, outN0, depthIn, bevel);
+          rgb = applyInnerBevelShading(rgb, outN0, depthIn, bevel);
         }
         if (pressProgress > 0.004 || glowProgress > 0.004) {
           rgb = applyPressGlow(rgb, local);
@@ -224,22 +260,24 @@ object LiuliShaders {
         return half4(rgb * alphaMask, alphaMask);
       }
 
-      // Edge band: analytic outward normal with anti-seam radius clamp
-      float fieldR = clamp(max(cornerRadius, band * 0.76), 0.0, minHalf);
+      // Edge band: analytic outward normal; square corners use fieldR >= band to avoid diagonal seams
+      float fieldR = clamp(max(cornerRadius, band), 0.0, minHalf);
       float2 outNormal = gradSdRoundedRect(p, halfSize, fieldR);
 
-      // Circular Snell-bevel refraction curve combined with convex dome magnification
-      float t = clamp(depthIn / band, 0.0, 1.0);
-      float u = 1.0 - t;
-      float bezelCurve = 1.0 - sqrt(max((2.0 - t) * t, 0.0));
-      float cubicEdge = u * u * u;
-      float combinedProfile = mix(bezelCurve, cubicEdge, 0.28);
+      float bendDepth = (isPill > 0.5)
+        ? depthIn
+        : max(-sdRoundedRect(p, halfSize, fieldR), 0.0);
+      float bendEdge = 1.0 - smoothstep(0.0, band, bendDepth);
+      // Approximates bendEdge^1.6 within <0.004 with zero transcendentals
+      float edgeCurve = bendEdge * sqrt(bendEdge) * mix(1.0, bendEdge, 0.14);
 
-      float pull = combinedProfile * band * refractionStrength * (1.0 + pressProgress * 0.16);
+      // Liquid-glass refraction pull: lerp(44, 37, press) design units at the rim
+      float refractPx = mix(44.0, 37.0, pressProgress) * unit * refractionStrength;
+      float pull = edgeCurve * refractPx;
       float2 baseCoord = magCoord - outNormal * pull;
 
       // Chromatic dispersion with early-exit when spread < 0.5px
-      float2 spread = outNormal * pull * dispersion * 0.26;
+      float2 spread = outNormal * pull * (dispersion * 0.35);
       half4 glass;
       if (dispersionMode == 0 || dot(spread, spread) < 0.25) {
         glass = sampleClamped(baseCoord);
@@ -263,69 +301,72 @@ object LiuliShaders {
         glass = half4(rCh, gCh, bCh, d.a);
       }
 
-      half3 rgb = applyColorAndTint(glass.rgb, u);
-      rgb = applyConvexDomeLight(rgb, p, halfSize, depthIn, bevel);
-      rgb = applyConvexBevelDepth(rgb, outNormal, depthIn, bevel);
+      half3 rgb = applySaturationAndScrim(glass.rgb);
+      rgb = applyTopReflection(rgb, p, halfSize);
+      rgb = applyClearTint(rgb);
+      rgb = applyInnerBevelShading(rgb, outNormal, depthIn, bevel);
 
-      float up = max(-outNormal.y, 0.0);
-      float down = max(outNormal.y, 0.0);
-      float left = max(-outNormal.x, 0.0);
-      float right = max(outNormal.x, 0.0);
+      float up = clamp(-outNormal.y, 0.0, 1.0);
+      float right = clamp(outNormal.x, 0.0, 1.0);
+      float left = clamp(-outNormal.x, 0.0, 1.0);
+      float down = clamp(outNormal.y, 0.0, 1.0);
 
       // Surroundings rim mirror reflection in outermost 58% of edge band
       half3 bounceCol = half3(1.0);
-      if (mirrorStrength > 0.005 && t < 0.58) {
-        float m = 1.0 - t / 0.58;
+      if (mirrorStrength > 0.005 && depthIn < band * 0.72) {
+        float m = 1.0 - depthIn / max(band * 0.72, 1.0);
         float rimWeight = m * m;
-        float look = min(band * 0.85, max(layerOffset.x, layerOffset.y) * 0.78);
+        float look = min(band * 0.90, max(layerOffset.x, layerOffset.y) * 0.78);
         half3 outsideCol = sampleClamped(fragCoord + outNormal * look).rgb;
         half outMax = max(max(outsideCol.r, outsideCol.g), outsideCol.b);
-        bounceCol = mix(half3(1.0), outsideCol / max(outMax, half(0.001)), smoothstep(half(0.10), half(0.55), outMax) * half(0.55));
-        half3 diffColor = max(outsideCol - glass.rgb * half(0.45), half3(0.0));
-        rgb = mix(rgb, clamp(rgb + diffColor * half(0.62), half3(0.0), half3(1.0)), half(rimWeight * mirrorStrength));
+        bounceCol = mix(half3(1.0), outsideCol / max(outMax, half(0.001)), smoothstep(half(0.08), half(0.50), outMax) * half(0.65));
+        half3 diffColor = max(outsideCol - glass.rgb * half(0.55), half3(0.0));
+        rgb = mix(rgb, clamp(rgb + diffColor * half(0.58), half3(0.0), half3(1.0)), half(rimWeight * mirrorStrength));
       }
 
-      // 4th-order Fresnel grazing sheen (zero transcendentals)
-      float nz = sqrt(max(1.0 - min(combinedProfile * combinedProfile * 0.88, 0.96), 0.04));
-      float f1 = 1.0 - nz;
-      float f2 = f1 * f1;
-      half fresnel = half(f2 * f2 * fresnelIntensity);
-      half3 envLight = (isDark > 0.5) ? half3(0.90, 0.94, 1.0) : half3(1.0);
-      rgb += envLight * fresnel * half((isDark > 0.5) ? 0.36 : 0.42);
+      // Studio inset rim light + 6th-order Fresnel (exact liquid-glass engine.ts lines 1585-1635)
+      float depth = clamp(1.0 - hVal, 0.0, 1.0);
+      float f2 = depth * depth;
+      float fresnel = f2 * f2 * f2;
 
-      // Crisp convex bevel specular rim right along the upper/side crest (zero dark outer lip!)
       if (rimStyle > 0 && rimIntensity > 0.005) {
-        float rimW = (highContrast > 0.5) ? 1.85 : 1.25;
-        float rimLine = 1.0 - smoothstep(0.0, rimW * 1.50, abs(depthIn - rimW * 0.85));
-        float gBand = clamp(1.0 - depthIn / max(band * 0.36, 4.5), 0.0, 1.0);
-        float innerGlow = gBand * gBand * gBand;
+        float rimW = max(1.1, unit) * ((highContrast > 0.5) ? 1.45 : 1.0);
+        float rimLine = 1.0 - smoothstep(0.0, rimW * 1.6, abs(depthIn - rimW * 1.8));
+        float fall = fastGauss(p.y / max(30.0 * unit, 1.0));
+        // Exact liquid-glass studio rim (engine.ts line 1589): right & left arcs + subtle bottom echo
+        float studio = right * right * fall * 0.90 + down * down * 0.20 + left * left * 0.55;
 
-        float directional;
+        float rimDir;
         if (rimStyle == 1) {
           float key = max(dot(outNormal, float2(-0.65, -0.76)), 0.0);
           float fill = max(dot(outNormal, float2(0.65, 0.76)), 0.0);
-          directional = 0.14 + 0.92 * max(key * key, 0.42 * fill * fill) + 0.28 * up * up;
+          rimDir = mix(studio, key * key * 0.90 + fill * fill * 0.55, 0.55);
         } else {
-          // Overhead convex catchlight: bright top & upper-left crest, gentle side wrap, subtle bottom echo
-          float topArc = up * up * 0.92 + left * left * 0.55 + right * right * 0.48 + down * down * 0.18;
-          directional = 0.12 + 0.92 * topArc;
+          rimDir = studio;
         }
 
+        half3 rimCol = mix(half3(1.0), bounceCol, half(down * 0.60));
+        rimCol = mix(rimCol, bounceCol * half(0.60), half(left * 0.85));
         float rimBoost = (highContrast > 0.5) ? 1.35 : 1.0;
-        float baseShine = (isDark > 0.5) ? 0.66 : 0.92;
-        half3 rimTint = mix(half3(1.0), bounceCol, half(down * 0.45 + right * 0.25));
-        half rimAmt = half(clamp((rimLine * 0.86 + innerGlow * 0.24 * up) * directional * rimIntensity * baseShine * rimBoost, 0.0, 0.94));
-        rgb = clamp(mix(rgb, rimTint, rimAmt * half(0.76)) + rimTint * rimAmt * half(0.28), half3(0.0), half3(1.0));
-      }
-
-      // Delicate warm internal caustic glint tucked inside the lower curve (subtle so top stays brighter)
-      if (causticStrength > 0.005) {
-        half caustic = half(smoothstep(0.68, 0.96, u) * down * causticStrength);
-        rgb += half3(1.0, 0.94, 0.88) * caustic * half((isDark > 0.5) ? 0.22 : 0.20);
+        float rimAmt = rimLine * rimDir * (0.55 * rimIntensity * rimBoost)
+          + fresnel * right * (0.02 * fresnelIntensity);
+        rgb = clamp(rgb + rimCol * half(rimAmt), half3(0.0), half3(1.0));
       }
 
       if (pressProgress > 0.004 || glowProgress > 0.004) {
         rgb = applyPressGlow(rgb, local);
+      }
+
+      // Warm bottom caustic (exact liquid-glass engine.ts line 1670)
+      if (causticStrength > 0.005) {
+        half caustic = half(smoothstep(0.72, 0.98, depth) * down * causticStrength);
+        rgb = clamp(rgb + half3(1.0, 0.92, 0.86) * caustic, half3(0.0), half3(1.0));
+      }
+
+      // Optional crisp flat border line just inside the glass edge (engine.ts line 1673)
+      if (borderColor.a > 0.005 && borderWidth > 0.1) {
+        float bMask = 1.0 - smoothstep(max(borderWidth - 0.75, 0.0), borderWidth + 0.75, depthIn);
+        rgb = mix(rgb, half3(borderColor.rgb), half(bMask * borderColor.a));
       }
 
       rgb = clamp(rgb + half3(ignDither(fragCoord) / 255.0), half3(0.0), half3(1.0));
@@ -334,19 +375,23 @@ object LiuliShaders {
   """
 
   /**
-   * Standalone 3D Liquid Glass AGSL shader requiring ZERO backdrop capture or GraphicsLayer.
-   * Used for inline buttons, chips, badges, and FABs placed inside cards/lists where live
-   * backdrop sampling is disabled — giving every tinted & neutral glass control the exact same
-   * 3D inner bevel depth, jewel edge thinning, inset studio rim, warm caustic, and backlit press glow.
+   * Standalone 3D sculpted Liquid Glass AGSL shader requiring ZERO backdrop capture or GraphicsLayer.
+   * Implements `liquid-glass`'s exact `material="tinted"` pipeline (`edgeClear = 0.2`, cool top
+   * reflection, 3-layer multiplicative inner bevel shading, inset studio rim line, luminance-preserving
+   * press GLOW + anchored LIGHT, warm bottom caustic, and optional crisp 1dp border).
    */
   const val LIULI_TINTED_GLASS_AGSL: String = """
     uniform float2 resolution;
     uniform float cornerRadius;
     uniform float4 bodyColor;
     uniform float4 surfaceColor;
+    uniform float4 borderColor;
+    uniform float borderWidth;
+    uniform float edgeClear;
     uniform float isDark;
     uniform int rimStyle;
     uniform float rimIntensity;
+    uniform float fresnelIntensity;
     uniform float innerShade;
     uniform float causticStrength;
     uniform float pressProgress;
@@ -374,6 +419,18 @@ object LiuliShaders {
       return s * ((w.x > w.y) ? float2(1.0, 0.0) : float2(0.0, 1.0));
     }
 
+    float srgbDim(float k) {
+      float c = clamp(k, 0.0, 1.0);
+      float s1 = sqrt(c);
+      float s2 = sqrt(s1);
+      return mix(s1, s2, 0.18);
+    }
+
+    float fastGauss(float x) {
+      float x2 = x * x;
+      return 1.0 / (1.0 + x2 + 0.5 * x2 * x2);
+    }
+
     half ignDither(float2 xy) {
       return half(fract(52.9829189 * fract(dot(xy, float2(0.06711056, 0.00583715)))) - 0.5);
     }
@@ -388,89 +445,118 @@ object LiuliShaders {
       }
       half alphaMask = half(clamp(0.5 - dist, 0.0, 1.0));
 
-      float minHalf = min(halfSize.x, halfSize.y);
-      float bevel = max(minHalf * 0.92, 6.0);
-      float band = max(minHalf * 0.46, 4.0);
+      // Design-unit calibration (DESIGN_HEIGHT = 120 in liquid-glass)
+      float minDim = min(resolution.x, resolution.y);
+      float minHalf = minDim * 0.5;
+      float refDim = min(minDim, 220.0);
+      float unit = max(refDim / 120.0, 0.25);
+      float bevelFull = mix(50.4, 62.0, pressProgress) * unit;
+      float isPill = step(minHalf - 1.5, cornerRadius);
+      float bevel = (isPill > 0.5) ? bevelFull : min(bevelFull, max(cornerRadius * 1.2, 4.0));
+      float band = max(bevel * 0.35, 2.0);
       float depthIn = max(-dist, 0.0);
-      float t = clamp(depthIn / band, 0.0, 1.0);
-      float u = 1.0 - t;
+      float edge = 1.0 - smoothstep(0.0, band, depthIn);
 
-      // Jewel edge thinning: solid rich body in the center, thinning softly toward the curved rim
-      half3 baseRgb = mix(half3(surfaceColor.rgb), half3(bodyColor.rgb), half(1.0 - u * u * 0.14));
+      // Tinted glass body: own color in the middle, thinning toward surfaceColor at the rim (edgeClear = 0.2)
+      half3 baseRgb = mix(half3(surfaceColor.rgb), half3(bodyColor.rgb), half(1.0 - edge * edgeClear));
 
-      // Convex dome overhead studio lighting: glossy upper bulge + rich lower roll-off
+      // Top reflection (exact liquid-glass engine.ts lines 1534-1536)
       float ny = p.y / max(halfSize.y, 1.0);
       float nx = p.x / max(halfSize.x, 1.0);
-      float upperZone = 1.0 - smoothstep(-0.78, 0.28, ny);
-      float horizCurve = clamp(1.0 - nx * nx * 0.28, 0.65, 1.0);
-      float topSheen = upperZone * horizCurve;
-      float sheenStrength = (isDark > 0.5) ? 0.13 : 0.16;
-      baseRgb = mix(baseRgb, half3(1.0), half(topSheen * sheenStrength));
+      float top = (1.0 - smoothstep(-0.05, 0.75, ny)) * (1.0 - nx * 0.12) * 0.18 + 0.02;
+      half dRG = half(srgbDim(1.0 - top));
+      half dB = half(srgbDim(1.0 - top * 0.72));
+      baseRgb *= half3(dRG, dRG, dB);
 
-      float lowerZone = smoothstep(-0.05, 0.95, ny);
-      float uDark = clamp(1.0 - lowerZone * ((isDark > 0.5) ? 0.10 : 0.12), 0.0, 1.0);
-      baseRgb *= half(mix(uDark, sqrt(uDark), 0.91));
-
-      // Analytic bevel normal & convex lower-side bevel roll-off (never darkening the top!)
-      float fieldR = clamp(max(cornerRadius, band * 0.76), 0.0, minHalf);
+      // Analytic outward normal & 3-layer multiplicative inner bevel shading (engine.ts lines 1571-1582)
+      float fieldR = clamp(max(cornerRadius, band), 0.0, minHalf);
       float2 outNormal = gradSdRoundedRect(p, halfSize, fieldR);
-      float up = max(-outNormal.y, 0.0);
-      float down = max(outNormal.y, 0.0);
-      float left = max(-outNormal.x, 0.0);
-      float right = max(outNormal.x, 0.0);
+      float up = clamp(-outNormal.y, 0.0, 1.0);
+      float right = clamp(outNormal.x, 0.0, 1.0);
+      float left = clamp(-outNormal.x, 0.0, 1.0);
+      float down = clamp(outNormal.y, 0.0, 1.0);
 
-      if (depthIn < bevel && innerShade > 0.002) {
-        float lowerRimBand = smoothstep(bevel * 0.36, bevel * 0.04, depthIn);
-        float sideCurve = smoothstep(bevel * 0.68, bevel * 0.08, depthIn);
-        float c1 = clamp(1.0 - lowerRimBand * (down * 0.85 + right * 0.28 + left * 0.20) * innerShade * 1.45, 0.0, 1.0);
-        float c2 = clamp(1.0 - sideCurve * (down * 0.45 + right * 0.22 + left * 0.18) * innerShade * 0.85, 0.0, 1.0);
-        float shadeMul = clamp(mix(c1, sqrt(c1), 0.91) * mix(c2, sqrt(c2), 0.91), 0.82, 1.0);
-        baseRgb *= half(mix(1.0, shadeMul, (isDark > 0.5) ? 0.80 : 1.0));
+      if (depthIn < bevel * 0.96 && innerShade > 0.002) {
+        float innerBand = 1.0 - smoothstep(bevel * 0.024, bevel * 0.19, depthIn);
+        float k1 = srgbDim(1.0 - innerBand * (up + left * 0.60 + right * 0.30 + down * 0.15) * innerShade * 2.2);
+        float deepBand = 1.0 - smoothstep(bevel * 0.13, bevel * 0.73, depthIn);
+        float k2 = srgbDim(1.0 - deepBand * left * innerShade * 2.0);
+        float hx = (bevel * 0.45 - depthIn) / max(bevel * 0.26, 1.0);
+        float ring = fastGauss(hx);
+        float k3 = srgbDim(1.0 - ring * (right * 0.90 + up * 0.50 + left * 0.40 + down * 0.30) * innerShade * 1.5);
+        baseRgb *= half(k1 * k2 * k3);
       }
 
-      // Convex bevel specular rim right along the upper/side crest
-      if (rimStyle > 0 && rimIntensity > 0.005 && depthIn < band) {
-        float rimW = (highContrast > 0.5) ? 1.85 : 1.25;
-        float rimLine = 1.0 - smoothstep(0.0, rimW * 1.50, abs(depthIn - rimW * 0.85));
-        float gBand = clamp(1.0 - depthIn / max(band * 0.36, 4.5), 0.0, 1.0);
-        float innerGlow = gBand * gBand * gBand;
+      // Height profile, 6th-order Fresnel, and studio inset rim light (engine.ts lines 1585-1635)
+      float bt = clamp(depthIn / max(bevel, 1.0), 0.0, 1.0);
+      float ht = mix(bt, sqrt(bt), 0.42);
+      float hVal = sqrt(max(1.0 - (1.0 - ht) * (1.0 - ht), 0.0));
+      float depth = clamp(1.0 - hVal, 0.0, 1.0);
+      float f2 = depth * depth;
+      float fresnel = f2 * f2 * f2;
 
-        float directional;
+      if (rimStyle > 0 && rimIntensity > 0.005 && depthIn < band * 1.25) {
+        float rimW = max(1.1, unit) * ((highContrast > 0.5) ? 1.45 : 1.0);
+        float rimLine = 1.0 - smoothstep(0.0, rimW * 1.6, abs(depthIn - rimW * 1.8));
+        float fall = fastGauss(p.y / max(30.0 * unit, 1.0));
+        float studio = right * right * fall * 0.90 + down * down * 0.20 + left * left * 0.55;
+
+        float rimDir;
         if (rimStyle == 1) {
           float key = max(dot(outNormal, float2(-0.65, -0.76)), 0.0);
           float fill = max(dot(outNormal, float2(0.65, 0.76)), 0.0);
-          directional = 0.14 + 0.92 * max(key * key, 0.42 * fill * fill) + 0.28 * up * up;
+          rimDir = mix(studio, key * key * 0.90 + fill * fill * 0.55, 0.55);
         } else {
-          float topArc = up * up * 0.92 + left * left * 0.55 + right * right * 0.48 + down * down * 0.18;
-          directional = 0.12 + 0.92 * topArc;
+          rimDir = studio;
         }
+
         float rimBoost = (highContrast > 0.5) ? 1.35 : 1.0;
-        float baseShine = (isDark > 0.5) ? 0.68 : 0.94;
-        half rimAmt = half(clamp((rimLine * 0.86 + innerGlow * 0.26 * up) * directional * rimIntensity * baseShine * rimBoost, 0.0, 0.94));
-        baseRgb = clamp(mix(baseRgb, half3(1.0), rimAmt * half(0.74)) + half3(rimAmt * 0.28), half3(0.0), half3(1.0));
+        float rimColScale = mix(1.0, 0.60, left * 0.85);
+        float rimAmt = (rimLine * rimDir * (0.55 * rimIntensity * rimBoost) + fresnel * right * (0.02 * fresnelIntensity)) * rimColScale;
+        baseRgb = clamp(baseRgb + half3(rimAmt), half3(0.0), half3(1.0));
       }
 
-      // Delicate warm internal caustic glint tucked inside the lower curve
-      if (causticStrength > 0.005 && depthIn < band) {
-        half caustic = half(smoothstep(0.68, 0.96, u) * down * causticStrength);
-        baseRgb += half3(1.0, 0.94, 0.88) * caustic * half((isDark > 0.5) ? 0.22 : 0.20);
-      }
-
-      // Dual-layer backlit GLOW (expanding release bloom) + pointer LIGHT
-      float refDim = max(min(resolution.x, resolution.y), 1.0);
+      // Dual-layer press lighting: GLOW (luminance-preserving lift) + LIGHT (anchored white highlight)
+      float refH = max(minDim, 1.0);
       if (glowProgress > 0.004) {
         float2 gPx = glowOrigin * resolution;
-        float dG = length(fragCoord - gPx) / max(refDim * max(glowRadius, 0.25), 1.0);
-        float gFall = clamp(1.0 - dG * 0.72, 0.0, 1.0);
-        float glow = gFall * gFall * glowProgress;
-        baseRgb = clamp(baseRgb * half(1.0 + glow * 0.46) + half3(glow * 0.15), half3(0.0), half3(1.0));
+        float2 gd = (fragCoord - gPx) / max(refH * max(glowRadius, 0.25), 1.0);
+        float d2 = dot(gd, gd);
+        float glowHere = (glowProgress * 3.55) / (1.0 + d2 + 0.5 * d2 * d2);
+        if (glowHere > 0.005) {
+          float glassL = max(float(dot(baseRgb, half3(0.2126, 0.7152, 0.0722))), 0.002);
+          float e = 1.0 / (1.0 + glowHere);
+          float s1 = sqrt(glassL);
+          float s2 = sqrt(s1);
+          float liftedL;
+          if (e >= 0.5) {
+            liftedL = mix(glassL, s1, (1.0 - e) * 2.0);
+          } else if (e >= 0.25) {
+            liftedL = mix(s1, s2, (0.5 - e) * 4.0);
+          } else {
+            liftedL = mix(s2, 1.0, (0.25 - e) * 4.0);
+          }
+          baseRgb = clamp(baseRgb * half(liftedL / glassL), half3(0.0), half3(1.0));
+        }
       }
       if (pressProgress > 0.004) {
         float2 touchPx = touchOrigin * resolution;
-        float dTouch = length(fragCoord - touchPx) / refDim;
-        float lFall = clamp(1.0 - dTouch * 0.90, 0.0, 1.0);
-        float lightAmt = lFall * lFall * pressProgress * ((isDark > 0.5) ? 0.16 : 0.22);
-        baseRgb = clamp(mix(baseRgb, half3(1.0), half(lightAmt)), half3(0.0), half3(1.0));
+        float span = clamp(0.90 * max(resolution.x, resolution.y), refH * 0.90, max(refH * 4.5, 180.0));
+        float fall = max(1.0 - length(fragCoord - touchPx) / max(span, 1.0), 0.0);
+        float strength = (isDark > 0.5) ? 0.16 : 0.30;
+        baseRgb = mix(baseRgb, half3(1.0), half(clamp(fall * pressProgress * strength, 0.0, 1.0)));
+      }
+
+      // Warm bottom caustic (engine.ts line 1670)
+      if (causticStrength > 0.005 && depthIn < band * 1.25) {
+        half caustic = half(smoothstep(0.72, 0.98, depth) * down * causticStrength);
+        baseRgb = clamp(baseRgb + half3(1.0, 0.92, 0.86) * caustic, half3(0.0), half3(1.0));
+      }
+
+      // Optional crisp flat border line just inside the glass edge (engine.ts line 1673)
+      if (borderColor.a > 0.005 && borderWidth > 0.1) {
+        float bMask = 1.0 - smoothstep(max(borderWidth - 0.75, 0.0), borderWidth + 0.75, depthIn);
+        baseRgb = mix(baseRgb, half3(borderColor.rgb), half(bMask * borderColor.a));
       }
 
       baseRgb = clamp(baseRgb + half3(ignDither(fragCoord) / 255.0), half3(0.0), half3(1.0));

@@ -35,9 +35,22 @@ class LiuliShadersTest {
     assertTrue(src.contains("sdRoundedRect"))
     assertTrue(src.contains("gradSdRoundedRect"))
     assertTrue(src.contains("sminPoly"))
+    assertTrue(src.contains("applyTopReflection"))
+    assertTrue(src.contains("applyInnerBevelShading"))
+    assertTrue(src.contains("uniform float4 borderColor;"))
     assertTrue(src.contains("if (dist > 1.25)"))
     assertTrue(src.contains("if (depthIn >= band)"))
     assertTrue(src.contains("dot(spread, spread) < 0.25"))
+    assertTrue(src.contains("ignDither"))
+  }
+
+  @Test
+  fun liuliTintedShader_containsEdgeClearAndBorderSupport() {
+    val src = LiuliShaders.LIULI_TINTED_GLASS_AGSL
+    assertTrue(src.contains("uniform float edgeClear;"))
+    assertTrue(src.contains("uniform float4 borderColor;"))
+    assertTrue(src.contains("innerBand"))
+    assertTrue(src.contains("deepBand"))
     assertTrue(src.contains("ignDither"))
   }
 
