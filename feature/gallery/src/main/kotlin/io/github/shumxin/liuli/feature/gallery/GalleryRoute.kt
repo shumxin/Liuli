@@ -21,7 +21,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,6 +47,8 @@ import io.github.shumxin.liuli.core.designsystem.LiuliInsetCard
 import io.github.shumxin.liuli.core.designsystem.LiuliTheme
 import io.github.shumxin.liuli.core.model.LiuliStyle
 import io.github.shumxin.liuli.core.optics.ContinuousRoundedCornerShape
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * Scrollable showcase feed featuring vibrant refraction backgrounds, COHESION button groups,
@@ -57,6 +61,9 @@ fun GalleryRoute(
 ) {
   val colors = LiuliTheme.colors
   var tapCount by remember { mutableIntStateOf(0) }
+  var deployPhase by remember { mutableIntStateOf(0) }
+  var saved by remember { mutableStateOf(false) }
+  val scope = rememberCoroutineScope()
 
   LazyColumn(
     state = listState,
@@ -179,9 +186,23 @@ fun GalleryRoute(
               }
 
               LiuliButton(
-                text = "Get Started",
+                text = when (deployPhase) {
+                  1 -> "Deploying..."
+                  2 -> "Deployed ✓"
+                  else -> "Get Started"
+                },
                 primary = true,
-                onClick = { tapCount += 1 },
+                onClick = {
+                  if (deployPhase == 0) {
+                    deployPhase = 1
+                    scope.launch {
+                      delay(950L)
+                      deployPhase = 2
+                      delay(1800L)
+                      deployPhase = 0
+                    }
+                  }
+                },
               )
             }
 
@@ -190,10 +211,10 @@ fun GalleryRoute(
               verticalAlignment = Alignment.CenterVertically,
             ) {
               LiuliButton(
-                text = "Emerald",
+                text = if (saved) "Saved ✓" else "Save",
                 primary = true,
                 accentColor = colors.accentEmerald,
-                onClick = { tapCount += 1 },
+                onClick = { saved = !saved },
               )
               LiuliButton(
                 text = "Coral",
