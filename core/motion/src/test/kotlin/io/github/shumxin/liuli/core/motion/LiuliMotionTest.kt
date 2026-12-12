@@ -47,4 +47,42 @@ class LiuliMotionTest {
     assertTrue(vertical.translationY < 0f)
     assertTrue(abs(vertical.translationX) < abs(vertical.translationY))
   }
+
+  @Test
+  fun computePullDelta_distinguishesCompactAndWideButtons() {
+    val compact = computePullDelta(
+      pointerPos = Offset(40f, 20f),
+      startPos = Offset(20f, 20f),
+      widthPx = 60f,
+      heightPx = 60f,
+      smallThresholdPx = 180f,
+    )
+    assertEquals(20f, compact.x, 1e-4f)
+
+    val wideInside = computePullDelta(
+      pointerPos = Offset(140f, 30f),
+      startPos = Offset(100f, 30f),
+      widthPx = 300f,
+      heightPx = 60f,
+      smallThresholdPx = 180f,
+    )
+    assertEquals(40f * 0.22f, wideInside.x, 1e-4f)
+
+    val wideOutside = computePullDelta(
+      pointerPos = Offset(340f, 30f),
+      startPos = Offset(260f, 30f),
+      widthPx = 300f,
+      heightPx = 60f,
+      smallThresholdPx = 180f,
+    )
+    assertTrue(wideOutside.x > 50f)
+  }
+
+  @Test
+  fun interactiveState_pulseIncrementsNonce() {
+    val state = LiuliInteractiveState()
+    assertEquals(0, state.pulseNonce)
+    state.pulse()
+    assertEquals(1, state.pulseNonce)
+  }
 }
