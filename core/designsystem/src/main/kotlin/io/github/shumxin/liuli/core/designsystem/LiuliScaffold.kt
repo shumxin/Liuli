@@ -1,0 +1,83 @@
+package io.github.shumxin.liuli.core.designsystem
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import io.github.shumxin.liuli.core.backdrop.LiuliBackdropHost
+import io.github.shumxin.liuli.core.backdrop.LiuliBackdropState
+import io.github.shumxin.liuli.core.backdrop.rememberLiuliBackdropState
+
+/**
+ * One-stop page scaffold for Liuli apps.
+ *
+ * Structurally separates the live backdrop source ([content]) from floating Liuli chrome
+ * ([topBar], [bottomBar], [floatingActionButton], [toastHost]) via [LiuliBackdropHost]:
+ * - Inline widgets inside [content] receive `LocalLiuliBackdropState = null` (preventing
+ *   accidental cyclic `RenderNode` self-sampling).
+ * - Floating bars and toast hosts automatically refract live scrolling content behind them.
+ * - Cross-window overlays (`LiuliDialog`, `LiuliBottomSheet`, `LiuliDropdownMenu`) opened from
+ *   anywhere inside [content] inherit `LocalLiuliWindowBackdropState` to refract the host screen.
+ */
+@Composable
+fun LiuliScaffold(
+  modifier: Modifier = Modifier,
+  containerColor: Color = LiuliTheme.colors.surfaceBase,
+  backdrop: LiuliBackdropState = rememberLiuliBackdropState(backgroundColor = containerColor),
+  topBar: (@Composable () -> Unit)? = null,
+  bottomBar: (@Composable () -> Unit)? = null,
+  floatingActionButton: (@Composable () -> Unit)? = null,
+  toastHost: (@Composable () -> Unit)? = null,
+  content: @Composable BoxScope.() -> Unit,
+) {
+  LiuliBackdropHost(
+    backdrop = backdrop,
+    modifier = modifier
+      .fillMaxSize()
+      .background(containerColor),
+    content = content,
+    overlay = {
+      if (topBar != null) {
+        Box(modifier = Modifier.align(Alignment.TopCenter)) {
+          topBar()
+        }
+      }
+
+      if (toastHost != null) {
+        Box(
+          modifier = Modifier
+            .align(Alignment.TopCenter)
+            .statusBarsPadding()
+            .padding(top = if (topBar != null) 70.dp else 12.dp, start = 16.dp, end = 16.dp),
+        ) {
+          toastHost()
+        }
+      }
+
+      if (floatingActionButton != null) {
+        Box(
+          modifier = Modifier
+            .align(Alignment.BottomEnd)
+            .navigationBarsPadding()
+            .padding(end = 20.dp, bottom = if (bottomBar != null) 92.dp else 20.dp),
+        ) {
+          floatingActionButton()
+        }
+      }
+
+      if (bottomBar != null) {
+        Box(modifier = Modifier.align(Alignment.BottomCenter)) {
+          bottomBar()
+        }
+      }
+    },
+  )
+}
