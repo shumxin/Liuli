@@ -60,12 +60,12 @@ enum class LiuliPerformanceMode(
     allowMirror = true,
   ),
 
-  /** Full 1:1 zero-resample GPU path with 1-tap edge refraction + native 1x rim. 60fps on 7+ surfaces. */
+  /** Full 1:1 zero-resample GPU path with 3-tap early-exit edge dispersion + rim mirror + native 1x rim. */
   Balanced(
     inputScale = 1.0f,
-    dispersionTaps = 0,
+    dispersionTaps = 3,
     allowRefraction = true,
-    allowMirror = false,
+    allowMirror = true,
   ),
 
   /** Reduced-blur 1:1 GPU path without dispersion/mirror for budget devices. */
@@ -143,18 +143,22 @@ data class LiuliOpticsSpec(
   val blurRadius: Dp = 10.dp,
   val refractionBand: Dp = 20.dp,
   val refractionStrength: Float = 0.54f,
-  val cornerExponent: Float = 2.6f,
-  val dispersion: Float = 0.48f,
-  val saturation: Float = 1.32f,
-  val rimIntensity: Float = 0.90f,
-  val fresnelIntensity: Float = 0.24f,
+  val cornerExponent: Float = 1.6f,
+  val dispersion: Float = 0.12f,
+  val saturation: Float = 1.08f,
+  val rimIntensity: Float = 1.0f,
+  val fresnelIntensity: Float = 1.0f,
   val mirrorStrength: Float = 0.24f,
-  val causticStrength: Float = 0.14f,
+  val causticStrength: Float = 0.08f,
   /**
-   * 3D inner bevel depth shading intensity (inner groove + deep side shade + concave ring).
-   * Gives glass surfaces physical thickness and contrast alongside the inset optical rim.
+   * 3-layer multiplicative inner bevel depth shading intensity (`innerBand` + `deepBand` + `ring`),
+   * calibrated to `liquid-glass`'s `uInner = 0.10`.
    */
-  val innerShade: Float = 0.06f,
+  val innerShade: Float = 0.10f,
+  /**
+   * Subtle center lens magnification (`0f` = crisp undistorted center as in `GlassButton`).
+   */
+  val magnify: Float = 0f,
   /**
    * Surfaces whose pixel area exceeds this threshold automatically skip per-pixel refraction
    * (keeping frost + specular rim) to preserve 60fps on large sheets and dialogs.
@@ -165,37 +169,43 @@ data class LiuliOpticsSpec(
     val Regular = LiuliOpticsSpec(
       blurRadius = 10.dp,
       refractionBand = 18.dp,
-      refractionStrength = 0.48f,
-      dispersion = 0.42f,
-      saturation = 1.30f,
-      rimIntensity = 0.88f,
+      refractionStrength = 0.62f,
+      dispersion = 0.14f,
+      saturation = 1.18f,
+      rimIntensity = 0.92f,
+      fresnelIntensity = 0.90f,
       mirrorStrength = 0.22f,
-      causticStrength = 0.11f,
-      innerShade = 0.055f,
+      causticStrength = 0.08f,
+      innerShade = 0.09f,
+      magnify = 0f,
     )
 
     val Clear = LiuliOpticsSpec(
       blurRadius = 0.dp,
       refractionBand = 18.dp,
-      refractionStrength = 0.72f,
-      dispersion = 0.65f,
-      saturation = 1.24f,
-      rimIntensity = 0.96f,
+      refractionStrength = 1.0f,
+      dispersion = 0.14f,
+      saturation = 1.06f,
+      rimIntensity = 1.0f,
+      fresnelIntensity = 1.0f,
       mirrorStrength = 0.28f,
-      causticStrength = 0.14f,
-      innerShade = 0.065f,
+      causticStrength = 0.08f,
+      innerShade = 0.10f,
+      magnify = 0f,
     )
 
     val Control = LiuliOpticsSpec(
-      blurRadius = 1.5.dp,
-      refractionBand = 16.dp,
-      refractionStrength = 0.64f,
-      dispersion = 0.50f,
-      saturation = 1.28f,
-      rimIntensity = 0.92f,
-      mirrorStrength = 0.22f,
-      causticStrength = 0.13f,
-      innerShade = 0.060f,
+      blurRadius = 0.dp,
+      refractionBand = 18.dp,
+      refractionStrength = 1.0f,
+      dispersion = 0.12f,
+      saturation = 1.04f,
+      rimIntensity = 1.0f,
+      fresnelIntensity = 1.0f,
+      mirrorStrength = 0.24f,
+      causticStrength = 0.08f,
+      innerShade = 0.10f,
+      magnify = 0f,
     )
   }
 }
@@ -235,6 +245,23 @@ data class LiuliStyle(
   val optics: LiuliOpticsSpec = LiuliOpticsSpec.Regular,
   val shadowElevation: Dp = 10.dp,
   val interactive: Boolean = false,
+  /**
+   * When true, renders as solid tinted glass (`material = Tinted` in `liquid-glass`):
+   * paints the control's own [tintColor] with 20% bevel-edge thinning (`edgeClear = 0.2`)
+   * plus full 3D liquid-glass lighting, without reading the backdrop behind it.
+   */
+  val isTintedMaterial: Boolean = false,
+  /**
+   * Optional crisp border line painted just inside the glass edge (e.g. `border-black/15`
+   * on white tinted buttons).
+   */
+  val borderColor: Color = Color.Unspecified,
+  val borderWidth: Dp = 1.dp,
+  /**
+   * Optional underlying page surface color toward which tinted glass thins at its rim (`uSurface`).
+   * When [Color.Unspecified], resolves automatically from the active theme polarity.
+   */
+  val surfaceColor: Color = Color.Unspecified,
 ) {
   fun resolveDarkTone(systemDark: Boolean): Boolean = when (tone) {
     LiuliTone.Auto -> systemDark
