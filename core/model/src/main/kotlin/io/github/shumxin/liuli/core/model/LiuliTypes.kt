@@ -156,7 +156,7 @@ data class LiuliOpticsSpec(
    */
   val innerShade: Float = 0.10f,
   /**
-   * Subtle center lens magnification (`0f` = crisp undistorted center as in `GlassButton`).
+   * Subtle center lens magnification (`0f` = crisp undistorted center for buttons and controls).
    */
   val magnify: Float = 0f,
   /**
@@ -222,6 +222,27 @@ data class LiuliNeighbor(
   val halfHeight: Float,
   val cornerRadius: Float,
 )
+
+/**
+ * Gooey separating/merging droplet geometry (in pixels relative to the host's center)
+ * used by `LiuliActionButton` to split a circular glass droplet off the pill's trailing end
+ * and melt it back across a smooth-min liquid bridge on press.
+ */
+@Immutable
+data class LiuliDropletGeometry(
+  val bodyOffsetX: Float = 0f,
+  val bodyHalfWidth: Float = 0f,
+  val dropletX: Float = 0f,
+  val dropletRadius: Float = 0f,
+  val bridgeK: Float = 0f,
+) {
+  val isActive: Boolean
+    get() = dropletRadius > 0.5f && bodyHalfWidth > 0.5f
+
+  companion object {
+    val None = LiuliDropletGeometry()
+  }
+}
 
 /**
  * Complete styling specification for a Liquid Glass surface.
