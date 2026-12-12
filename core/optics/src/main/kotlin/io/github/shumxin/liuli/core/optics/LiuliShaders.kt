@@ -909,4 +909,141 @@ object LiuliShaders {
       return mix(base, lensPremul, mask);
     }
   """
+
+  /**
+   * Flowing Marquee Liquid Glass Badge shader (AGSL 1.0, API 33+, zero transcendentals).
+   *
+   * Applied via `RenderEffect.createRuntimeShaderEffect` to a padded host layer around the badge
+   * capsule. `content` contains the live tinted backdrop + scrolling marquee text & square dots;
+   * this shader bends and magnifies (+10%) the passing letters around the curved capsule rim with
+   * chromatic dispersion, 3-layer inner bevel shading, Fresnel rim specular, caustic, and drop shadow.
+   */
+  const val LIULI_BADGE_GLASS_AGSL: String = """
+    uniform shader content;
+    uniform float2 resolution;
+    uniform float2 badgeCenter;
+    uniform float2 badgeHalfSize;
+    uniform float isDark;
+
+    float sdCapsule(float2 p, float2 b) {
+      float cr = min(b.x, b.y);
+      float2 q = abs(p) - (b - float2(cr));
+      return length(max(q, float2(0.0))) + min(max(q.x, q.y), 0.0) - cr;
+    }
+
+    float2 gradSdCapsule(float2 p, float2 b) {
+      float cr = min(b.x, b.y);
+      float2 w = abs(p) - (b - float2(cr));
+      float2 s = float2(p.x < 0.0 ? -1.0 : 1.0, p.y < 0.0 ? -1.0 : 1.0);
+      float2 q = max(w, float2(0.0));
+      float l = length(q);
+      if (l > 1e-4) {
+        return s * (q / l);
+      }
+      return s * ((w.x > w.y) ? float2(1.0, 0.0) : float2(0.0, 1.0));
+    }
+
+    float fastGauss(float x) {
+      float x2 = x * x;
+      return 1.0 / (1.0 + x2 + 0.5 * x2 * x2);
+    }
+
+    float srgbDim(float k) {
+      float c = clamp(k, 0.0, 1.0);
+      float s1 = sqrt(c);
+      float s2 = sqrt(s1);
+      return mix(s1, s2, 0.18);
+    }
+
+    half4 sampleClamped(float2 coord) {
+      float2 minC = badgeCenter - badgeHalfSize + float2(0.5);
+      float2 maxC = badgeCenter + badgeHalfSize - float2(0.5);
+      float2 c = clamp(coord, max(minC, float2(0.5)), min(maxC, max(resolution - float2(0.5), float2(0.5))));
+      return content.eval(c);
+    }
+
+    half4 main(float2 fragCoord) {
+      if (badgeHalfSize.x < 2.0 || badgeHalfSize.y < 2.0) {
+        return content.eval(fragCoord);
+      }
+
+      float2 p = fragCoord - badgeCenter;
+      float dist = sdCapsule(p, badgeHalfSize);
+
+      // Floating soft drop shadow outside the pill
+      if (dist > 0.75) {
+        float shadowOffset = badgeHalfSize.y * 0.42;
+        float sDist = sdCapsule(p - float2(0.0, shadowOffset), badgeHalfSize * 0.94);
+        float soft = max(badgeHalfSize.y * 0.85, 5.0);
+        float falloff = fastGauss(max(sDist, 0.0) / soft);
+        float shAlpha = (isDark > 0.5 ? 0.34 : 0.18) * falloff;
+        if (shAlpha <= 0.003) {
+          return half4(0.0);
+        }
+        return half4(half3(0.0), half(clamp(shAlpha, 0.0, 0.55)));
+      }
+
+      half mask = half(clamp(0.5 - dist, 0.0, 1.0));
+      float depthIn = max(-dist, 0.0);
+      float bevel = max(badgeHalfSize.y * 0.92, 3.0);
+      float2 outN = gradSdCapsule(p, badgeHalfSize);
+
+      // Magnify (+10%) + spherical rim refraction bending the flowing marquee letters
+      float2 magCoord = badgeCenter + p * (1.0 / 1.10);
+      float u = clamp(depthIn / bevel, 0.0, 1.0);
+      float bend = (1.0 - sqrt(max((2.0 - u) * u, 0.0))) * bevel * 0.44;
+      float2 refrCoord = magCoord - outN * bend;
+
+      float2 spread = outN * bend * 0.14;
+      half4 refrSample;
+      if (dot(spread, spread) < 0.20) {
+        refrSample = sampleClamped(refrCoord);
+      } else {
+        half4 cR = sampleClamped(refrCoord + spread);
+        half4 cG = sampleClamped(refrCoord);
+        half4 cB = sampleClamped(refrCoord - spread);
+        refrSample = half4(cR.r, cG.g, cB.b, cG.a);
+      }
+
+      half3 rgb = refrSample.rgb;
+
+      // Cool upper-dome top reflection
+      float ny = p.y / max(badgeHalfSize.y, 1.0);
+      float nx = p.x / max(badgeHalfSize.x, 1.0);
+      float topRefl = (1.0 - smoothstep(-0.05, 0.78, ny)) * (1.0 - nx * 0.10) * 0.16 + 0.015;
+      rgb *= half3(half(srgbDim(1.0 - topRefl)), half(srgbDim(1.0 - topRefl)), half(srgbDim(1.0 - topRefl * 0.72)));
+
+      // 3-layer multiplicative inner bevel shading
+      if (depthIn < bevel * 0.95) {
+        float up = clamp(-outN.y, 0.0, 1.0);
+        float right = clamp(outN.x, 0.0, 1.0);
+        float left = clamp(-outN.x, 0.0, 1.0);
+        float down = clamp(outN.y, 0.0, 1.0);
+        float shade = 0.085;
+        float innerBand = 1.0 - smoothstep(bevel * 0.03, bevel * 0.22, depthIn);
+        float k1 = srgbDim(1.0 - innerBand * (up + left * 0.60 + right * 0.30 + down * 0.15) * shade * 2.0);
+        float deepBand = 1.0 - smoothstep(bevel * 0.14, bevel * 0.75, depthIn);
+        float k2 = srgbDim(1.0 - deepBand * left * shade * 1.7);
+        float hx = (bevel * 0.45 - depthIn) / max(bevel * 0.26, 1.0);
+        float ring = fastGauss(hx);
+        float k3 = srgbDim(1.0 - ring * (right * 0.90 + up * 0.50 + left * 0.40 + down * 0.30) * shade * 1.4);
+        rgb *= half(k1 * k2 * k3);
+      }
+
+      // Studio Fresnel rim highlight + warm bottom caustic
+      float rimLine = clamp(1.0 - depthIn / 1.35, 0.0, 1.0);
+      rimLine *= rimLine;
+      float glowBand = clamp(1.0 - depthIn / max(2.2, bevel * 0.34), 0.0, 1.0);
+      glowBand *= glowBand;
+      float key = max(dot(outN, float2(-0.7071, -0.7071)), 0.0);
+      float fill = max(dot(outN, float2(0.7071, 0.7071)), 0.0);
+      float rimLit = (0.30 + 0.70 * max(key, 0.62 * fill)) * max(rimLine, 0.44 * glowBand);
+      rgb = mix(rgb, half3(1.0), clamp(half(rimLit * 0.85), half(0.0), half(0.88)));
+
+      float caustic = clamp(outN.y, 0.0, 1.0) * glowBand * 0.12;
+      rgb = clamp(rgb + half3(1.0, 0.97, 0.90) * half(caustic), half3(0.0), half3(1.0));
+
+      return half4(rgb * mask, mask);
+    }
+  """
 }

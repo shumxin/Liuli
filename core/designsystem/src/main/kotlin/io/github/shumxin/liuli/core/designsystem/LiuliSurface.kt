@@ -115,38 +115,3 @@ fun LiuliHairlineDivider(
       .background(LiuliTheme.colors.hairline),
   )
 }
-
-/**
- * Compact 22dp luminous Clear-glass micro-badge for semantic status tags.
- */
-@Composable
-fun LiuliBadge(
-  text: String,
-  modifier: Modifier = Modifier,
-  accentColor: Color = LiuliTheme.colors.accentEmerald,
-  backdrop: LiuliBackdropState? = null,
-) {
-  val a11y = LiuliTheme.accessibility
-  val style = LiuliStyle.Clear.copy(
-    tintColor = accentColor.copy(alpha = if (a11y.reduceTransparency) 0.92f else 0.38f),
-    shadowElevation = 4.dp,
-  )
-  LiuliSurface(
-    modifier = modifier.heightIn(min = 22.dp),
-    shape = LiuliTheme.shapes.capsule,
-    style = style,
-    backdrop = backdrop,
-    contentAlignment = Alignment.Center,
-  ) {
-    BasicText(
-      text = text,
-      modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
-      style = TextStyle(
-        color = Color.White,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.SemiBold,
-        shadow = liuliTextShadow(isDark = true),
-      ),
-    )
-  }
-}

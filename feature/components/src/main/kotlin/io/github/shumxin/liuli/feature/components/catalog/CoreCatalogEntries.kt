@@ -29,7 +29,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.shumxin.liuli.core.designsystem.LiuliActionBar
-import io.github.shumxin.liuli.core.designsystem.LiuliBadge
 import io.github.shumxin.liuli.core.designsystem.LiuliBottomSheet
 import io.github.shumxin.liuli.core.designsystem.LiuliButton
 import io.github.shumxin.liuli.core.designsystem.LiuliButtonMaterial
@@ -75,7 +74,7 @@ internal object LiuliComponentRegistry {
       buttonCatalogSpec(),
       actionButtonCatalogSpec(),
       tabsCatalogSpec(),
-      badgeSpec(),
+      badgeCatalogSpec(),
       switchSpec(),
       sliderSpec(),
       selectionInputsSpec(),
@@ -91,58 +90,6 @@ internal object LiuliComponentRegistry {
 
   fun findById(id: String): LiuliComponentSpec? = all.firstOrNull { it.id == id }
 }
-
-@OptIn(ExperimentalLayoutApi::class)
-private fun badgeSpec(): LiuliComponentSpec = LiuliComponentSpec(
-  id = "badge",
-  indexLabel = "04",
-  verb = "FLOW",
-  name = "LiuliBadge",
-  category = LiuliComponentCategory.Feedback,
-  summary = "紧凑发光的 22dp Clear 玻璃微徽章，用于短词状态标注与版本角标。",
-  aligned = false,
-  keywords = "badge tag pill status new beta label",
-  useFor = listOf("单个短词角标（New、Beta、API 34、Aligned）。"),
-  avoidFor = listOf("多词长句状态说明（请用普通文本元素）。"),
-  specNotes = listOf(
-    "Min Height" to "22 dp capsule",
-    "Recommended Copy" to "1 short word (≤ 8 chars)",
-  ),
-  preview = {
-    val colors = LiuliTheme.colors
-    LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Aurora, minHeight = 148.dp, cornerRadius = 22.dp) {
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        LiuliBadge(text = "New", accentColor = colors.accentEmerald)
-        LiuliBadge(text = "Beta", accentColor = colors.accentBlue)
-        LiuliBadge(text = "Pro", accentColor = colors.accentViolet)
-      }
-    }
-  },
-  detailContent = {
-    val colors = LiuliTheme.colors
-    var stage by remember { mutableStateOf(LiuliStageBackdrop.Aurora) }
-
-    LiuliHeroStageCard(backdropKind = stage, onBackdropChange = { stage = it }) {
-      LiuliBadge(text = "New", accentColor = colors.accentEmerald)
-    }
-
-    LiuliDetailSection(title = "Semantic Accents") {
-      LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Aurora, minHeight = 120.dp) {
-        FlowRow(
-          horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-          verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-          LiuliBadge(text = "Live", accentColor = colors.accentEmerald)
-          LiuliBadge(text = "Info", accentColor = colors.accentBlue)
-          LiuliBadge(text = "Warn", accentColor = colors.accentAmber)
-          LiuliBadge(text = "Error", accentColor = colors.accentCoral)
-          LiuliBadge(text = "Optics", accentColor = colors.accentCyan)
-          LiuliBadge(text = "Beta", accentColor = colors.accentViolet)
-        }
-      }
-    }
-  },
-)
 
 private fun switchSpec(): LiuliComponentSpec = LiuliComponentSpec(
   id = "switch",
