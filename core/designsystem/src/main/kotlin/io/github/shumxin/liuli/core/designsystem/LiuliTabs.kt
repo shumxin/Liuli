@@ -1,0 +1,755 @@
+package io.github.shumxin.liuli.core.designsystem
+
+import android.os.Build
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.shumxin.liuli.core.motion.LiuliDampedSpring
+import io.github.shumxin.liuli.core.motion.LiuliEngineSprings
+import io.github.shumxin.liuli.core.optics.ContinuousRoundedCornerShape
+import io.github.shumxin.liuli.core.optics.LiuliTabsLensEffect
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * Option descriptor for [LiuliTabs].
+ */
+@Immutable
+data class LiuliTabOption<T>(
+  val value: T,
+  val label: String? = null,
+  val icon: (@Composable (Color) -> Unit)? = null,
+  val contentDescription: String? = null,
+)
+
+/**
+ * Segment size scale aligned with Liquid Glass Tabs (`sm`: 28dp, `md`: 32dp, `lg`: 40dp segment
+ * height inside a 4dp-padded track -> 36 / 40 / 48 dp total row height).
+ */
+enum class LiuliTabSize(
+  val itemHeight: Dp,
+  val horizontalPadding: Dp,
+  val fontSize: TextUnit,
+  val iconSize: Dp,
+  val iconGap: Dp,
+  /** Concentric outer corner radius when stacked vertically (`itemHeight / 2 + 4dp`). */
+  val verticalOuterCorner: Dp,
+) {
+  Sm(
+    itemHeight = 28.dp,
+    horizontalPadding = 12.dp,
+    fontSize = 12.sp,
+    iconSize = 14.dp,
+    iconGap = 6.dp,
+    verticalOuterCorner = 18.dp,
+  ),
+  Md(
+    itemHeight = 32.dp,
+    horizontalPadding = 14.dp,
+    fontSize = 13.sp,
+    iconSize = 16.dp,
+    iconGap = 6.dp,
+    verticalOuterCorner = 20.dp,
+  ),
+  Lg(
+    itemHeight = 40.dp,
+    horizontalPadding = 16.dp,
+    fontSize = 14.sp,
+    iconSize = 16.dp,
+    iconGap = 8.dp,
+    verticalOuterCorner = 24.dp,
+  ),
+}
+
+enum class LiuliTabsOrientation {
+  Horizontal,
+  Vertical,
+}
+
+internal const val TABS_TRAVEL_SWELL_W = 0.12f
+internal const val TABS_TRAVEL_SWELL_H = 0.35f
+internal const val TABS_HOLD_MILLIS = 100L
+
+internal data class TabOptionBox(
+  val cx: Float,
+  val cy: Float,
+  val width: Float,
+  val height: Float,
+)
+
+internal fun findNearestTabIndex(
+  x: Float,
+  y: Float,
+  boxes: Map<Int, TabOptionBox>,
+  vertical: Boolean,
+): Int? {
+  var bestIndex: Int? = null
+  var bestDist = Float.POSITIVE_INFINITY
+  for ((idx, box) in boxes) {
+    val d = if (vertical) {
+      abs(box.cy - y) + max(0f, abs(box.cx - x) - box.width * 0.5f) * 4f
+    } else {
+      abs(box.cx - x) + abs(box.cy - y) * 4f
+    }
+    if (d < bestDist) {
+      bestDist = d
+      bestIndex = idx
+    }
+  }
+  return bestIndex
+}
+
+internal fun clampLensGoal(
+  x: Float,
+  y: Float,
+  boxes: Map<Int, TabOptionBox>,
+  near: TabOptionBox,
+  vertical: Boolean,
+): TabOptionBox {
+  if (boxes.isEmpty()) return near
+  return if (vertical) {
+    val minY = boxes.values.minOf { it.cy }
+    val maxY = boxes.values.maxOf { it.cy }
+    TabOptionBox(cx = near.cx, cy = y.coerceIn(minY, maxY), width = near.width, height = near.height)
+  } else {
+    val minX = boxes.values.minOf { it.cx }
+    val maxX = boxes.values.maxOf { it.cx }
+    TabOptionBox(cx = x.coerceIn(minX, maxX), cy = near.cy, width = near.width, height = near.height)
+  }
+}
+
+/**
+ * Liquid Glass Tabs / Segmented Control whose selection travels as a magnifying, refracting
+ * Liquid Glass lens (`https://liquidglass.onemorethink.dev/docs/tabs`).
+ *
+ * - **Tap**: selection leaves its flat resting pill, swells (+12% W, +35% H) into a clear
+ *   magnifying glass lens that bends labels as it travels across, then settles with a brief rim light.
+ * - **Press & Hold**: on the selected option opens the lens in place; on another option buds clear
+ *   glass under the finger after 100ms while the resting pill fades out.
+ * - **Drag**: slide continuously across horizontal or vertical segments and release to choose.
+ */
+@Composable
+fun <T> LiuliTabs(
+  options: List<LiuliTabOption<T>>,
+  selectedValue: T?,
+  onValueChange: (T) -> Unit,
+  modifier: Modifier = Modifier,
+  orientation: LiuliTabsOrientation = LiuliTabsOrientation.Horizontal,
+  size: LiuliTabSize = LiuliTabSize.Md,
+  highlightColor: Color = Color.Unspecified,
+  trackColor: Color = Color.Unspecified,
+  selectedContentColor: Color = Color.Unspecified,
+  unselectedContentColor: Color = Color.Unspecified,
+  equalWidth: Boolean = false,
+  enabled: Boolean = true,
+) {
+  if (options.isEmpty()) return
+
+  val colors = LiuliTheme.colors
+  val a11y = LiuliTheme.accessibility
+  val density = LocalDensity.current
+  val scope = rememberCoroutineScope()
+
+  val isVertical = orientation == LiuliTabsOrientation.Vertical
+  val resolvedTrackColor = when {
+    trackColor != Color.Unspecified -> trackColor
+    colors.isDark -> Color.White.copy(alpha = 0.08f)
+    else -> Color.Black.copy(alpha = 0.055f)
+  }
+  val resolvedHighlightColor = when {
+    highlightColor != Color.Unspecified -> highlightColor
+    colors.isDark -> Color(0xFF404040)
+    else -> Color.White
+  }
+  val resolvedSelectedColor = when {
+    selectedContentColor != Color.Unspecified -> selectedContentColor
+    else -> colors.inkPrimary
+  }
+  val resolvedUnselectedColor = when {
+    unselectedContentColor != Color.Unspecified -> unselectedContentColor
+    colors.isDark -> Color(0xFFA3A3A3)
+    else -> Color(0xFF737373)
+  }
+
+  val selectedIndex = remember(options, selectedValue) {
+    options.indexOfFirst { it.value == selectedValue }
+  }
+  val currentOptions by rememberUpdatedState(options)
+  val currentSelectedIndex by rememberUpdatedState(selectedIndex)
+  val currentOnValueChange by rememberUpdatedState(onValueChange)
+  val currentReduceMotion by rememberUpdatedState(a11y.reduceMotion)
+
+  val optionBoxes = remember { mutableStateMapOf<Int, TabOptionBox>() }
+
+  // Analytic damped springs for the traveling glass lens
+  val mx = remember { LiuliDampedSpring() }
+  val my = remember { LiuliDampedSpring() }
+  val mw = remember { LiuliDampedSpring() }
+  val mh = remember { LiuliDampedSpring() }
+  val pressSpring = remember { LiuliDampedSpring() }
+  val budSpring = remember { LiuliDampedSpring(value = 1f) }
+
+  var lensActive by remember { mutableStateOf(false) }
+  var isPressed by remember { mutableStateOf(false) }
+  var isApart by remember { mutableStateOf(false) }
+  var isLeaving by remember { mutableStateOf(false) }
+  var dragPos by remember { mutableStateOf<Offset?>(null) }
+  var wasTraveling by remember { mutableStateOf(false) }
+  var landingGlow by remember { mutableFloatStateOf(0f) }
+  var simTrigger by remember { mutableIntStateOf(0) }
+  var frameTick by remember { mutableIntStateOf(0) }
+  var lastSyncedIndex by remember { mutableIntStateOf(selectedIndex) }
+  var trackPaddingPx by remember { mutableFloatStateOf(with(density) { 4.dp.toPx() }) }
+  trackPaddingPx = with(density) { 4.dp.toPx() }
+
+  fun snapLensTo(box: TabOptionBox) {
+    mx.snapTo(box.cx)
+    my.snapTo(box.cy)
+    mw.snapTo(box.width)
+    mh.snapTo(box.height)
+  }
+
+  fun wakeSim() {
+    simTrigger++
+  }
+
+  // Trigger lens travel whenever `selectedIndex` changes programmatically or via tap
+  LaunchedEffect(selectedIndex, optionBoxes.size, a11y.reduceMotion) {
+    val targetBox = optionBoxes[selectedIndex]
+    if (targetBox == null) {
+      lastSyncedIndex = selectedIndex
+      return@LaunchedEffect
+    }
+    if (lastSyncedIndex != selectedIndex) {
+      val prevBox = optionBoxes[lastSyncedIndex]
+      lastSyncedIndex = selectedIndex
+      if (isApart) {
+        isApart = false
+        isLeaving = false
+      }
+      if (!a11y.reduceMotion && prevBox != null) {
+        if (!lensActive) {
+          snapLensTo(prevBox)
+          pressSpring.snapTo(0f)
+          budSpring.snapTo(1f)
+          lensActive = true
+        }
+        wakeSim()
+      } else {
+        snapLensTo(targetBox)
+        lensActive = false
+        pressSpring.snapTo(0f)
+      }
+    } else if (!lensActive) {
+      snapLensTo(targetBox)
+    }
+  }
+
+  // 60/120fps physics loop — runs strictly while lens is active and stops completely at rest
+  LaunchedEffect(lensActive, simTrigger, a11y.reduceMotion) {
+    if (!lensActive) return@LaunchedEffect
+    if (a11y.reduceMotion) {
+      lensActive = false
+      isApart = false
+      isLeaving = false
+      pressSpring.snapTo(0f)
+      budSpring.snapTo(1f)
+      landingGlow = 0f
+      return@LaunchedEffect
+    }
+
+    var lastNanos = 0L
+    while (lensActive) {
+      val stillRunning = withFrameNanos { now ->
+        val dt = if (lastNanos == 0L) 1f / 60f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+        lastNanos = now
+
+        val targetBox = optionBoxes[currentSelectedIndex]
+        if (targetBox == null) {
+          lensActive = false
+          return@withFrameNanos false
+        }
+
+        val curDrag = dragPos
+        val dragging = curDrag != null
+        val goal = when {
+          dragging -> {
+            val nearIdx = findNearestTabIndex(curDrag!!.x, curDrag.y, optionBoxes, isVertical)
+            val nearBox = nearIdx?.let { optionBoxes[it] } ?: targetBox
+            clampLensGoal(curDrag.x, curDrag.y, optionBoxes, nearBox, isVertical)
+          }
+          isApart -> TabOptionBox(mx.value, my.value, mw.value, mh.value)
+          else -> targetBox
+        }
+
+        val sp = if (dragging) LiuliEngineSprings.Drag else LiuliEngineSprings.Slide
+        val m1 = mx.step(goal.cx, sp, dt)
+        val m2 = my.step(goal.cy, sp, dt)
+        val m3 = mw.step(goal.width, sp, dt)
+        val m4 = mh.step(goal.height, sp, dt)
+
+        val axisSize = if (isVertical) targetBox.height else targetBox.width
+        val distToGoal = hypot(mx.value - goal.cx, my.value - goal.cy)
+        val traveling = !dragging && distToGoal > axisSize * 0.06f
+
+        if (wasTraveling && !traveling && !isPressed && !isApart && !isLeaving) {
+          landingGlow = 1f
+        }
+        wasTraveling = traveling
+
+        val open = isPressed || traveling || isApart
+        val m5 = pressSpring.step(if (open) 1f else 0f, LiuliEngineSprings.Press, dt)
+        val m6 = budSpring.step(if (isLeaving) 0f else 1f, LiuliEngineSprings.Press, dt)
+
+        if (landingGlow > 0.004f) {
+          landingGlow = (landingGlow - dt * 3.4f).coerceAtLeast(0f)
+        } else {
+          landingGlow = 0f
+        }
+
+        if (isLeaving && budSpring.value < 0.02f) {
+          lensActive = false
+          isApart = false
+          isLeaving = false
+          pressSpring.snapTo(0f)
+          budSpring.snapTo(1f)
+          landingGlow = 0f
+          return@withFrameNanos false
+        }
+
+        val moving = m1 || m2 || m3 || m4 || m5 || m6 || landingGlow > 0.004f
+        if (!moving && !isPressed && !isApart) {
+          snapLensTo(targetBox)
+          lensActive = false
+          return@withFrameNanos false
+        }
+
+        frameTick++
+        true
+      }
+      if (!stillRunning) break
+    }
+  }
+
+  // Visual bleed around track so +35% swollen lens & drop shadow never clip without affecting layout
+  val padXDp = 18.dp
+  val padTopDp = 18.dp
+  val padBottomDp = 26.dp
+  val padXPx = with(density) { padXDp.roundToPx() }
+  val padTopPx = with(density) { padTopDp.roundToPx() }
+  val padBottomPx = with(density) { padBottomDp.roundToPx() }
+
+  val trackShape = remember(isVertical, size) {
+    if (isVertical) ContinuousRoundedCornerShape(size.verticalOuterCorner)
+    else ContinuousRoundedCornerShape.Capsule
+  }
+  val itemShape = ContinuousRoundedCornerShape.Capsule
+  val touchSlopPx = with(density) { 4.dp.toPx() }
+
+  // Resting highlight fades out when glass buds apart on another option, and hides while lens draws
+  val restingPillAlpha by animateFloatAsState(
+    targetValue = when {
+      lensActive && !isApart -> 0f
+      isApart && !isLeaving -> 0f
+      else -> 1f
+    },
+    animationSpec = if (a11y.reduceMotion || (lensActive && !isApart)) snap() else tween(140),
+    label = "tabsRestingPillAlpha",
+  )
+
+  var hostLayerSize by remember { mutableStateOf(IntSize.Zero) }
+
+  // Read frameTick to drive RenderEffect uniform updates on active animation frames
+  val activeTick = frameTick
+  val budScale = budSpring.value.coerceIn(0f, 1.15f)
+  val pressVal = pressSpring.value.coerceIn(-0.12f, 1.15f)
+  val pressClamped = pressSpring.value.coerceIn(0f, 1f)
+  val drawLens = lensActive && budScale >= 0.02f && mw.value > 2f && mh.value > 2f
+
+  val swollenHalfW = (mw.value * 0.5f) * (1f + TABS_TRAVEL_SWELL_W * pressVal) * budScale
+  val swollenHalfH = (mh.value * 0.5f) * (1f + TABS_TRAVEL_SWELL_H * pressVal) * budScale
+  val lensCenterX = padXPx + trackPaddingPx + mx.value
+  val lensCenterY = padTopPx + trackPaddingPx + my.value
+  val lensRadiusPx = min(swollenHalfW, swollenHalfH)
+
+  val agslRenderEffect = if (
+    drawLens &&
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+    hostLayerSize.width > 0 &&
+    hostLayerSize.height > 0 &&
+    activeTick >= 0
+  ) {
+    LiuliTabsLensEffect.create(
+      widthPx = hostLayerSize.width.toFloat(),
+      heightPx = hostLayerSize.height.toFloat(),
+      lensCenterX = lensCenterX,
+      lensCenterY = lensCenterY,
+      lensHalfWidth = swollenHalfW,
+      lensHalfHeight = swollenHalfH,
+      lensRadius = lensRadiusPx,
+      pressProgress = pressClamped,
+      strength = budScale.coerceIn(0f, 1f),
+      highlightColor = resolvedHighlightColor,
+      isDark = colors.isDark,
+      landingGlow = landingGlow,
+    )
+  } else {
+    null
+  }
+
+  // Outer Layout reports exact track bounds while allowing visual overflow for the swollen lens
+  Layout(
+    modifier = modifier.selectableGroup(),
+    content = {
+      Box(
+        modifier = Modifier
+          .onSizeChanged { hostLayerSize = it }
+          .graphicsLayer {
+            clip = false
+            if (agslRenderEffect != null) {
+              renderEffect = agslRenderEffect
+            }
+          }
+          .padding(start = padXDp, end = padXDp, top = padTopDp, bottom = padBottomDp),
+      ) {
+        // Track container
+        Box(
+          modifier = Modifier
+            .clip(trackShape)
+            .background(resolvedTrackColor)
+            .pointerInput(enabled, isVertical, options.size) {
+              if (!enabled) return@pointerInput
+              awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
+                val downLocal = Offset(down.position.x - trackPaddingPx, down.position.y - trackPaddingPx)
+                val hitIdx = findNearestTabIndex(downLocal.x, downLocal.y, optionBoxes, isVertical)
+                  ?: return@awaitEachGesture
+
+                val isSelectedOption = hitIdx == currentSelectedIndex
+                var moved = false
+                var holdJob: Job? = null
+
+                fun appearAt(pos: Offset) {
+                  if (!isPressed || lensActive || currentReduceMotion) return
+                  val nearIdx = findNearestTabIndex(pos.x, pos.y, optionBoxes, isVertical) ?: return
+                  val nearBox = optionBoxes[nearIdx] ?: return
+                  val clamped = clampLensGoal(pos.x, pos.y, optionBoxes, nearBox, isVertical)
+                  snapLensTo(clamped)
+                  budSpring.snapTo(0f)
+                  pressSpring.snapTo(1f)
+                  isApart = true
+                  isLeaving = false
+                  lensActive = true
+                  dragPos = pos
+                  wakeSim()
+                }
+
+                if (isLeaving) {
+                  lensActive = false
+                  isApart = false
+                  isLeaving = false
+                  budSpring.snapTo(1f)
+                }
+
+                isPressed = true
+                if (!currentReduceMotion) {
+                  if (isSelectedOption) {
+                    optionBoxes[currentSelectedIndex]?.let { box ->
+                      if (!lensActive) {
+                        snapLensTo(box)
+                        budSpring.snapTo(1f)
+                        lensActive = true
+                      }
+                      wakeSim()
+                    }
+                  } else {
+                    holdJob = scope.launch {
+                      delay(TABS_HOLD_MILLIS)
+                      appearAt(downLocal)
+                    }
+                  }
+                }
+
+                var pointerUp = false
+                var lastLocal = downLocal
+                while (true) {
+                  val event = awaitPointerEvent(PointerEventPass.Main)
+                  val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                  if (!change.pressed) {
+                    pointerUp = true
+                    lastLocal = Offset(change.position.x - trackPaddingPx, change.position.y - trackPaddingPx)
+                    break
+                  }
+                  if (change.isConsumed) {
+                    break
+                  }
+                  val pos = Offset(change.position.x - trackPaddingPx, change.position.y - trackPaddingPx)
+                  lastLocal = pos
+                  val axisDelta = if (isVertical) abs(pos.y - downLocal.y) else abs(pos.x - downLocal.x)
+                  if (!moved && axisDelta >= touchSlopPx) {
+                    moved = true
+                    holdJob?.cancel()
+                    holdJob = null
+                    if (!currentReduceMotion && !lensActive && !isSelectedOption) {
+                      appearAt(pos)
+                    }
+                    dragPos = pos
+                    change.consume()
+                    wakeSim()
+                  } else if (moved) {
+                    dragPos = pos
+                    change.consume()
+                    wakeSim()
+                  }
+                }
+
+                holdJob?.cancel()
+                isPressed = false
+                val finalDrag = dragPos
+                dragPos = null
+
+                if (pointerUp) {
+                  if (moved && finalDrag != null) {
+                    val nearIdx = findNearestTabIndex(finalDrag.x, finalDrag.y, optionBoxes, isVertical)
+                    if (nearIdx != null && nearIdx != currentSelectedIndex && nearIdx in currentOptions.indices) {
+                      isApart = false
+                      currentOnValueChange(currentOptions[nearIdx].value)
+                    } else {
+                      isApart = false
+                    }
+                  } else {
+                    val releaseIdx = findNearestTabIndex(lastLocal.x, lastLocal.y, optionBoxes, isVertical) ?: hitIdx
+                    if (releaseIdx != currentSelectedIndex && releaseIdx in currentOptions.indices) {
+                      isApart = false
+                      currentOnValueChange(currentOptions[releaseIdx].value)
+                    } else if (isApart) {
+                      isLeaving = true
+                    }
+                  }
+                } else {
+                  if (isApart) {
+                    isLeaving = true
+                  }
+                }
+                wakeSim()
+              }
+            }
+            .padding(4.dp),
+        ) {
+          val itemContent: @Composable (Int, LiuliTabOption<T>, Modifier) -> Unit = { index, option, itemMod ->
+            val isSelected = index == selectedIndex
+            val labelColor = if (isSelected && (!lensActive || pressClamped < 0.35f)) {
+              resolvedSelectedColor
+            } else {
+              resolvedUnselectedColor
+            }
+            Box(
+              modifier = itemMod
+                .height(size.itemHeight)
+                .onGloballyPositioned { coords ->
+                  val rect: Rect = coords.boundsInParent()
+                  if (rect.width >= 2f && rect.height >= 2f) {
+                    optionBoxes[index] = TabOptionBox(
+                      cx = rect.center.x,
+                      cy = rect.center.y,
+                      width = rect.width,
+                      height = rect.height,
+                    )
+                  }
+                }
+                .semantics {
+                  role = Role.RadioButton
+                  selected = isSelected
+                  val desc = option.contentDescription ?: option.label
+                  if (desc != null) contentDescription = desc
+                },
+              contentAlignment = Alignment.Center,
+            ) {
+              // Resting flat highlight pill (hides seamlessly while traveling glass lens is active)
+              if (isSelected && restingPillAlpha > 0.01f) {
+                Box(
+                  modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer { alpha = restingPillAlpha }
+                    .clip(itemShape)
+                    .background(resolvedHighlightColor),
+                )
+              }
+
+              Row(
+                modifier = Modifier.padding(horizontal = size.horizontalPadding),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(size.iconGap),
+              ) {
+                if (option.icon != null) {
+                  Box(
+                    modifier = Modifier.size(size.iconSize),
+                    contentAlignment = Alignment.Center,
+                  ) {
+                    option.icon.invoke(labelColor)
+                  }
+                }
+                if (!option.label.isNullOrEmpty()) {
+                  BasicText(
+                    text = option.label,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(
+                      color = labelColor,
+                      fontSize = size.fontSize,
+                      fontWeight = FontWeight.SemiBold,
+                    ),
+                  )
+                }
+              }
+            }
+          }
+
+          if (isVertical) {
+            Column(
+              modifier = Modifier.width(IntrinsicSize.Max),
+              verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              options.forEachIndexed { index, option ->
+                itemContent(index, option, Modifier.fillMaxWidth())
+              }
+            }
+          } else {
+            Row(
+              modifier = if (equalWidth) Modifier.fillMaxWidth() else Modifier,
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              options.forEachIndexed { index, option ->
+                val mod = if (equalWidth) Modifier.weight(1f) else Modifier
+                itemContent(index, option, mod)
+              }
+            }
+          }
+        }
+
+        // Pre-API 33 fallback canvas glass lens (API 26–32)
+        if (drawLens && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+          Canvas(modifier = Modifier.matchParentSize()) {
+            val left = lensCenterX - padXPx - swollenHalfW
+            val top = lensCenterY - padTopPx - swollenHalfH
+            val lensSize = Size(swollenHalfW * 2f, swollenHalfH * 2f)
+            val corner = CornerRadius(lensRadiusPx, lensRadiusPx)
+            val fillAlpha = ((1f - pressClamped) * 0.72f + 0.16f) * budScale.coerceIn(0f, 1f)
+            drawRoundRect(
+              color = resolvedHighlightColor.copy(alpha = fillAlpha),
+              topLeft = Offset(left, top),
+              size = lensSize,
+              cornerRadius = corner,
+            )
+            drawRoundRect(
+              brush = Brush.linearGradient(
+                colors = listOf(
+                  Color.White.copy(alpha = 0.78f * budScale.coerceIn(0f, 1f)),
+                  Color.White.copy(alpha = 0.18f * budScale.coerceIn(0f, 1f)),
+                  Color.White.copy(alpha = 0.50f * budScale.coerceIn(0f, 1f)),
+                ),
+                start = Offset(left, top),
+                end = Offset(left + lensSize.width, top + lensSize.height),
+              ),
+              topLeft = Offset(left, top),
+              size = lensSize,
+              cornerRadius = corner,
+              style = Stroke(width = 1.5f),
+            )
+          }
+        }
+      }
+    },
+  ) { measurables, constraints ->
+    val extraW = padXPx * 2
+    val extraH = padTopPx + padBottomPx
+    val expanded = Constraints(
+      minWidth = (constraints.minWidth + extraW).coerceAtMost(Constraints.Infinity),
+      maxWidth = if (constraints.hasBoundedWidth) {
+        (constraints.maxWidth + extraW).coerceAtLeast(constraints.minWidth + extraW)
+      } else {
+        Constraints.Infinity
+      },
+      minHeight = (constraints.minHeight + extraH).coerceAtMost(Constraints.Infinity),
+      maxHeight = if (constraints.hasBoundedHeight) {
+        (constraints.maxHeight + extraH).coerceAtLeast(constraints.minHeight + extraH)
+      } else {
+        Constraints.Infinity
+      },
+    )
+    val placeable = measurables[0].measure(expanded)
+    val trackW = (placeable.width - extraW).coerceAtLeast(0)
+    val trackH = (placeable.height - extraH).coerceAtLeast(0)
+    layout(trackW, trackH) {
+      placeable.place(-padXPx, -padTopPx)
+    }
+  }
+}

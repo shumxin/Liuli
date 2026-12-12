@@ -17,8 +17,11 @@ class LiuliComponentRegistryTest {
     assertTrue(all[0].aligned)
     assertEquals("action-button", all[1].id)
     assertTrue(all[1].aligned)
+    assertEquals("tabs", all[2].id)
+    assertTrue(all[2].aligned)
     assertNotNull(findLiuliComponentHeader("button"))
     assertNotNull(findLiuliComponentHeader("action-button"))
+    assertNotNull(findLiuliComponentHeader("tabs"))
   }
 
   @Test

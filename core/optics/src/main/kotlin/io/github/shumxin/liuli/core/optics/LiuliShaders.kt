@@ -745,4 +745,168 @@ object LiuliShaders {
       return sum;
     }
   """
+
+  /**
+   * Traveling Liquid Glass Lens shader for `LiuliTabs` (AGSL 1.0, API 33+, zero transcendentals).
+   *
+   * Applied via `RenderEffect.createRuntimeShaderEffect` to a padded host layer around the tab
+   * track so `content` already contains the live rendered track, labels, and icons. While active,
+   * the swollen lens refracts, magnifies (+12%), disperses, and casts a soft floating drop shadow
+   * over the underlying tabs without clipping the +35% vertical swell.
+   */
+  const val LIULI_TABS_LENS_AGSL: String = """
+    uniform shader content;
+    uniform float2 resolution;
+    uniform float2 lensCenter;
+    uniform float2 lensHalfSize;
+    uniform float lensRadius;
+    uniform float pressProgress;
+    uniform float strength;
+    uniform float4 highlightColor;
+    uniform float isDark;
+    uniform float landingGlow;
+
+    float sdRoundedRect(float2 p, float2 b, float r) {
+      float cr = clamp(r, 0.0, min(b.x, b.y));
+      float2 q = abs(p) - (b - float2(cr));
+      return length(max(q, float2(0.0))) + min(max(q.x, q.y), 0.0) - cr;
+    }
+
+    float2 gradSdRoundedRect(float2 p, float2 b, float r) {
+      float cr = clamp(r, 0.0, min(b.x, b.y));
+      float2 w = abs(p) - (b - float2(cr));
+      float2 s = float2(p.x < 0.0 ? -1.0 : 1.0, p.y < 0.0 ? -1.0 : 1.0);
+      float2 q = max(w, float2(0.0));
+      float l = length(q);
+      if (l > 1e-4) {
+        return s * (q / l);
+      }
+      return s * ((w.x > w.y) ? float2(1.0, 0.0) : float2(0.0, 1.0));
+    }
+
+    float fastGauss(float x) {
+      float x2 = x * x;
+      return 1.0 / (1.0 + x2 + 0.5 * x2 * x2);
+    }
+
+    float srgbDim(float k) {
+      float c = clamp(k, 0.0, 1.0);
+      float s1 = sqrt(c);
+      float s2 = sqrt(s1);
+      return mix(s1, s2, 0.18);
+    }
+
+    half4 sampleClamped(float2 coord) {
+      float2 c = clamp(coord, float2(0.5), max(resolution - float2(0.5), float2(0.5)));
+      return content.eval(c);
+    }
+
+    half4 main(float2 fragCoord) {
+      half4 base = content.eval(fragCoord);
+      if (strength <= 0.005 || lensHalfSize.x < 2.0 || lensHalfSize.y < 2.0) {
+        return base;
+      }
+
+      float2 p = fragCoord - lensCenter;
+      float r = clamp(lensRadius, 0.0, min(lensHalfSize.x, lensHalfSize.y));
+      float dist = sdRoundedRect(p, lensHalfSize, r);
+      float pc = clamp(pressProgress, 0.0, 1.0);
+
+      // Soft floating drop shadow outside the swollen lens
+      if (dist > 0.75) {
+        float shadowOffset = lensHalfSize.y * 0.24 * mix(0.45, 1.0, pc);
+        float sDist = sdRoundedRect(p - float2(0.0, shadowOffset), lensHalfSize * 0.96, r);
+        float soft = max(lensHalfSize.y * 0.52, 6.0);
+        float falloff = fastGauss(max(sDist, 0.0) / soft);
+        float shAlpha = (isDark > 0.5 ? 0.30 : 0.16) * mix(0.4, 1.0, pc) * strength * falloff;
+        if (shAlpha <= 0.003) {
+          return base;
+        }
+        // Premultiplied black shadow behind existing content where content is transparent,
+        // and gently darkening where track sits beneath
+        half sa = half(clamp(shAlpha, 0.0, 0.55));
+        half3 darkened = base.rgb * (half(1.0) - sa);
+        half outA = base.a + sa * (half(1.0) - base.a);
+        return half4(darkened, outA);
+      }
+
+      half mask = half(clamp(0.5 - dist, 0.0, 1.0)) * half(strength);
+      float depthIn = max(-dist, 0.0);
+      float bevel = max(min(lensHalfSize.x, lensHalfSize.y) * 0.88, 4.0);
+      float2 outN = gradSdRoundedRect(p, lensHalfSize, r);
+
+      // Magnify (+12%) & spherical bezel refraction (exact glass-lens.tsx feel)
+      float magScale = 1.0 / (1.0 + 0.12 * pc);
+      float2 magCoord = lensCenter + p * magScale;
+      float u = clamp(depthIn / bevel, 0.0, 1.0);
+      float bend = (1.0 - sqrt(max((2.0 - u) * u, 0.0))) * bevel * 0.46 * pc;
+      float2 refrCoord = magCoord - outN * bend;
+
+      float2 spread = outN * bend * 0.16 * pc;
+      half4 refrSample;
+      if (dot(spread, spread) < 0.25) {
+        refrSample = sampleClamped(refrCoord);
+      } else {
+        half4 cR = sampleClamped(refrCoord + spread);
+        half4 cG = sampleClamped(refrCoord);
+        half4 cB = sampleClamped(refrCoord - spread);
+        refrSample = half4(cR.r, cG.g, cB.b, cG.a);
+      }
+
+      // Composite refracted premultiplied content over luminous glass body
+      half3 bodyBase = (isDark > 0.5) ? half3(0.16, 0.18, 0.23) : half3(0.95, 0.96, 0.98);
+      half3 glassRgb = refrSample.rgb + bodyBase * (half(1.0) - refrSample.a);
+
+      // Blend from resting frosted pill (frost = 1 - pc) to clear magnifying crystal (pc = 1)
+      float frost = (1.0 - pc) * 0.78;
+      half3 frostedPill = mix(highlightColor.rgb, glassRgb, half(0.28));
+      glassRgb = mix(glassRgb, frostedPill, half(frost));
+
+      // Subtle cool upper-dome top reflection
+      float ny = p.y / max(lensHalfSize.y, 1.0);
+      float nx = p.x / max(lensHalfSize.x, 1.0);
+      float topRefl = ((1.0 - smoothstep(-0.05, 0.75, ny)) * (1.0 - nx * 0.12) * 0.14 + 0.015) * pc;
+      glassRgb *= half3(half(srgbDim(1.0 - topRefl)), half(srgbDim(1.0 - topRefl)), half(srgbDim(1.0 - topRefl * 0.72)));
+
+      // 3-layer inner bevel shading inside curved rim
+      if (depthIn < bevel * 0.95 && pc > 0.02) {
+        float up = clamp(-outN.y, 0.0, 1.0);
+        float right = clamp(outN.x, 0.0, 1.0);
+        float left = clamp(-outN.x, 0.0, 1.0);
+        float down = clamp(outN.y, 0.0, 1.0);
+        float shade = (isDark > 0.5 ? 0.10 : 0.075) * pc;
+        float innerBand = 1.0 - smoothstep(bevel * 0.024, bevel * 0.19, depthIn);
+        float k1 = srgbDim(1.0 - innerBand * (up + left * 0.60 + right * 0.30 + down * 0.15) * shade * 2.0);
+        float deepBand = 1.0 - smoothstep(bevel * 0.13, bevel * 0.73, depthIn);
+        float k2 = srgbDim(1.0 - deepBand * left * shade * 1.8);
+        float hx = (bevel * 0.45 - depthIn) / max(bevel * 0.26, 1.0);
+        float ring = fastGauss(hx);
+        float k3 = srgbDim(1.0 - ring * (right * 0.90 + up * 0.50 + left * 0.40 + down * 0.30) * shade * 1.4);
+        glassRgb *= half(k1 * k2 * k3);
+      }
+
+      // Crisp studio Fresnel rim specular + warm bottom caustic + landing light pulse
+      float rimLine = clamp(1.0 - depthIn / 1.5, 0.0, 1.0);
+      rimLine *= rimLine;
+      float glowBand = clamp(1.0 - depthIn / max(2.5, bevel * 0.30), 0.0, 1.0);
+      glowBand *= glowBand;
+      float key = max(dot(outN, float2(-0.7071, -0.7071)), 0.0);
+      float fill = max(dot(outN, float2(0.7071, 0.7071)), 0.0);
+      float rimLit = (0.28 + 0.72 * max(key, 0.62 * fill)) * max(rimLine, 0.46 * glowBand);
+      float rimGain = mix(0.22, (isDark > 0.5 ? 0.62 : 0.92), pc) + landingGlow * 0.35;
+      glassRgb = mix(glassRgb, half3(1.0), clamp(half(rimLit * rimGain), half(0.0), half(0.92)));
+
+      // Warm bottom caustic highlight
+      float caustic = clamp(outN.y, 0.0, 1.0) * glowBand * 0.10 * pc;
+      glassRgb = clamp(glassRgb + half3(1.0, 0.97, 0.90) * half(caustic), half3(0.0), half3(1.0));
+
+      // Subtle landing interior lift
+      if (landingGlow > 0.005) {
+        glassRgb = mix(glassRgb, half3(1.0), half(landingGlow * (isDark > 0.5 ? 0.12 : 0.20)));
+      }
+
+      half4 lensPremul = half4(glassRgb, half(1.0));
+      return mix(base, lensPremul, mask);
+    }
+  """
 }

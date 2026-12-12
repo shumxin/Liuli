@@ -292,7 +292,7 @@ fun LiuliSlider(
 }
 
 /**
- * Liquid Glass Segmented Control with sliding spring selection pill.
+ * Liquid Glass Segmented Control powered by [LiuliTabs]'s traveling magnifying glass lens.
  */
 @Composable
 fun LiuliSegmentedControl(
@@ -300,78 +300,18 @@ fun LiuliSegmentedControl(
   selectedIndex: Int,
   onSelect: (Int) -> Unit,
   modifier: Modifier = Modifier,
-  backdrop: LiuliBackdropState? = null,
+  @Suppress("UNUSED_PARAMETER") backdrop: LiuliBackdropState? = null,
 ) {
   if (options.isEmpty()) return
-  val colors = LiuliTheme.colors
-  val a11y = LiuliTheme.accessibility
-
-  val animatedIndex by animateFloatAsState(
-    targetValue = selectedIndex.coerceIn(0, options.lastIndex).toFloat(),
-    animationSpec = if (a11y.reduceMotion) snap() else LiuliSprings.TabLensRest,
-    label = "segmentIndex",
-  )
-
-  LiuliSurface(
-    modifier = modifier
-      .fillMaxWidth()
-      .height(40.dp),
-    shape = LiuliTheme.shapes.capsule,
-    style = LiuliStyle.Control.copy(
-      rimStyle = LiuliRimStyle.Field,
-      shadowElevation = 6.dp,
-    ),
-    backdrop = backdrop,
-  ) {
-    BoxWithConstraints(
-      modifier = Modifier
-        .fillMaxSize()
-        .padding(3.dp),
-    ) {
-      val density = LocalDensity.current
-      val segW = maxWidth / options.size
-      val segWPx = with(density) { segW.toPx() }
-      val thumbBg = if (colors.isDark) {
-        Color.White.copy(alpha = 0.20f)
-      } else {
-        Color.White.copy(alpha = 0.82f)
-      }
-
-      Box(
-        modifier = Modifier
-          .offset { IntOffset(x = (animatedIndex * segWPx).roundToInt(), y = 0) }
-          .size(width = segW, height = maxHeight)
-          .clip(LiuliTheme.shapes.capsule)
-          .background(thumbBg),
-      )
-
-      Row(modifier = Modifier.fillMaxSize()) {
-        options.forEachIndexed { index, title ->
-          val active = index == selectedIndex
-          Box(
-            modifier = Modifier
-              .weight(1f)
-              .fillMaxHeight()
-              .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                role = Role.Tab,
-                onClick = { onSelect(index) },
-              ),
-            contentAlignment = Alignment.Center,
-          ) {
-            BasicText(
-              text = title,
-              style = TextStyle(
-                color = if (active) colors.inkPrimary else colors.inkSecondary,
-                fontSize = 13.sp,
-                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                shadow = liuliTextShadow(),
-              ),
-            )
-          }
-        }
-      }
-    }
+  val tabOptions = remember(options) {
+    options.mapIndexed { idx, label -> LiuliTabOption(value = idx, label = label) }
   }
+  LiuliTabs(
+    options = tabOptions,
+    selectedValue = selectedIndex.coerceIn(0, options.lastIndex),
+    onValueChange = onSelect,
+    modifier = modifier.fillMaxWidth(),
+    size = LiuliTabSize.Md,
+    equalWidth = true,
+  )
 }

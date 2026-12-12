@@ -47,7 +47,6 @@ import io.github.shumxin.liuli.core.designsystem.LiuliMenuItem
 import io.github.shumxin.liuli.core.designsystem.LiuliProgressBar
 import io.github.shumxin.liuli.core.designsystem.LiuliRadioButton
 import io.github.shumxin.liuli.core.designsystem.LiuliSearchBar
-import io.github.shumxin.liuli.core.designsystem.LiuliSegmentedControl
 import io.github.shumxin.liuli.core.designsystem.LiuliSlider
 import io.github.shumxin.liuli.core.designsystem.LiuliSpinner
 import io.github.shumxin.liuli.core.designsystem.LiuliStepper
@@ -75,7 +74,7 @@ internal object LiuliComponentRegistry {
     listOf(
       buttonCatalogSpec(),
       actionButtonCatalogSpec(),
-      segmentedControlSpec(),
+      tabsCatalogSpec(),
       badgeSpec(),
       switchSpec(),
       sliderSpec(),
@@ -92,67 +91,6 @@ internal object LiuliComponentRegistry {
 
   fun findById(id: String): LiuliComponentSpec? = all.firstOrNull { it.id == id }
 }
-
-private fun segmentedControlSpec(): LiuliComponentSpec = LiuliComponentSpec(
-  id = "tabs",
-  indexLabel = "03",
-  verb = "TRAVEL",
-  name = "LiuliSegmentedControl",
-  category = LiuliComponentCategory.Navigation,
-  summary = "带弹簧滑动玻璃滑块的分组切换器，适用于 2–5 个互斥视图或区间切换。",
-  aligned = false,
-  keywords = "tabs segmented control travel lens switch view",
-  useFor = listOf(
-    "就地切换视图模式或时间范围：Day / Week / Month、List / Grid。",
-    "2 到 5 个简短标签的互斥选项。",
-  ),
-  avoidFor = listOf(
-    "跨页面全局主导航（请用 LiuliTabBar）。",
-    "选项超过 5 项的长列表（请用 LiuliWheelPicker 或弹窗选择）。",
-  ),
-  specNotes = listOf(
-    "Options Count" to "2 – 5 short labels",
-    "Lens Motion" to "TabLensRest spring",
-  ),
-  preview = {
-    var idx by remember { mutableIntStateOf(1) }
-    LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Grid, minHeight = 148.dp, cornerRadius = 22.dp) {
-      LiuliSegmentedControl(
-        options = listOf("Day", "Week", "Month"),
-        selectedIndex = idx,
-        onSelect = { idx = it },
-      )
-    }
-  },
-  detailContent = {
-    var stage by remember { mutableStateOf(LiuliStageBackdrop.Grid) }
-    var rangeIdx by remember { mutableIntStateOf(1) }
-    var layoutIdx by remember { mutableIntStateOf(0) }
-    val distances = listOf("8.4 km", "52.1 km", "214 km", "2,480 km")
-
-    LiuliHeroStageCard(
-      backdropKind = stage,
-      onBackdropChange = { stage = it },
-      caption = "Selected: ${distances[rangeIdx]}",
-    ) {
-      LiuliSegmentedControl(
-        options = listOf("Day", "Week", "Month", "Year"),
-        selectedIndex = rangeIdx,
-        onSelect = { rangeIdx = it },
-      )
-    }
-
-    LiuliDetailSection(title = "Compact Binary & Triple Modes") {
-      LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Plain, minHeight = 112.dp) {
-        LiuliSegmentedControl(
-          options = listOf("List", "Grid", "Rows"),
-          selectedIndex = layoutIdx,
-          onSelect = { layoutIdx = it },
-        )
-      }
-    }
-  },
-)
 
 @OptIn(ExperimentalLayoutApi::class)
 private fun badgeSpec(): LiuliComponentSpec = LiuliComponentSpec(
