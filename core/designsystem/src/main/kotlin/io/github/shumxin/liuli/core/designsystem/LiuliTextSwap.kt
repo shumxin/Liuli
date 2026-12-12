@@ -48,7 +48,7 @@ fun LiuliTextSwap(
     return
   }
 
-  val totalMs = if (quick) 240 else 360
+  val totalMs = if (quick) 250 else 400
   val exitMs = if (quick) 110 else 160
   var hasAnimatedOnce by remember { mutableStateOf(false) }
 
@@ -75,7 +75,7 @@ fun LiuliTextSwap(
         text = label,
         style = style,
         durationMs = totalMs,
-        stepDelayMs = if (quick) 12L else 18L,
+        stepDelayMs = 10L,
       )
     }
   }
