@@ -33,6 +33,11 @@ internal object LiuliRenderEffectFactory {
   @Volatile
   private var sharedLiuliShader: Any? = null
 
+  @Volatile
+  private var sharedKawaseShader: Any? = null
+
+  private const val KAWASE_THRESHOLD_PX = 42f
+
   @RequiresApi(Build.VERSION_CODES.S)
   fun createBlurRenderEffect(radiusPx: Float): RenderEffect? {
     if (radiusPx <= 0.5f) return null
@@ -56,6 +61,54 @@ internal object LiuliRenderEffectFactory {
         agslCompileFailed = true
       }.getOrNull()
     }
+  }
+
+  @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+  fun obtainSharedKawaseShader(): RuntimeShader? {
+    if (agslCompileFailed) return null
+    (sharedKawaseShader as? RuntimeShader)?.let { return it }
+    return synchronized(lock) {
+      if (agslCompileFailed) return@synchronized null
+      (sharedKawaseShader as? RuntimeShader)?.let { return@synchronized it }
+      runCatching {
+        RuntimeShader(LiuliShaders.LIULI_KAWASE_AGSL).also { sharedKawaseShader = it }
+      }.onFailure {
+        agslCompileFailed = true
+      }.getOrNull()
+    }
+  }
+
+  @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+  private fun buildBlurStage(
+    blurRadiusPx: Float,
+    contentWidthPx: Float,
+    contentHeightPx: Float,
+  ): AndroidRenderEffect? {
+    if (blurRadiusPx <= 0.5f) return null
+    if (blurRadiusPx <= KAWASE_THRESHOLD_PX) {
+      return AndroidRenderEffect.createBlurEffect(
+        blurRadiusPx,
+        blurRadiusPx,
+        Shader.TileMode.CLAMP,
+      )
+    }
+    // Large-radius (>42px) hybrid: base hardware blur + 2 diagonal Kawase expansion passes
+    val kawase = obtainSharedKawaseShader()
+      ?: return AndroidRenderEffect.createBlurEffect(blurRadiusPx, blurRadiusPx, Shader.TileMode.CLAMP)
+    val baseR = (blurRadiusPx * 0.45f).coerceAtMost(28f)
+    var chain: AndroidRenderEffect = AndroidRenderEffect.createBlurEffect(
+      baseR,
+      baseR,
+      Shader.TileMode.CLAMP,
+    )
+    val offsets = floatArrayOf(blurRadiusPx * 0.14f, blurRadiusPx * 0.28f)
+    for (off in offsets) {
+      kawase.setFloatUniform("contentSize", contentWidthPx, contentHeightPx)
+      kawase.setFloatUniform("offsetPx", off)
+      val pass = AndroidRenderEffect.createRuntimeShaderEffect(kawase, "content")
+      chain = AndroidRenderEffect.createChainEffect(pass, chain)
+    }
+    return chain
   }
 
   @RequiresApi(Build.VERSION_CODES.TIRAMISU)
@@ -168,12 +221,8 @@ internal object LiuliRenderEffectFactory {
         shader.setFloatUniform("neighborRadii", radii[0], radii[1], radii[2], radii[3])
 
         val agslEffect = AndroidRenderEffect.createRuntimeShaderEffect(shader, "content")
-        val finalEffect = if (blurRadiusPx > 0.5f) {
-          val blurEffect = AndroidRenderEffect.createBlurEffect(
-            blurRadiusPx,
-            blurRadiusPx,
-            Shader.TileMode.CLAMP,
-          )
+        val blurEffect = buildBlurStage(blurRadiusPx, contentWidthPx, contentHeightPx)
+        val finalEffect = if (blurEffect != null) {
           AndroidRenderEffect.createChainEffect(agslEffect, blurEffect)
         } else {
           agslEffect

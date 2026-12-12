@@ -341,4 +341,29 @@ object LiuliShaders {
       return half4(rgb * mask, mask);
     }
   """
+
+  /**
+   * 5-tap diagonal Fast Kawase blur pass (AGSL 1.0, zero transcendentals).
+   * Used when chaining multi-pass large-radius frosting (>13dp) for Menus, Dialogs, and Sheets.
+   */
+  const val LIULI_KAWASE_AGSL: String = """
+    uniform shader content;
+    uniform float2 contentSize;
+    uniform float offsetPx;
+
+    half4 clampEval(float2 coord) {
+      float2 c = clamp(coord, float2(0.5), max(contentSize - float2(0.5), float2(0.5)));
+      return content.eval(c);
+    }
+
+    half4 main(float2 fragCoord) {
+      float2 d = float2(offsetPx, offsetPx);
+      half4 sum = clampEval(fragCoord) * half(0.2);
+      sum += clampEval(fragCoord + float2(d.x, d.y)) * half(0.2);
+      sum += clampEval(fragCoord + float2(-d.x, d.y)) * half(0.2);
+      sum += clampEval(fragCoord + float2(d.x, -d.y)) * half(0.2);
+      sum += clampEval(fragCoord + float2(-d.x, -d.y)) * half(0.2);
+      return sum;
+    }
+  """
 }

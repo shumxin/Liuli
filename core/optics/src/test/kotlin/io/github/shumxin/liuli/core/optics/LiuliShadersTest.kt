@@ -12,7 +12,11 @@ class LiuliShadersTest {
 
   @Test
   fun agslShaders_areStrictAgsl10WithoutEs3OnlyDirectivesOrExpensivePow() {
-    val allShaders = listOf(LiuliShaders.LIULI_SURFACE_AGSL, LiuliShaders.LIULI_CONTROL_LENS_AGSL)
+    val allShaders = listOf(
+      LiuliShaders.LIULI_SURFACE_AGSL,
+      LiuliShaders.LIULI_CONTROL_LENS_AGSL,
+      LiuliShaders.LIULI_KAWASE_AGSL,
+    )
     allShaders.forEach { src ->
       assertFalse("Must not require ES3 #version 300 (API 34+)", src.contains("#version 300"))
       assertFalse("AGSL does not support dFdx", src.contains("dFdx"))
