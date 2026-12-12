@@ -48,7 +48,6 @@ import io.github.shumxin.liuli.core.designsystem.LiuliRadioButton
 import io.github.shumxin.liuli.core.designsystem.LiuliSearchBar
 import io.github.shumxin.liuli.core.designsystem.LiuliSpinner
 import io.github.shumxin.liuli.core.designsystem.LiuliStepper
-import io.github.shumxin.liuli.core.designsystem.LiuliSwitch
 import io.github.shumxin.liuli.core.designsystem.LiuliTextField
 import io.github.shumxin.liuli.core.designsystem.LiuliTheme
 import io.github.shumxin.liuli.core.designsystem.LiuliToastKind
@@ -78,7 +77,7 @@ internal object LiuliComponentRegistry {
       cardCatalogSpec(),
       buttonGroupCatalogSpec(),
       sliderCatalogSpec(),
-      switchSpec(),
+      switchCatalogSpec(),
       selectionInputsSpec(),
       textInputsSpec(),
       barsAndFabSpec(),
@@ -92,60 +91,6 @@ internal object LiuliComponentRegistry {
 
   fun findById(id: String): LiuliComponentSpec? = all.firstOrNull { it.id == id }
 }
-
-private fun switchSpec(): LiuliComponentSpec = LiuliComponentSpec(
-  id = "switch",
-  indexLabel = "09",
-  verb = "FLIP",
-  name = "LiuliSwitch",
-  category = LiuliComponentCategory.Selection,
-  summary = "内置零 Backdrop 合成折射透镜（Synthetic Lens）的即时开关，按压抬升时滑块实时折射下方轨道。",
-  aligned = false,
-  keywords = "switch toggle flip boolean lens",
-  useFor = listOf("立即生效的布尔型系统或功能开关。"),
-  avoidFor = listOf("需要点击提交才生效的表单勾选（请用 LiuliCheckbox）。"),
-  specNotes = listOf(
-    "Track Size" to "58 × 32 dp",
-    "Thumb Lens" to "LIULI_CONTROL_LENS_AGSL",
-  ),
-  preview = {
-    var on by remember { mutableStateOf(true) }
-    LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Plain, minHeight = 148.dp, cornerRadius = 22.dp) {
-      LiuliSwitch(checked = on, onCheckedChange = { on = it })
-    }
-  },
-  detailContent = {
-    val colors = LiuliTheme.colors
-    var stage by remember { mutableStateOf(LiuliStageBackdrop.Plain) }
-    var checked by remember { mutableStateOf(true) }
-    var enabled by remember { mutableStateOf(true) }
-    var alt1 by remember { mutableStateOf(true) }
-    var alt2 by remember { mutableStateOf(false) }
-
-    LiuliHeroStageCard(
-      backdropKind = stage,
-      onBackdropChange = { stage = it },
-      caption = "Press & hold thumb to inspect synthetic track refraction",
-    ) {
-      LiuliSwitch(checked = checked, onCheckedChange = { checked = it }, enabled = enabled)
-    }
-
-    LiuliPlaygroundCard {
-      LiuliPlaygroundSwitchRow(label = "Checked", checked = checked, onCheckedChange = { checked = it })
-      LiuliPlaygroundSwitchRow(label = "Enabled", checked = enabled, onCheckedChange = { enabled = it })
-    }
-
-    LiuliDetailSection(title = "Accent Colors & States") {
-      LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Plain, minHeight = 104.dp) {
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-          LiuliSwitch(checked = alt1, onCheckedChange = { alt1 = it }, activeColor = colors.accentBlue)
-          LiuliSwitch(checked = !alt2, onCheckedChange = { alt2 = !it }, activeColor = colors.accentViolet)
-          LiuliSwitch(checked = true, onCheckedChange = {}, enabled = false)
-        }
-      }
-    }
-  },
-)
 
 private fun selectionInputsSpec(): LiuliComponentSpec = LiuliComponentSpec(
   id = "selection",
