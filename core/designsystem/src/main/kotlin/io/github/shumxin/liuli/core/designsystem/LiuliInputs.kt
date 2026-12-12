@@ -130,63 +130,6 @@ fun LiuliTextField(
 }
 
 /**
- * Tactile spring-animated Liuli checkbox with continuous rounded corners.
- */
-@Composable
-fun LiuliCheckbox(
-  checked: Boolean,
-  onCheckedChange: (Boolean) -> Unit,
-  modifier: Modifier = Modifier,
-  enabled: Boolean = true,
-  accentColor: Color = LiuliTheme.colors.accentBlue,
-) {
-  val colors = LiuliTheme.colors
-  val a11y = LiuliTheme.accessibility
-  val shape = remember { ContinuousRoundedCornerShape(7.dp) }
-  val anim by animateFloatAsState(
-    targetValue = if (checked) 1f else 0f,
-    animationSpec = if (a11y.reduceMotion) snap() else LiuliSprings.IconPress,
-    label = "checkboxAnim",
-  )
-
-  Box(
-    modifier = modifier
-      .size(24.dp)
-      .clip(shape)
-      .background(if (checked) accentColor else colors.trackInactive.copy(alpha = 0.35f))
-      .border(
-        width = 1.dp,
-        color = if (checked) Color.White.copy(alpha = 0.45f) else colors.inkSecondary.copy(alpha = 0.45f),
-        shape = shape,
-      )
-      .clickable(
-        interactionSource = remember { MutableInteractionSource() },
-        indication = null,
-        enabled = enabled,
-        role = Role.Checkbox,
-        onClick = { onCheckedChange(!checked) },
-      ),
-    contentAlignment = Alignment.Center,
-  ) {
-    if (anim > 0.05f) {
-      BasicText(
-        text = "✓",
-        modifier = Modifier.graphicsLayer {
-          scaleX = 0.6f + 0.4f * anim
-          scaleY = 0.6f + 0.4f * anim
-          alpha = anim
-        },
-        style = TextStyle(
-          color = Color.White,
-          fontSize = 14.sp,
-          fontWeight = FontWeight.Bold,
-        ),
-      )
-    }
-  }
-}
-
-/**
  * Tactile spring-animated Liuli circular radio indicator.
  */
 @Composable

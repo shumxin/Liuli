@@ -31,6 +31,8 @@ class LiuliComponentRegistryTest {
     assertTrue(all[7].aligned)
     assertEquals("switch", all[8].id)
     assertTrue(all[8].aligned)
+    assertEquals("checkbox", all[9].id)
+    assertTrue(all[9].aligned)
     assertNotNull(findLiuliComponentHeader("button"))
     assertNotNull(findLiuliComponentHeader("action-button"))
     assertNotNull(findLiuliComponentHeader("tabs"))
@@ -40,6 +42,7 @@ class LiuliComponentRegistryTest {
     assertNotNull(findLiuliComponentHeader("button-group"))
     assertNotNull(findLiuliComponentHeader("slider"))
     assertNotNull(findLiuliComponentHeader("switch"))
+    assertNotNull(findLiuliComponentHeader("checkbox"))
   }
 
   @Test

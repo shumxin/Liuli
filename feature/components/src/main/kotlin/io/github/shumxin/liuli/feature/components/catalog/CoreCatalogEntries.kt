@@ -33,7 +33,6 @@ import io.github.shumxin.liuli.core.designsystem.LiuliBottomSheet
 import io.github.shumxin.liuli.core.designsystem.LiuliButton
 import io.github.shumxin.liuli.core.designsystem.LiuliButtonMaterial
 import io.github.shumxin.liuli.core.designsystem.LiuliButtonSize
-import io.github.shumxin.liuli.core.designsystem.LiuliCheckbox
 import io.github.shumxin.liuli.core.designsystem.LiuliChoiceDialog
 import io.github.shumxin.liuli.core.designsystem.LiuliConfirmDialog
 import io.github.shumxin.liuli.core.designsystem.LiuliDropdownMenu
@@ -44,7 +43,6 @@ import io.github.shumxin.liuli.core.designsystem.LiuliIconButton
 import io.github.shumxin.liuli.core.designsystem.LiuliInsetCard
 import io.github.shumxin.liuli.core.designsystem.LiuliMenuItem
 import io.github.shumxin.liuli.core.designsystem.LiuliProgressBar
-import io.github.shumxin.liuli.core.designsystem.LiuliRadioButton
 import io.github.shumxin.liuli.core.designsystem.LiuliSearchBar
 import io.github.shumxin.liuli.core.designsystem.LiuliSpinner
 import io.github.shumxin.liuli.core.designsystem.LiuliStepper
@@ -78,7 +76,7 @@ internal object LiuliComponentRegistry {
       buttonGroupCatalogSpec(),
       sliderCatalogSpec(),
       switchCatalogSpec(),
-      selectionInputsSpec(),
+      checkboxCatalogSpec(),
       textInputsSpec(),
       barsAndFabSpec(),
       pickersAndProgressSpec(),
@@ -91,92 +89,6 @@ internal object LiuliComponentRegistry {
 
   fun findById(id: String): LiuliComponentSpec? = all.firstOrNull { it.id == id }
 }
-
-private fun selectionInputsSpec(): LiuliComponentSpec = LiuliComponentSpec(
-  id = "selection",
-  indexLabel = "07",
-  verb = "TICK",
-  name = "LiuliCheckbox & Radio",
-  category = LiuliComponentCategory.Selection,
-  summary = "表单复选框与单选钮，具备弹性勾选反馈与语义强调色。",
-  aligned = false,
-  keywords = "checkbox radio tick form select option",
-  useFor = listOf("表单多选（Checkbox）与互斥单选（RadioButton）。"),
-  avoidFor = listOf("即时生效的系统开关（请用 LiuliSwitch）。"),
-  specNotes = listOf("Hit Target" to "Accessible touch area"),
-  preview = {
-    val colors = LiuliTheme.colors
-    var checked by remember { mutableStateOf(true) }
-    var radio by remember { mutableIntStateOf(0) }
-    LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Plain, minHeight = 148.dp, cornerRadius = 22.dp) {
-      Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
-        LiuliCheckbox(checked = checked, onCheckedChange = { checked = it })
-        LiuliCheckbox(checked = !checked, onCheckedChange = { checked = !it }, accentColor = colors.accentEmerald)
-        LiuliRadioButton(selected = radio == 0, onClick = { radio = 0 })
-        LiuliRadioButton(selected = radio == 1, onClick = { radio = 1 })
-      }
-    }
-  },
-  detailContent = {
-    val colors = LiuliTheme.colors
-    var stage by remember { mutableStateOf(LiuliStageBackdrop.Plain) }
-    var c1 by remember { mutableStateOf(true) }
-    var c2 by remember { mutableStateOf(true) }
-    var radioIdx by remember { mutableIntStateOf(0) }
-    val choices = listOf("Standard", "Dense", "Compact")
-
-    LiuliHeroStageCard(backdropKind = stage, onBackdropChange = { stage = it }) {
-      Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
-        LiuliCheckbox(checked = c1, onCheckedChange = { c1 = it })
-        LiuliRadioButton(selected = radioIdx == 0, onClick = { radioIdx = 0 })
-      }
-    }
-
-    LiuliDetailSection(title = "Form Rows inside Layer 3 Inset Card") {
-      LiuliInsetCard(modifier = Modifier.fillMaxWidth()) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          BasicText("Hybrid Kawase Blur", style = TextStyle(color = colors.inkPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium))
-          LiuliCheckbox(checked = c1, onCheckedChange = { c1 = it })
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          BasicText("Gel Drag Squish", style = TextStyle(color = colors.inkPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium))
-          LiuliCheckbox(checked = c2, onCheckedChange = { c2 = it }, accentColor = colors.accentEmerald)
-        }
-        Spacer(Modifier.height(12.dp))
-        LiuliHairlineDivider(horizontalInset = 0.dp)
-        Spacer(Modifier.height(12.dp))
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-          choices.forEachIndexed { idx, label ->
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-              modifier = Modifier.clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = { radioIdx = idx },
-              ),
-            ) {
-              LiuliRadioButton(selected = radioIdx == idx, onClick = { radioIdx = idx })
-              BasicText(label, style = TextStyle(color = colors.inkPrimary, fontSize = 13.sp))
-            }
-          }
-        }
-      }
-    }
-  },
-)
 
 private fun textInputsSpec(): LiuliComponentSpec = LiuliComponentSpec(
   id = "inputs",
