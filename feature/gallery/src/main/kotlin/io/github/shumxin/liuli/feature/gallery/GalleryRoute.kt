@@ -2,6 +2,8 @@ package io.github.shumxin.liuli.feature.gallery
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +43,8 @@ import androidx.compose.ui.unit.sp
 import io.github.shumxin.liuli.core.backdrop.LocalLiuliBackdropState
 import io.github.shumxin.liuli.core.backdrop.liuliBackdropSource
 import io.github.shumxin.liuli.core.backdrop.rememberLiuliBackdropState
+import io.github.shumxin.liuli.core.designsystem.LiuliActionButton
+import io.github.shumxin.liuli.core.designsystem.LiuliActionButtonSize
 import io.github.shumxin.liuli.core.designsystem.LiuliBadge
 import io.github.shumxin.liuli.core.designsystem.LiuliButton
 import io.github.shumxin.liuli.core.designsystem.LiuliButtonGroup
@@ -69,6 +73,7 @@ fun GalleryRoute(
   val colors = LiuliTheme.colors
   var tapCount by remember { mutableIntStateOf(0) }
   var deployPhase by remember { mutableIntStateOf(0) }
+  var actionResetRun by remember { mutableIntStateOf(0) }
   var saved by remember { mutableStateOf(false) }
   var playing by remember { mutableStateOf(false) }
   val scope = rememberCoroutineScope()
@@ -79,6 +84,137 @@ fun GalleryRoute(
     contentPadding = PaddingValues(top = 112.dp, bottom = 124.dp, start = 16.dp, end = 16.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
+    // 0. LiuliActionButton showcase (droplet separation & gooey merge)
+    item(key = "action_button_showcase") {
+      val actionBackdrop = rememberLiuliBackdropState()
+      val stageBg = if (colors.isDark) Color(0xFF0E1016) else Color(0xFFEEEEF0)
+      val gridInk = if (colors.isDark) Color.White else Color.Black
+
+      Box(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(ContinuousRoundedCornerShape(24.dp)),
+      ) {
+        Box(
+          modifier = Modifier
+            .matchParentSize()
+            .liuliBackdropSource(actionBackdrop)
+            .background(stageBg),
+        ) {
+          Canvas(modifier = Modifier.fillMaxSize()) {
+            val step = 28.dp.toPx()
+            val alpha = if (colors.isDark) 0.06f else 0.05f
+            var x = step
+            while (x < size.width) {
+              drawLine(gridInk.copy(alpha = alpha), Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+              x += step
+            }
+            var y = step
+            while (y < size.height) {
+              drawLine(gridInk.copy(alpha = alpha), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+              y += step
+            }
+          }
+        }
+
+        CompositionLocalProvider(LocalLiuliBackdropState provides actionBackdrop) {
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+          ) {
+            BasicText(
+              text = "LiuliActionButton · Droplet Merge",
+              style = TextStyle(
+                color = colors.inkPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+              ),
+              modifier = Modifier.align(Alignment.Start),
+            )
+
+            // Hero demo: Deploy to production -> Deploying -> Deployed + Start over resetKey
+            LiuliActionButton(
+              text = "Deploy to production",
+              pendingLabel = "Deploying",
+              successLabel = "Deployed",
+              resetKey = actionResetRun,
+              material = LiuliButtonMaterial.Tinted,
+              size = LiuliActionButtonSize.Lg,
+              accentColor = Color(0xFF0A6CFF),
+              onAction = { delay(1400L) },
+            )
+
+            BasicText(
+              text = "↺ Start over",
+              style = TextStyle(
+                color = colors.inkSecondary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+              ),
+              modifier = Modifier
+                .clickable(
+                  interactionSource = remember { MutableInteractionSource() },
+                  indication = null,
+                  onClick = { actionResetRun += 1 },
+                )
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+
+            LiuliHairlineDivider(horizontalInset = 0.dp)
+
+            // Reset after success + failing action + clear droplet
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+              verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+              LiuliActionButton(
+                text = "Add to cart",
+                pendingLabel = "Adding",
+                successLabel = "Added",
+                resetAfterMillis = 2400L,
+                material = LiuliButtonMaterial.Tinted,
+                size = LiuliActionButtonSize.Lg,
+                accentColor = Color(0xFF2563EB),
+                icon = { tintCol ->
+                  BasicText(
+                    text = "+",
+                    style = TextStyle(color = tintCol, fontSize = 18.sp, fontWeight = FontWeight.Bold),
+                  )
+                },
+                onAction = { delay(900L) },
+              )
+
+              LiuliActionButton(
+                text = "Send (fails)",
+                pendingLabel = "Sending",
+                errorLabel = "Not sent, retry",
+                material = LiuliButtonMaterial.Tinted,
+                size = LiuliActionButtonSize.Lg,
+                accentColor = Color(0xFFE11D48),
+                onAction = {
+                  delay(900L)
+                  error("Offline")
+                },
+              )
+
+              LiuliActionButton(
+                text = "Publish",
+                pendingLabel = "Publishing",
+                successLabel = "Published",
+                resetAfterMillis = 2200L,
+                material = LiuliButtonMaterial.Clear,
+                size = LiuliActionButtonSize.Md,
+                tint = 0.2f,
+                onAction = { delay(1000L) },
+              )
+            }
+          }
+        }
+      }
+    }
     // 1. Hero Clear Button over Fading Grid (mirrors liquid-glass /docs/button hero demo)
     item(key = "button_clear_grid_hero") {
       val gridBackdrop = rememberLiuliBackdropState()
@@ -211,7 +347,7 @@ fun GalleryRoute(
             verticalArrangement = Arrangement.spacedBy(16.dp),
           ) {
             BasicText(
-              text = "GlassButton · Material, Tint, Sizes & Corners",
+              text = "LiuliButton · Material, Tint, Sizes & Corners",
               style = TextStyle(
                 color = colors.inkPrimary,
                 fontSize = 15.sp,
