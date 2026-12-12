@@ -46,7 +46,6 @@ import io.github.shumxin.liuli.core.designsystem.LiuliMenuItem
 import io.github.shumxin.liuli.core.designsystem.LiuliProgressBar
 import io.github.shumxin.liuli.core.designsystem.LiuliRadioButton
 import io.github.shumxin.liuli.core.designsystem.LiuliSearchBar
-import io.github.shumxin.liuli.core.designsystem.LiuliSlider
 import io.github.shumxin.liuli.core.designsystem.LiuliSpinner
 import io.github.shumxin.liuli.core.designsystem.LiuliStepper
 import io.github.shumxin.liuli.core.designsystem.LiuliSwitch
@@ -78,8 +77,8 @@ internal object LiuliComponentRegistry {
       slideToConfirmCatalogSpec(),
       cardCatalogSpec(),
       buttonGroupCatalogSpec(),
+      sliderCatalogSpec(),
       switchSpec(),
-      sliderSpec(),
       selectionInputsSpec(),
       textInputsSpec(),
       barsAndFabSpec(),
@@ -96,7 +95,7 @@ internal object LiuliComponentRegistry {
 
 private fun switchSpec(): LiuliComponentSpec = LiuliComponentSpec(
   id = "switch",
-  indexLabel = "08",
+  indexLabel = "09",
   verb = "FLIP",
   name = "LiuliSwitch",
   category = LiuliComponentCategory.Selection,
@@ -142,65 +141,6 @@ private fun switchSpec(): LiuliComponentSpec = LiuliComponentSpec(
           LiuliSwitch(checked = alt1, onCheckedChange = { alt1 = it }, activeColor = colors.accentBlue)
           LiuliSwitch(checked = !alt2, onCheckedChange = { alt2 = !it }, activeColor = colors.accentViolet)
           LiuliSwitch(checked = true, onCheckedChange = {}, enabled = false)
-        }
-      }
-    }
-  },
-)
-
-private fun sliderSpec(): LiuliComponentSpec = LiuliComponentSpec(
-  id = "slider",
-  indexLabel = "06",
-  verb = "SLIDE",
-  name = "LiuliSlider",
-  category = LiuliComponentCategory.Selection,
-  summary = "带合成折射玻璃滑块的连续区间滑杆，拖动时滑块抬升并透射轨道色彩与色散边光。",
-  aligned = false,
-  keywords = "slider range volume brightness scrub",
-  useFor = listOf("连续数值调节：音量、亮度、透明度、模糊半径等。"),
-  avoidFor = listOf("离散少量精确步进（请用 LiuliStepper）。"),
-  specNotes = listOf(
-    "Thumb Lens" to "Zero-backdrop synthetic AGSL",
-    "Spring" to "LiuliSprings.Lift",
-  ),
-  preview = {
-    var value by remember { mutableFloatStateOf(0.62f) }
-    LiuliSpecimenStage(
-      backdropKind = LiuliStageBackdrop.Plain,
-      minHeight = 148.dp,
-      cornerRadius = 22.dp,
-      contentPadding = PaddingValues(horizontal = 28.dp, vertical = 16.dp),
-    ) {
-      LiuliSlider(value = value, onValueChange = { value = it })
-    }
-  },
-  detailContent = {
-    val colors = LiuliTheme.colors
-    var stage by remember { mutableStateOf(LiuliStageBackdrop.Plain) }
-    var v1 by remember { mutableFloatStateOf(0.65f) }
-    var v2 by remember { mutableFloatStateOf(0.40f) }
-    var v3 by remember { mutableFloatStateOf(0.80f) }
-    var enabled by remember { mutableStateOf(true) }
-
-    LiuliHeroStageCard(
-      backdropKind = stage,
-      onBackdropChange = { stage = it },
-      caption = "Value: ${(v1 * 100f).roundToInt()}%",
-    ) {
-      Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-        LiuliSlider(value = v1, onValueChange = { v1 = it }, enabled = enabled)
-      }
-    }
-
-    LiuliPlaygroundCard {
-      LiuliPlaygroundSwitchRow(label = "Enabled", checked = enabled, onCheckedChange = { enabled = it })
-    }
-
-    LiuliDetailSection(title = "Accent Tracks") {
-      LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Plain, minHeight = 136.dp) {
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.fillMaxWidth()) {
-          LiuliSlider(value = v2, onValueChange = { v2 = it }, activeColor = colors.accentEmerald)
-          LiuliSlider(value = v3, onValueChange = { v3 = it }, activeColor = colors.accentCoral)
         }
       }
     }
