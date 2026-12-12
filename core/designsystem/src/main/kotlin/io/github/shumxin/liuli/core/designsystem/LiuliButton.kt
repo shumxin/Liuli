@@ -50,7 +50,7 @@ import io.github.shumxin.liuli.core.optics.ContinuousRoundedCornerShape
 import kotlin.math.abs
 
 /**
- * Glass material for [LiuliButton] / [LiuliIconButton], aligned with `liquid-glass` `GlassButton`:
+ * Glass material for [LiuliButton] / [LiuliIconButton]:
  * - [Clear]: bends whatever lies behind it; [tint] (`0f..1f`, default `0.6f`) controls frost cover.
  * - [Tinted]: painted in its own solid container color with 20% bevel-edge thinning and full 3D lighting.
  */
@@ -77,7 +77,7 @@ enum class LiuliButtonSize(
 }
 
 /**
- * Icon placement relative to the label inside [LiuliButton]. Defaults to [End] per `GlassButton`.
+ * Icon placement relative to the label inside [LiuliButton]. Defaults to [End].
  */
 enum class LiuliIconPosition {
   Start,
@@ -151,7 +151,7 @@ internal class LiuliCohesionGroupState(
 internal val LocalLiuliCohesionGroup = compositionLocalOf<LiuliCohesionGroupState?> { null }
 
 /**
- * Resolves a [LiuliStyle] calibrated to `liquid-glass` `GlassButton` for [material], [tint],
+ * Resolves a [LiuliStyle] calibrated for [LiuliButton] with [material], [tint],
  * [containerColor], and optional [borderColor].
  */
 @Composable
@@ -303,7 +303,7 @@ fun LiuliButton(
 }
 
 /**
- * Text & icon overload of [LiuliButton], directly matching `liquid-glass` `GlassButton` props:
+ * Text & icon overload of [LiuliButton] supporting:
  * [material] (`Clear` | `Tinted`), [size] (`Sm` | `Md` | `Lg` | `Xl`), [tint] (`0f..1f`),
  * [icon] + [iconPosition], [shape], [borderColor], [pull], [quick] tempo, and backwards-compatible
  * [primary] / [accentColor] shorthand.

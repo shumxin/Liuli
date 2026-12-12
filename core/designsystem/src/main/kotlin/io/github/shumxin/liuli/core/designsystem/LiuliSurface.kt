@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.shumxin.liuli.core.backdrop.LiuliBackdropState
+import io.github.shumxin.liuli.core.model.LiuliDropletGeometry
 import io.github.shumxin.liuli.core.model.LiuliNeighbor
 import io.github.shumxin.liuli.core.model.LiuliStyle
 import io.github.shumxin.liuli.core.motion.LiuliInteractiveState
@@ -46,6 +47,7 @@ fun LiuliSurface(
   interactiveState: LiuliInteractiveState? = null,
   neighbors: List<LiuliNeighbor> = emptyList(),
   cohesionRadiusPx: Float = 0f,
+  droplet: LiuliDropletGeometry = LiuliDropletGeometry.None,
   contentAlignment: Alignment = Alignment.TopStart,
   content: @Composable BoxScope.() -> Unit,
 ) {
@@ -57,6 +59,7 @@ fun LiuliSurface(
       interactiveState = interactiveState,
       neighbors = neighbors,
       cohesionRadiusPx = cohesionRadiusPx,
+      droplet = droplet,
     ),
     contentAlignment = contentAlignment,
   ) {

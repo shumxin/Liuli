@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
 /**
- * Soft-blur letter-by-letter label morph modeled after `liquid-glass`'s `GlassSwap`.
+ * Soft-blur letter-by-letter label morph for [LiuliButton] and [LiuliActionButton].
  *
  * When [text] changes (e.g. `"Get Started"` -> `"Deploying..."` -> `"Deployed ✓"`), each incoming
  * character rises out of a soft optical blur on API 31+ (or clean fade-rise on API 26-30).
