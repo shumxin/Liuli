@@ -653,25 +653,28 @@ private class LiuliSurfaceNode(
     elevationPx: Float,
     isDark: Boolean,
   ) {
-    // Use native RRect (not generic 72-vertex Path) so Skia hits its zero-allocation
-    // analytic GrRRectBlurEffect GPU shader instead of allocating offscreen alpha masks!
-    val blurPx = (elevationPx * 1.15f).coerceIn(4f, 36f)
+    // Use native RRect with Blur.NORMAL so Skia hits its zero-allocation analytic
+    // GrRRectBlurEffect GPU shader while avoiding Blur.OUTER's hollow bottom crescent gap.
+    val blurPx = (elevationPx * 1.15f).coerceIn(5f, 32f)
     if (cachedShadowBlurPx != blurPx) {
       cachedShadowBlurPx = blurPx
-      shadowPaint.maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.OUTER)
+      shadowPaint.maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
     }
-    val alpha = if (isDark) 0.24f else 0.13f
+    val alpha = if (isDark) 0.28f else 0.12f
     shadowPaint.color = Color.Black.copy(alpha = alpha).toArgb()
 
-    val yOff = elevationPx * 0.35f
+    val yOff = elevationPx * 0.34f
+    val insetX = (elevationPx * 0.12f).coerceAtMost(size.width * 0.10f)
+    val insetTop = (elevationPx * 0.12f).coerceAtMost(size.height * 0.15f)
+    val shadowRadius = (radiusPx - insetX * 0.5f).coerceAtLeast(0f)
     drawIntoCanvas { canvas ->
       canvas.nativeCanvas.drawRoundRect(
-        0f,
-        yOff,
-        size.width,
+        insetX,
+        yOff + insetTop,
+        size.width - insetX,
         size.height + yOff,
-        radiusPx,
-        radiusPx,
+        shadowRadius,
+        shadowRadius,
         shadowPaint,
       )
     }
