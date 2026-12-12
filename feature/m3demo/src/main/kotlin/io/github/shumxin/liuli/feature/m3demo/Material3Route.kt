@@ -2,6 +2,7 @@ package io.github.shumxin.liuli.feature.m3demo
 
 import android.content.Context
 import android.os.Build
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -262,7 +263,22 @@ fun Material3AdapterRoute(
                       end = Offset(920f, 520f),
                     )
                   ),
-              )
+              ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                  val stripeColor = Color.White.copy(alpha = 0.14f)
+                  val step = 28.dp.toPx()
+                  var x = -size.height
+                  while (x < size.width + size.height) {
+                    drawLine(
+                      color = stripeColor,
+                      start = Offset(x, size.height),
+                      end = Offset(x + size.height * 0.7f, 0f),
+                      strokeWidth = 6.dp.toPx(),
+                    )
+                    x += step
+                  }
+                }
+              }
 
               CompositionLocalProvider(LocalLiuliBackdropState provides comparisonBackdrop) {
                 Column(

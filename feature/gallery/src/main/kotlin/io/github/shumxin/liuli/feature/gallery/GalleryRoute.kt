@@ -1,5 +1,6 @@
 package io.github.shumxin.liuli.feature.gallery
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,6 +43,7 @@ import io.github.shumxin.liuli.core.designsystem.LiuliHairlineDivider
 import io.github.shumxin.liuli.core.designsystem.LiuliIconButton
 import io.github.shumxin.liuli.core.designsystem.LiuliInsetCard
 import io.github.shumxin.liuli.core.designsystem.LiuliTheme
+import io.github.shumxin.liuli.core.model.LiuliStyle
 import io.github.shumxin.liuli.core.optics.ContinuousRoundedCornerShape
 
 /**
@@ -62,6 +64,162 @@ fun GalleryRoute(
     contentPadding = PaddingValues(top = 112.dp, bottom = 124.dp, start = 16.dp, end = 16.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
+    item(key = "optical_stage") {
+      val stageBackdrop = rememberLiuliBackdropState()
+      val stageBg = if (colors.isDark) Color(0xFF10131C) else Color(0xFFF6F8FC)
+      val gridInk = if (colors.isDark) Color.White.copy(alpha = 0.14f) else Color(0xFF111827).copy(alpha = 0.12f)
+      val stripeInk = if (colors.isDark) Color.White.copy(alpha = 0.24f) else Color(0xFF111827).copy(alpha = 0.22f)
+
+      Box(
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(212.dp)
+          .clip(ContinuousRoundedCornerShape(24.dp)),
+      ) {
+        // High-contrast crisp grid, color bars, and typography behind live crystal glass
+        Box(
+          modifier = Modifier
+            .matchParentSize()
+            .liuliBackdropSource(stageBackdrop)
+            .background(stageBg),
+        ) {
+          Canvas(modifier = Modifier.fillMaxSize()) {
+            val step = 22.dp.toPx()
+            var x = step
+            while (x < size.width) {
+              drawLine(color = gridInk, start = Offset(x, 0f), end = Offset(x, size.height), strokeWidth = 1.dp.toPx())
+              x += step
+            }
+            var y = step
+            while (y < size.height) {
+              drawLine(color = gridInk, start = Offset(0f, y), end = Offset(size.width, y), strokeWidth = 1.dp.toPx())
+              y += step
+            }
+            // Vivid diagonal refraction ribbons to showcase bevel bending & specular bounce
+            val barW = 20.dp.toPx()
+            drawLine(
+              color = colors.accentCyan.copy(alpha = 0.78f),
+              start = Offset(-20f, size.height * 0.85f),
+              end = Offset(size.width * 0.45f, -20f),
+              strokeWidth = barW,
+            )
+            drawLine(
+              color = colors.accentCoral.copy(alpha = 0.82f),
+              start = Offset(size.width * 0.22f, size.height + 20f),
+              end = Offset(size.width * 0.78f, -20f),
+              strokeWidth = barW,
+            )
+            drawLine(
+              color = colors.accentAmber.copy(alpha = 0.78f),
+              start = Offset(size.width * 0.56f, size.height + 20f),
+              end = Offset(size.width + 20f, size.height * 0.18f),
+              strokeWidth = barW,
+            )
+          }
+
+          Column(
+            modifier = Modifier
+              .fillMaxSize()
+              .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+          ) {
+            BasicText(
+              text = "CRYSTAL REFRACTION · BEVEL LENS · 3D DEPTH",
+              style = TextStyle(
+                color = stripeInk,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 1.4.sp,
+              ),
+            )
+            BasicText(
+              text = "Liuli Optical Stage",
+              style = TextStyle(
+                color = colors.inkPrimary.copy(alpha = 0.20f),
+                fontSize = 30.sp,
+                fontWeight = FontWeight.Black,
+              ),
+            )
+            BasicText(
+              text = "HOLD & DRAG BUTTONS TO SEE LIVE LIQUID BENDING",
+              style = TextStyle(
+                color = stripeInk,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.1.sp,
+              ),
+            )
+          }
+        }
+
+        CompositionLocalProvider(LocalLiuliBackdropState provides stageBackdrop) {
+          Column(
+            modifier = Modifier
+              .fillMaxSize()
+              .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally,
+          ) {
+            Row(
+              horizontalArrangement = Arrangement.spacedBy(12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              LiuliButton(
+                onClick = { tapCount += 1 },
+                style = LiuliStyle.Clear,
+              ) {
+                BasicText(
+                  text = "Clear Crystal",
+                  style = TextStyle(
+                    color = colors.inkPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                  ),
+                )
+              }
+
+              LiuliButton(
+                text = "Get Started",
+                primary = true,
+                onClick = { tapCount += 1 },
+              )
+            }
+
+            Row(
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              LiuliButton(
+                text = "Emerald",
+                primary = true,
+                accentColor = colors.accentEmerald,
+                onClick = { tapCount += 1 },
+              )
+              LiuliButton(
+                text = "Coral",
+                primary = true,
+                accentColor = colors.accentCoral,
+                onClick = { tapCount += 1 },
+              )
+              LiuliIconButton(
+                style = LiuliStyle.Clear,
+                onClick = { tapCount = 0 },
+              ) {
+                BasicText(
+                  text = "✦",
+                  style = TextStyle(
+                    color = colors.inkPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                  ),
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+
     item(key = "hero") {
       val heroBackdrop = rememberLiuliBackdropState()
       Box(
