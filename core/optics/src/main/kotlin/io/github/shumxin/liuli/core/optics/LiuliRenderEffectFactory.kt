@@ -14,6 +14,7 @@ import io.github.shumxin.liuli.core.model.LiuliNeighbor
 import io.github.shumxin.liuli.core.model.LiuliPerformanceMode
 import io.github.shumxin.liuli.core.model.LiuliRimStyle
 import io.github.shumxin.liuli.core.model.LiuliStyle
+import io.github.shumxin.liuli.core.model.LiuliVariant
 
 /**
  * Version-gated RenderEffect and shared AGSL RuntimeShader factory.
@@ -112,6 +113,16 @@ internal object LiuliRenderEffectFactory {
   }
 
   @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+  fun createTintedGlassShader(): RuntimeShader? {
+    if (agslCompileFailed) return null
+    return runCatching {
+      RuntimeShader(LiuliShaders.LIULI_TINTED_GLASS_AGSL)
+    }.onFailure {
+      agslCompileFailed = true
+    }.getOrNull()
+  }
+
+  @RequiresApi(Build.VERSION_CODES.TIRAMISU)
   fun createControlLensShader(): RuntimeShader? {
     if (agslCompileFailed) return null
     return runCatching {
@@ -158,7 +169,11 @@ internal object LiuliRenderEffectFactory {
           LiuliRimStyle.Field -> 2
         }
         val resolvedTint = if (style.tintColor == Color.Unspecified) {
-          if (isDark) Color(0x28FFFFFF) else Color(0x40FFFFFF)
+          when (style.variant) {
+            LiuliVariant.Clear -> if (isDark) Color(0x0EFFFFFF) else Color(0x14FFFFFF)
+            LiuliVariant.Control -> if (isDark) Color(0x14FFFFFF) else Color(0x1EFFFFFF)
+            LiuliVariant.Regular -> if (isDark) Color(0x1EFFFFFF) else Color(0x2EFFFFFF)
+          }
         } else {
           style.tintColor
         }
@@ -193,6 +208,7 @@ internal object LiuliRenderEffectFactory {
           if (performanceMode.allowMirror) optics.mirrorStrength else 0f,
         )
         shader.setFloatUniform("causticStrength", optics.causticStrength)
+        shader.setFloatUniform("innerShade", optics.innerShade)
         shader.setFloatUniform("pressProgress", pressProgress.coerceIn(0f, 1f))
         shader.setFloatUniform("touchOrigin", touchOrigin.x, touchOrigin.y)
         shader.setFloatUniform("highContrast", if (accessibility.highContrast) 1f else 0f)

@@ -15,6 +15,7 @@ import io.github.shumxin.liuli.core.model.LiuliAccessibility
 import io.github.shumxin.liuli.core.model.LiuliPerformanceMode
 import io.github.shumxin.liuli.core.optics.ContinuousRoundedCornerShape
 import io.github.shumxin.liuli.core.optics.LocalLiuliAccessibility
+import io.github.shumxin.liuli.core.optics.LocalLiuliIsDark
 import io.github.shumxin.liuli.core.optics.LocalLiuliPerformanceMode
 
 /**
@@ -136,6 +137,7 @@ fun LiuliTheme(
   CompositionLocalProvider(
     LocalLiuliColors provides colors,
     LocalLiuliShapes provides shapes,
+    LocalLiuliIsDark provides colors.isDark,
     LocalLiuliPerformanceMode provides performanceMode,
     LocalLiuliAccessibility provides accessibility,
     content = content,

@@ -2,6 +2,7 @@ package io.github.shumxin.liuli.core.optics
 
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint as AndroidPaint
+import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.compositionLocalOf
@@ -12,7 +13,6 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
@@ -63,6 +63,12 @@ val LocalLiuliPerformanceMode = compositionLocalOf { LiuliPerformanceMode.Balanc
 val LocalLiuliAccessibility = compositionLocalOf { LiuliAccessibility() }
 
 /**
+ * Ambient theme polarity override provided by `LiuliTheme`.
+ * When `null`, falls back to [isSystemInDarkTheme].
+ */
+val LocalLiuliIsDark = compositionLocalOf<Boolean?> { null }
+
+/**
  * Tracks whether the current composable sits inside an outer glass surface.
  * Prevents costly & visually muddy glass-on-glass nesting automatically.
  */
@@ -87,7 +93,7 @@ fun Modifier.liuliSurface(
   val resolvedBackdrop = backdrop ?: LocalLiuliBackdropState.current
   val resolvedPerf = performanceMode ?: LocalLiuliPerformanceMode.current
   val resolvedA11y = accessibility ?: LocalLiuliAccessibility.current
-  val isDark = style.resolveDarkTone(isSystemInDarkTheme())
+  val isDark = style.resolveDarkTone(LocalLiuliIsDark.current ?: isSystemInDarkTheme())
   val insideGlass = LocalInsideLiuli.current
 
   val effectiveTier = if (insideGlass) {
@@ -199,6 +205,9 @@ private class LiuliSurfaceNode(
   private var cachedPathLayoutDir: LayoutDirection? = null
   private var cachedPath: Path? = null
 
+  private var standaloneShader: Any? = null
+  private var standaloneBrush: ShaderBrush? = null
+
   private val shadowPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
     style = AndroidPaint.Style.FILL
   }
@@ -222,6 +231,8 @@ private class LiuliSurfaceNode(
     cachedBlurRadiusPx = -1f
     cachedRecordKey = null
     cachedPath = null
+    standaloneShader = null
+    standaloneBrush = null
   }
 
   override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
@@ -269,6 +280,11 @@ private class LiuliSurfaceNode(
         )
       }
 
+      params.tier == LiuliRenderTier.FullAgsl &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
+        drawStandaloneAgslTier(radiusPx = radiusPx)
+      }
+
       params.tier == LiuliRenderTier.BlurFallback &&
         sourceLayer != null &&
         relativeOffset != null &&
@@ -311,7 +327,7 @@ private class LiuliSurfaceNode(
     val rawBlurPx = params.style.optics.blurRadius.toPx()
     val blurPx = if (params.performanceMode == LiuliPerformanceMode.Performance) rawBlurPx * 0.72f else rawBlurPx
     val bandPx = params.style.optics.refractionBand.toPx()
-    val padPx = ceil(max(blurPx * 0.75f, bandPx * 0.55f) + 2f).coerceIn(6f, 24f)
+    val padPx = ceil(max(blurPx * 0.75f, bandPx * 0.72f) + 2f).coerceIn(8f, 36f)
 
     val isIdentityScale = scale >= 0.99f
     val padInt = padPx.toInt()
@@ -424,16 +440,61 @@ private class LiuliSurfaceNode(
       }
     }
 
-    // Zero-clipPath crisp native 1.0x directional specular rim
-    if (params.style.rimStyle != LiuliRimStyle.None && params.style.optics.rimIntensity > 0.01f) {
-      drawNativeSpecularRim(
-        radiusPx = radiusPx,
-        rimStyle = params.style.rimStyle,
-        intensity = params.style.optics.rimIntensity,
-        isDark = params.isDark,
-        highContrast = params.accessibility.highContrast,
-      )
+    // Inset studio optical rim line is shaded natively inside LIULI_SURFACE_AGSL (zero double stroke)
+    return true
+  }
+
+  /**
+   * Standalone 3D sculpted AGSL glass for API 33+ surfaces without a live backdrop capture
+   * (e.g. inline buttons, chips, and FABs inside cards or lists).
+   * Zero GraphicsLayer allocation, zero backdrop capture, full 3D bevel depth + inset studio rim.
+   */
+  private fun ContentDrawScope.drawStandaloneAgslTier(
+    radiusPx: Float,
+  ): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+    val shader = (standaloneShader as? RuntimeShader)
+      ?: LiuliRenderEffectFactory.createTintedGlassShader()?.also {
+        standaloneShader = it
+        standaloneBrush = ShaderBrush(it)
+      }
+      ?: return false
+    val brush = standaloneBrush ?: return false
+
+    val isDark = params.isDark
+    val surfaceBg = if (isDark) Color(0xFF141720) else Color(0xFFF0F3F8)
+    val tint = params.style.tintColor
+    val bodyCol = if (tint != Color.Unspecified && tint.alpha > 0.01f) {
+      tint.copy(alpha = tint.alpha.coerceIn(0.74f, 0.96f))
+    } else if (isDark) {
+      Color(0xFF282E3D).copy(alpha = 0.88f)
+    } else {
+      Color(0xFFFFFFFF).copy(alpha = 0.86f)
     }
+
+    val rimMode = when (params.style.rimStyle) {
+      LiuliRimStyle.None -> 0
+      LiuliRimStyle.Diagonal -> 1
+      LiuliRimStyle.Field -> 2
+    }
+    val press = params.interactiveState?.pressProgress ?: 0f
+    val touchOrigin = params.interactiveState?.touchOrigin ?: Offset(0.5f, 0.5f)
+    val optics = params.style.optics
+
+    shader.setFloatUniform("resolution", size.width, size.height)
+    shader.setFloatUniform("cornerRadius", radiusPx)
+    shader.setFloatUniform("bodyColor", bodyCol.red, bodyCol.green, bodyCol.blue, bodyCol.alpha)
+    shader.setFloatUniform("surfaceColor", surfaceBg.red, surfaceBg.green, surfaceBg.blue, 1f)
+    shader.setFloatUniform("isDark", if (isDark) 1f else 0f)
+    shader.setIntUniform("rimStyle", rimMode)
+    shader.setFloatUniform("rimIntensity", optics.rimIntensity)
+    shader.setFloatUniform("innerShade", optics.innerShade)
+    shader.setFloatUniform("causticStrength", optics.causticStrength)
+    shader.setFloatUniform("pressProgress", press.coerceIn(0f, 1f))
+    shader.setFloatUniform("touchOrigin", touchOrigin.x, touchOrigin.y)
+    shader.setFloatUniform("highContrast", if (params.accessibility.highContrast) 1f else 0f)
+
+    drawRect(brush = brush)
     return true
   }
 
@@ -602,7 +663,7 @@ private class LiuliSurfaceNode(
     val alpha = if (isDark) 0.24f else 0.13f
     shadowPaint.color = Color.Black.copy(alpha = alpha).toArgb()
 
-    val yOff = elevationPx * 0.30f
+    val yOff = elevationPx * 0.35f
     drawIntoCanvas { canvas ->
       canvas.nativeCanvas.drawRoundRect(
         0f,
@@ -614,55 +675,6 @@ private class LiuliSurfaceNode(
         shadowPaint,
       )
     }
-  }
-
-  private fun DrawScope.drawNativeSpecularRim(
-    radiusPx: Float,
-    rimStyle: LiuliRimStyle,
-    intensity: Float,
-    isDark: Boolean,
-    highContrast: Boolean,
-  ) {
-    val boost = if (highContrast) 1.35f else 1.0f
-    val peak = ((if (isDark) 0.56f else 0.85f) * intensity * boost).coerceIn(0f, 0.96f)
-    val fill = (peak * 0.62f).coerceIn(0f, 0.80f)
-    val mid = (peak * 0.14f).coerceIn(0f, 0.35f)
-    val strokeWidth = if (highContrast) 1.5.dp.toPx() else max(1.1f, 0.85.dp.toPx())
-    val inset = strokeWidth * 0.5f
-
-    val brush = if (rimStyle == LiuliRimStyle.Diagonal) {
-      Brush.linearGradient(
-        colorStops = arrayOf(
-          0.00f to Color.White.copy(alpha = peak),
-          0.28f to Color.White.copy(alpha = mid),
-          0.72f to Color.White.copy(alpha = mid * 0.8f),
-          1.00f to Color.White.copy(alpha = fill),
-        ),
-        start = Offset.Zero,
-        end = Offset(size.width, size.height),
-      )
-    } else {
-      Brush.linearGradient(
-        colorStops = arrayOf(
-          0.00f to Color.White.copy(alpha = peak),
-          0.35f to Color.White.copy(alpha = mid),
-          0.70f to Color.White.copy(alpha = mid * 0.7f),
-          1.00f to Color.White.copy(alpha = fill),
-        ),
-        start = Offset(size.width * 0.25f, 0f),
-        end = Offset(size.width * 0.75f, size.height),
-      )
-    }
-
-    // Zero clipPath, zero generic Path allocation — pure GPU RRect stroke!
-    drawRoundRect(
-      brush = brush,
-      topLeft = Offset(inset, inset),
-      size = Size((size.width - strokeWidth).coerceAtLeast(1f), (size.height - strokeWidth).coerceAtLeast(1f)),
-      cornerRadius = CornerRadius((radiusPx - inset).coerceAtLeast(0f)),
-      style = Stroke(width = strokeWidth),
-      blendMode = if (isDark) BlendMode.Plus else BlendMode.SrcOver,
-    )
   }
 }
 

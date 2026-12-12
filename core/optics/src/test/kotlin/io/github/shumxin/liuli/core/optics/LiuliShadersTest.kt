@@ -14,6 +14,7 @@ class LiuliShadersTest {
   fun agslShaders_areStrictAgsl10WithoutEs3OnlyDirectivesOrExpensivePow() {
     val allShaders = listOf(
       LiuliShaders.LIULI_SURFACE_AGSL,
+      LiuliShaders.LIULI_TINTED_GLASS_AGSL,
       LiuliShaders.LIULI_CONTROL_LENS_AGSL,
       LiuliShaders.LIULI_KAWASE_AGSL,
     )

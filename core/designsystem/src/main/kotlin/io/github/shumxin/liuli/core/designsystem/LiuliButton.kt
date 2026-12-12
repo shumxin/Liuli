@@ -181,7 +181,7 @@ fun LiuliButton(
   val colors = LiuliTheme.colors
   val style = if (primary) {
     LiuliStyle.Control.copy(
-      tintColor = accentColor.copy(alpha = 0.58f),
+      tintColor = accentColor.copy(alpha = 0.78f),
     )
   } else {
     LiuliStyle.Control

@@ -141,15 +141,20 @@ object LiuliCapabilities {
 @Immutable
 data class LiuliOpticsSpec(
   val blurRadius: Dp = 10.dp,
-  val refractionBand: Dp = 18.dp,
-  val refractionStrength: Float = 0.28f,
+  val refractionBand: Dp = 20.dp,
+  val refractionStrength: Float = 0.54f,
   val cornerExponent: Float = 2.6f,
-  val dispersion: Float = 0.45f,
-  val saturation: Float = 1.45f,
-  val rimIntensity: Float = 0.75f,
-  val fresnelIntensity: Float = 0.22f,
-  val mirrorStrength: Float = 0.20f,
-  val causticStrength: Float = 0.10f,
+  val dispersion: Float = 0.48f,
+  val saturation: Float = 1.32f,
+  val rimIntensity: Float = 0.90f,
+  val fresnelIntensity: Float = 0.24f,
+  val mirrorStrength: Float = 0.24f,
+  val causticStrength: Float = 0.14f,
+  /**
+   * 3D inner bevel depth shading intensity (inner groove + deep side shade + concave ring).
+   * Gives glass surfaces physical thickness and contrast alongside the inset optical rim.
+   */
+  val innerShade: Float = 0.10f,
   /**
    * Surfaces whose pixel area exceeds this threshold automatically skip per-pixel refraction
    * (keeping frost + specular rim) to preserve 60fps on large sheets and dialogs.
@@ -158,33 +163,39 @@ data class LiuliOpticsSpec(
 ) {
   companion object {
     val Regular = LiuliOpticsSpec(
-      blurRadius = 12.dp,
-      refractionBand = 18.dp,
-      refractionStrength = 0.36f,
-      dispersion = 0.42f,
-      saturation = 1.48f,
-      rimIntensity = 0.85f,
-      mirrorStrength = 0.20f,
+      blurRadius = 10.dp,
+      refractionBand = 20.dp,
+      refractionStrength = 0.54f,
+      dispersion = 0.45f,
+      saturation = 1.34f,
+      rimIntensity = 0.90f,
+      mirrorStrength = 0.22f,
+      causticStrength = 0.12f,
+      innerShade = 0.09f,
     )
 
     val Clear = LiuliOpticsSpec(
-      blurRadius = 2.dp,
-      refractionBand = 20.dp,
-      refractionStrength = 0.44f,
-      dispersion = 0.65f,
-      saturation = 1.58f,
-      rimIntensity = 0.92f,
-      mirrorStrength = 0.28f,
+      blurRadius = 0.dp,
+      refractionBand = 22.dp,
+      refractionStrength = 0.82f,
+      dispersion = 0.70f,
+      saturation = 1.28f,
+      rimIntensity = 1.0f,
+      mirrorStrength = 0.30f,
+      causticStrength = 0.16f,
+      innerShade = 0.12f,
     )
 
     val Control = LiuliOpticsSpec(
-      blurRadius = 6.dp,
-      refractionBand = 16.dp,
-      refractionStrength = 0.38f,
-      dispersion = 0.45f,
-      saturation = 1.65f,
-      rimIntensity = 0.88f,
-      mirrorStrength = 0.22f,
+      blurRadius = 1.5.dp,
+      refractionBand = 20.dp,
+      refractionStrength = 0.74f,
+      dispersion = 0.55f,
+      saturation = 1.32f,
+      rimIntensity = 0.96f,
+      mirrorStrength = 0.24f,
+      causticStrength = 0.15f,
+      innerShade = 0.11f,
     )
   }
 }
