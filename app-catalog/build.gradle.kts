@@ -26,5 +26,6 @@ dependencies {
   implementation(projects.core.optics)
   implementation(projects.core.designsystem)
   implementation(projects.feature.gallery)
+  implementation(projects.feature.overlays)
   implementation(projects.feature.controls)
 }

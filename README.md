@@ -25,8 +25,8 @@ Strictly follows [Now in Android Modularization](https://github.com/android/nowi
   - **API 33+ (`FullAgsl`)**: 1:1 identity GPU path with tight `clipRect`, hardware blur + single-pass fused AGSL (`LiuliShaders.LIULI_SURFACE_AGSL`), native 1.0x directional specular rim, analytic GPU `Blur.OUTER` shadow, plus zero-backdrop `Modifier.liuliSyntheticLens` for Switch/Slider thumbs.
   - **API 31–32 (`BlurFallback`)**: Hardware `RenderEffect.createBlurEffect` + adaptive specular rim & shadow.
   - **API 26–30 / ReduceTransparency (`ScrimFallback`)**: 4-layer lightweight glass fallback.
-- **`:core:designsystem`**: `LiuliTheme`, `LiuliSurface`, `LiuliInsetCard`, `LiuliHairlineDivider`, `LiuliBadge`, `LiuliScrollEdgeEffect`, `LiuliButton`, `LiuliIconButton`, `LiuliButtonGroup`, `LiuliTopAppBar`, `LiuliTabBar`, `LiuliSwitch`, `LiuliSlider`, `LiuliSegmentedControl`.
-- **`:feature:gallery` / `:feature:controls` / `:app-catalog`**: Isolated demo features and interactive catalog application (`Liuli Catalog`).
+- **`:core:designsystem`**: `LiuliTheme`, `LiuliScaffold`, `LiuliSurface`, `LiuliInsetCard`, `LiuliHairlineDivider`, `LiuliBadge`, `LiuliScrollEdgeEffect`, `LiuliButton`, `LiuliIconButton`, `LiuliButtonGroup`, `LiuliTopAppBar`, `LiuliTabBar`, `LiuliSwitch`, `LiuliSlider`, `LiuliSegmentedControl`, `LiuliDialog`, `LiuliConfirmDialog`, `LiuliChoiceDialog`, `LiuliBottomSheet`, `LiuliDropdownMenu`, `LiuliToastHost`.
+- **`:feature:gallery` / `:feature:overlays` / `:feature:controls` / `:app-catalog`**: Isolated demo features and interactive catalog application (`Liuli Catalog`).
 
 ## Build & Test
 
