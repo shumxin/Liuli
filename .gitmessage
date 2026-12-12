@@ -1,0 +1,22 @@
+# <type>(<scope>): <subject>
+#
+# Types:
+#   feat     - A new feature or component
+#   fix      - A bug fix
+#   refactor - Code change that neither fixes a bug nor adds a feature
+#   perf     - Performance optimization
+#   style    - Formatting / code style changes (no logic change)
+#   docs     - Documentation only changes
+#   test     - Adding or updating tests
+#   build    - Build system, Gradle, or dependency changes
+#   ci       - CI/CD configuration changes
+#   chore    - Maintenance / repo configuration
+#   revert   - Revert a previous commit
+#
+# Scopes (examples):
+#   model, motion, backdrop, optics, designsystem, gallery, controls, catalog, gradle, repo
+#
+# Examples:
+#   fix(reader): prevent page jump when rotating screen (#4512)
+#   feat(backup): support WebDAV incremental sync (#4518)
+#   refactor(ui): migrate settings screen to Compose Material3

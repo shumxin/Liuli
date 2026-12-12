@@ -1,0 +1,26 @@
+# Gradle & Kotlin caches
+.gradle/
+.kotlin/
+build/
+**/build/
+
+# Local environment & IDE files
+local.properties
+.idea/
+*.iml
+*.ipr
+*.iws
+.cxx/
+captures/
+
+# Build outputs
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# macOS / OS metadata
+.DS_Store
+**/.DS_Store
+Thumbs.db
