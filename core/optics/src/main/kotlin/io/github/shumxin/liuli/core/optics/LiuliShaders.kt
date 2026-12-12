@@ -38,6 +38,9 @@ object LiuliShaders {
     uniform float innerShade;
     uniform float pressProgress;
     uniform float2 touchOrigin;
+    uniform float glowProgress;
+    uniform float glowRadius;
+    uniform float2 glowOrigin;
     uniform float highContrast;
     uniform int neighborCount;
     uniform float4 neighbor0;
@@ -139,15 +142,28 @@ object LiuliShaders {
       return rgb * half(mix(1.0, shadeMul, toneWeight));
     }
 
-    // Saturation-preserving backlit glow so pressed colored glass glows like a jewel, not chalk
+    // Dual-layer press lighting:
+    // 1. GLOW (injected internal light bloom persisting & expanding after release, saturation-preserving)
+    // 2. LIGHT (soft pointer-held white highlight following the active touch point)
     half3 applyPressGlow(half3 rgb, float2 local) {
-      float2 touchPx = touchOrigin * resolution;
-      float dTouch = length(local - touchPx) / max(min(resolution.x, resolution.y), 1.0);
-      float falloff = clamp(1.0 - dTouch * 0.80, 0.0, 1.0);
-      float glow = falloff * falloff * pressProgress;
-      half liftGain = half(1.0 + glow * ((isDark > 0.5) ? 0.42 : 0.30));
-      half specAdd = half(glow * ((isDark > 0.5) ? 0.14 : 0.20));
-      return clamp(rgb * liftGain + half3(specAdd), half3(0.0), half3(1.0));
+      float refDim = max(min(resolution.x, resolution.y), 1.0);
+      if (glowProgress > 0.004) {
+        float2 gPx = glowOrigin * resolution;
+        float dG = length(local - gPx) / max(refDim * max(glowRadius, 0.25), 1.0);
+        float gFall = clamp(1.0 - dG * 0.72, 0.0, 1.0);
+        float glow = gFall * gFall * glowProgress;
+        half liftGain = half(1.0 + glow * ((isDark > 0.5) ? 0.50 : 0.34));
+        half specAdd = half(glow * ((isDark > 0.5) ? 0.14 : 0.16));
+        rgb = clamp(rgb * liftGain + half3(specAdd), half3(0.0), half3(1.0));
+      }
+      if (pressProgress > 0.004) {
+        float2 touchPx = touchOrigin * resolution;
+        float dTouch = length(local - touchPx) / refDim;
+        float lFall = clamp(1.0 - dTouch * 0.90, 0.0, 1.0);
+        float lightAmt = lFall * lFall * pressProgress * ((isDark > 0.5) ? 0.16 : 0.24);
+        rgb = clamp(mix(rgb, half3(1.0), half(lightAmt)), half3(0.0), half3(1.0));
+      }
+      return rgb;
     }
 
     // Interleaved Gradient Noise to eliminate 8-bit banding on subtle glass gradients
@@ -201,7 +217,7 @@ object LiuliShaders {
           float2 outN0 = gradSdRoundedRect(p, halfSize, fieldR0);
           rgb = applyConvexBevelDepth(rgb, outN0, depthIn, bevel);
         }
-        if (pressProgress > 0.005) {
+        if (pressProgress > 0.004 || glowProgress > 0.004) {
           rgb = applyPressGlow(rgb, local);
         }
         rgb = clamp(rgb + half3(ignDither(fragCoord) / 255.0), half3(0.0), half3(1.0));
@@ -308,7 +324,7 @@ object LiuliShaders {
         rgb += half3(1.0, 0.94, 0.88) * caustic * half((isDark > 0.5) ? 0.22 : 0.20);
       }
 
-      if (pressProgress > 0.005) {
+      if (pressProgress > 0.004 || glowProgress > 0.004) {
         rgb = applyPressGlow(rgb, local);
       }
 
@@ -335,6 +351,9 @@ object LiuliShaders {
     uniform float causticStrength;
     uniform float pressProgress;
     uniform float2 touchOrigin;
+    uniform float glowProgress;
+    uniform float glowRadius;
+    uniform float2 glowOrigin;
     uniform float highContrast;
 
     float sdRoundedRect(float2 p, float2 b, float r) {
@@ -437,13 +456,21 @@ object LiuliShaders {
         baseRgb += half3(1.0, 0.94, 0.88) * caustic * half((isDark > 0.5) ? 0.22 : 0.20);
       }
 
-      // Backlit saturation-preserving press glow
-      if (pressProgress > 0.005) {
+      // Dual-layer backlit GLOW (expanding release bloom) + pointer LIGHT
+      float refDim = max(min(resolution.x, resolution.y), 1.0);
+      if (glowProgress > 0.004) {
+        float2 gPx = glowOrigin * resolution;
+        float dG = length(fragCoord - gPx) / max(refDim * max(glowRadius, 0.25), 1.0);
+        float gFall = clamp(1.0 - dG * 0.72, 0.0, 1.0);
+        float glow = gFall * gFall * glowProgress;
+        baseRgb = clamp(baseRgb * half(1.0 + glow * 0.46) + half3(glow * 0.15), half3(0.0), half3(1.0));
+      }
+      if (pressProgress > 0.004) {
         float2 touchPx = touchOrigin * resolution;
-        float dTouch = length(fragCoord - touchPx) / max(min(resolution.x, resolution.y), 1.0);
-        float falloff = clamp(1.0 - dTouch * 0.80, 0.0, 1.0);
-        float glow = falloff * falloff * pressProgress;
-        baseRgb = clamp(baseRgb * half(1.0 + glow * 0.38) + half3(glow * 0.16), half3(0.0), half3(1.0));
+        float dTouch = length(fragCoord - touchPx) / refDim;
+        float lFall = clamp(1.0 - dTouch * 0.90, 0.0, 1.0);
+        float lightAmt = lFall * lFall * pressProgress * ((isDark > 0.5) ? 0.16 : 0.22);
+        baseRgb = clamp(mix(baseRgb, half3(1.0), half(lightAmt)), half3(0.0), half3(1.0));
       }
 
       baseRgb = clamp(baseRgb + half3(ignDither(fragCoord) / 255.0), half3(0.0), half3(1.0));

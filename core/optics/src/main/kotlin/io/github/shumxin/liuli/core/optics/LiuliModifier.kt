@@ -172,6 +172,10 @@ private data class AgslEffectCacheKey(
   val pressBucket: Int,
   val touchXBucket: Int,
   val touchYBucket: Int,
+  val glowBucket: Int,
+  val glowRadiusBucket: Int,
+  val glowXBucket: Int,
+  val glowYBucket: Int,
   val neighbors: List<LiuliNeighbor>,
   val cohesionRadiusPx: Float,
 )
@@ -345,8 +349,11 @@ private class LiuliSurfaceNode(
 
     val press = params.interactiveState?.pressProgress ?: 0f
     val touchOrigin = params.interactiveState?.touchOrigin ?: Offset(0.5f, 0.5f)
+    val glow = params.interactiveState?.glowProgress ?: 0f
+    val glowRadius = params.interactiveState?.glowRadius ?: 0.75f
+    val glowOrigin = params.interactiveState?.glowOrigin ?: Offset(0.5f, 0.5f)
 
-    // Quantize dynamic press uniforms slightly so idle/settled frames hit cache 100%
+    // Quantize dynamic press & glow uniforms so idle/settled frames hit cache 100%
     val effectKey = AgslEffectCacheKey(
       scaledW = scaledW,
       scaledH = scaledH,
@@ -364,6 +371,10 @@ private class LiuliSurfaceNode(
       pressBucket = (press * 100f).roundToInt(),
       touchXBucket = (touchOrigin.x * 50f).roundToInt(),
       touchYBucket = (touchOrigin.y * 50f).roundToInt(),
+      glowBucket = (glow * 100f).roundToInt(),
+      glowRadiusBucket = (glowRadius * 40f).roundToInt(),
+      glowXBucket = (glowOrigin.x * 50f).roundToInt(),
+      glowYBucket = (glowOrigin.y * 50f).roundToInt(),
       neighbors = params.neighbors,
       cohesionRadiusPx = params.cohesionRadiusPx,
     )
@@ -386,6 +397,9 @@ private class LiuliSurfaceNode(
         accessibility = params.accessibility,
         pressProgress = press,
         touchOrigin = touchOrigin,
+        glowProgress = glow,
+        glowRadius = glowRadius,
+        glowOrigin = glowOrigin,
         neighbors = params.neighbors,
         cohesionKPx = params.cohesionRadiusPx * scale,
         inputScale = scale,
@@ -479,6 +493,9 @@ private class LiuliSurfaceNode(
     }
     val press = params.interactiveState?.pressProgress ?: 0f
     val touchOrigin = params.interactiveState?.touchOrigin ?: Offset(0.5f, 0.5f)
+    val glow = params.interactiveState?.glowProgress ?: 0f
+    val glowRadius = params.interactiveState?.glowRadius ?: 0.75f
+    val glowOrigin = params.interactiveState?.glowOrigin ?: Offset(0.5f, 0.5f)
     val optics = params.style.optics
 
     shader.setFloatUniform("resolution", size.width, size.height)
@@ -492,6 +509,9 @@ private class LiuliSurfaceNode(
     shader.setFloatUniform("causticStrength", optics.causticStrength)
     shader.setFloatUniform("pressProgress", press.coerceIn(0f, 1f))
     shader.setFloatUniform("touchOrigin", touchOrigin.x, touchOrigin.y)
+    shader.setFloatUniform("glowProgress", glow.coerceIn(0f, 1f))
+    shader.setFloatUniform("glowRadius", glowRadius.coerceIn(0.25f, 3f))
+    shader.setFloatUniform("glowOrigin", glowOrigin.x, glowOrigin.y)
     shader.setFloatUniform("highContrast", if (params.accessibility.highContrast) 1f else 0f)
 
     drawRect(brush = brush)

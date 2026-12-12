@@ -149,6 +149,9 @@ internal object LiuliRenderEffectFactory {
     accessibility: LiuliAccessibility,
     pressProgress: Float,
     touchOrigin: Offset,
+    glowProgress: Float,
+    glowRadius: Float,
+    glowOrigin: Offset,
     neighbors: List<LiuliNeighbor>,
     cohesionKPx: Float,
     inputScale: Float,
@@ -211,6 +214,9 @@ internal object LiuliRenderEffectFactory {
         shader.setFloatUniform("innerShade", optics.innerShade)
         shader.setFloatUniform("pressProgress", pressProgress.coerceIn(0f, 1f))
         shader.setFloatUniform("touchOrigin", touchOrigin.x, touchOrigin.y)
+        shader.setFloatUniform("glowProgress", glowProgress.coerceIn(0f, 1f))
+        shader.setFloatUniform("glowRadius", glowRadius.coerceIn(0.25f, 3f))
+        shader.setFloatUniform("glowOrigin", glowOrigin.x, glowOrigin.y)
         shader.setFloatUniform("highContrast", if (accessibility.highContrast) 1f else 0f)
 
         val count = neighbors.size.coerceAtMost(4)
