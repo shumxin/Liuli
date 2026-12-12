@@ -25,6 +25,8 @@ include(":core:backdrop")
 include(":core:optics")
 include(":core:designsystem")
 
+include(":adapter:material3")
+
 include(":feature:gallery")
 include(":feature:components")
 include(":feature:overlays")

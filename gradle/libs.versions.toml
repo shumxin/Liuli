@@ -2,6 +2,7 @@
 agp = "9.5.1"
 kotlin = "2.4.21"
 compose = "1.12.1"
+composeMaterial3 = "1.4.0"
 activityCompose = "1.13.0"
 coreKtx = "1.19.1"
 junit = "4.13.2"
@@ -16,6 +17,7 @@ androidx-compose-ui-tooling = { group = "androidx.compose.ui", name = "ui-toolin
 androidx-compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview", version.ref = "compose" }
 androidx-compose-foundation = { group = "androidx.compose.foundation", name = "foundation", version.ref = "compose" }
 androidx-compose-animation = { group = "androidx.compose.animation", name = "animation", version.ref = "compose" }
+androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3", version.ref = "composeMaterial3" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 
 # Dependencies of the included build-logic

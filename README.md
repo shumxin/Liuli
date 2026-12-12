@@ -12,11 +12,12 @@ Strictly follows [Now in Android Modularization](https://github.com/android/nowi
  ├── :feature:components ──┤
  ├── :feature:overlays   ──┤
  ├── :feature:controls   ──┼──> :core:designsystem
-                         │       ├──> :core:optics
-                         │       │       ├──> :core:backdrop ──> :core:model
-                         │       │       ├──> :core:motion   ──> :core:model
-                         │       │       └──> :core:model
-                         │       └──> :core:motion / :core:backdrop / :core:model
+                           │       ├──> :core:optics
+                           │       │       ├──> :core:backdrop ──> :core:model
+                           │       │       ├──> :core:motion   ──> :core:model
+                           │       │       └──> :core:model
+                           │       └──> :core:motion / :core:backdrop / :core:model
+:adapter:material3 (opt) ──┴──> :core:designsystem + androidx.compose.material3
 ```
 
 - **`build-logic/`**: Convention plugins (`liuli.android.{library,library.compose,application,application.compose,feature}`).
@@ -28,6 +29,7 @@ Strictly follows [Now in Android Modularization](https://github.com/android/nowi
   - **API 31–32 (`BlurFallback`)**: Hardware `RenderEffect.createBlurEffect` + adaptive specular rim & shadow.
   - **API 26–30 / ReduceTransparency (`ScrimFallback`)**: 4-layer lightweight glass fallback.
 - **`:core:designsystem`**: `LiuliTheme`, `LiuliScaffold`, `LiuliSurface`, `LiuliInsetCard`, `LiuliHairlineDivider`, `LiuliBadge`, `LiuliScrollEdgeEffect`, `LiuliButton`, `LiuliIconButton`, `LiuliButtonGroup`, `LiuliTopAppBar`, `LiuliCollapsingTopAppBar`, `LiuliSearchBar`, `LiuliFloatingToolbar`, `LiuliFab`, `LiuliActionBar`, `LiuliTabBar`, `LiuliSwitch`, `LiuliSlider`, `LiuliSegmentedControl`, `LiuliTextField`, `LiuliCheckbox`, `LiuliRadioButton`, `LiuliChip`, `LiuliChipTabRow`, `LiuliStepper`, `LiuliWheelPicker`, `LiuliProgressBar`, `LiuliSpinner`, `LiuliDialog`, `LiuliConfirmDialog`, `LiuliChoiceDialog`, `LiuliBottomSheet`, `LiuliDropdownMenu`, `LiuliToastHost`.
+- **`:adapter:material3`** *(optional)*: Zero-lock-in Material 3 bridge (`ColorScheme.toLiuliColorScheme()`, `LiuliMaterialTheme`, `ProvideLiuliMaterialContentColor`, `LiuliMaterialSurface`, `LiuliMaterialIconButton`, `LiuliMaterialFab`, `LiuliMaterialScaffold`) keeping `:core:*` 100% free of Material 3 dependencies.
 - **`:feature:gallery` / `:feature:components` / `:feature:overlays` / `:feature:controls` / `:app-catalog`**: Isolated demo features and interactive catalog application (`Liuli Catalog`).
 
 ## Build & Test
