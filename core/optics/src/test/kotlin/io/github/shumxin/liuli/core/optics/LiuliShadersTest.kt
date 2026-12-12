@@ -49,6 +49,8 @@ class LiuliShadersTest {
     val src = LiuliShaders.LIULI_TINTED_GLASS_AGSL
     assertTrue(src.contains("uniform float edgeClear;"))
     assertTrue(src.contains("uniform float4 borderColor;"))
+    assertTrue(src.contains("uniform float3 droplet;"))
+    assertTrue(src.contains("evalBodySdf"))
     assertTrue(src.contains("innerBand"))
     assertTrue(src.contains("deepBand"))
     assertTrue(src.contains("ignDither"))

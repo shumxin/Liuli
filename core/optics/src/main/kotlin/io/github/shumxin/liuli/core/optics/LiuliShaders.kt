@@ -52,6 +52,9 @@ object LiuliShaders {
     uniform float4 neighbor3;
     uniform float4 neighborRadii;
     uniform float cohesionK;
+    uniform float bodyOffsetX;
+    uniform float bodyHalfWidth;
+    uniform float3 droplet;
 
     float sdRoundedRect(float2 p, float2 b, float r) {
       float cr = clamp(r, 0.0, min(b.x, b.y));
@@ -75,6 +78,29 @@ object LiuliShaders {
     float sminPoly(float a, float b, float k) {
       float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
       return mix(b, a, h) - k * h * (1.0 - h);
+    }
+
+    float evalBodySdf(float2 p, float2 halfSize, float r) {
+      float bx = (bodyHalfWidth > 0.5) ? bodyHalfWidth : halfSize.x;
+      float d = sdRoundedRect(p - float2(bodyOffsetX, 0.0), float2(bx, halfSize.y), r);
+      if (droplet.y > 0.5) {
+        float dDrop = length(p - float2(droplet.x, 0.0)) - droplet.y;
+        d = (droplet.z > 0.5) ? sminPoly(d, dDrop, droplet.z) : min(d, dDrop);
+      }
+      return d;
+    }
+
+    float2 evalBodyGrad(float2 p, float2 halfSize, float r, float dAtP) {
+      if (droplet.y <= 0.5) {
+        return gradSdRoundedRect(p, halfSize, r);
+      }
+      float e = 1.25;
+      float2 g = float2(
+        evalBodySdf(p + float2(e, 0.0), halfSize, r) - dAtP,
+        evalBodySdf(p + float2(0.0, e), halfSize, r) - dAtP
+      );
+      float gl = length(g);
+      return (gl > 1e-4) ? (g / gl) : float2(1.0, 0.0);
     }
 
     half4 sampleClamped(float2 coord) {
@@ -201,7 +227,7 @@ object LiuliShaders {
       float2 local = fragCoord - layerOffset;
       float2 p = local - halfSize;
 
-      float dist = sdRoundedRect(p, halfSize, cornerRadius);
+      float dist = evalBodySdf(p, halfSize, cornerRadius);
       if (neighborCount > 0 && cohesionK > 0.5) {
         dist = sminPoly(dist, sdRoundedRect(p - neighbor0.xy, neighbor0.zw, neighborRadii.x), cohesionK);
         if (neighborCount > 1) {
@@ -250,7 +276,7 @@ object LiuliShaders {
         rgb = applyClearTint(rgb);
         if (depthIn < bevel * 0.92 && innerShade > 0.002) {
           float fieldR0 = clamp(max(cornerRadius, band), 0.0, minHalf);
-          float2 outN0 = gradSdRoundedRect(p, halfSize, fieldR0);
+          float2 outN0 = evalBodyGrad(p, halfSize, fieldR0, dist);
           rgb = applyInnerBevelShading(rgb, outN0, depthIn, bevel);
         }
         if (pressProgress > 0.004 || glowProgress > 0.004) {
@@ -262,7 +288,7 @@ object LiuliShaders {
 
       // Edge band: analytic outward normal; square corners use fieldR >= band to avoid diagonal seams
       float fieldR = clamp(max(cornerRadius, band), 0.0, minHalf);
-      float2 outNormal = gradSdRoundedRect(p, halfSize, fieldR);
+      float2 outNormal = evalBodyGrad(p, halfSize, fieldR, dist);
 
       float bendDepth = (isPill > 0.5)
         ? depthIn
@@ -400,6 +426,9 @@ object LiuliShaders {
     uniform float glowRadius;
     uniform float2 glowOrigin;
     uniform float highContrast;
+    uniform float bodyOffsetX;
+    uniform float bodyHalfWidth;
+    uniform float3 droplet;
 
     float sdRoundedRect(float2 p, float2 b, float r) {
       float cr = clamp(r, 0.0, min(b.x, b.y));
@@ -417,6 +446,34 @@ object LiuliShaders {
         return s * (q / l);
       }
       return s * ((w.x > w.y) ? float2(1.0, 0.0) : float2(0.0, 1.0));
+    }
+
+    float sminPoly(float a, float b, float k) {
+      float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
+      return mix(b, a, h) - k * h * (1.0 - h);
+    }
+
+    float evalBodySdf(float2 p, float2 halfSize, float r) {
+      float bx = (bodyHalfWidth > 0.5) ? bodyHalfWidth : halfSize.x;
+      float d = sdRoundedRect(p - float2(bodyOffsetX, 0.0), float2(bx, halfSize.y), r);
+      if (droplet.y > 0.5) {
+        float dDrop = length(p - float2(droplet.x, 0.0)) - droplet.y;
+        d = (droplet.z > 0.5) ? sminPoly(d, dDrop, droplet.z) : min(d, dDrop);
+      }
+      return d;
+    }
+
+    float2 evalBodyGrad(float2 p, float2 halfSize, float r, float dAtP) {
+      if (droplet.y <= 0.5) {
+        return gradSdRoundedRect(p, halfSize, r);
+      }
+      float e = 1.25;
+      float2 g = float2(
+        evalBodySdf(p + float2(e, 0.0), halfSize, r) - dAtP,
+        evalBodySdf(p + float2(0.0, e), halfSize, r) - dAtP
+      );
+      float gl = length(g);
+      return (gl > 1e-4) ? (g / gl) : float2(1.0, 0.0);
     }
 
     float srgbDim(float k) {
@@ -439,7 +496,7 @@ object LiuliShaders {
       float2 halfSize = resolution * 0.5;
       float2 p = fragCoord - halfSize;
 
-      float dist = sdRoundedRect(p, halfSize, cornerRadius);
+      float dist = evalBodySdf(p, halfSize, cornerRadius);
       if (dist > 1.25) {
         return half4(0.0);
       }
@@ -470,7 +527,7 @@ object LiuliShaders {
 
       // Analytic outward normal & 3-layer multiplicative inner bevel shading (engine.ts lines 1571-1582)
       float fieldR = clamp(max(cornerRadius, band), 0.0, minHalf);
-      float2 outNormal = gradSdRoundedRect(p, halfSize, fieldR);
+      float2 outNormal = evalBodyGrad(p, halfSize, fieldR, dist);
       float up = clamp(-outNormal.y, 0.0, 1.0);
       float right = clamp(outNormal.x, 0.0, 1.0);
       float left = clamp(-outNormal.x, 0.0, 1.0);

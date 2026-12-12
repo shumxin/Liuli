@@ -46,6 +46,7 @@ import io.github.shumxin.liuli.core.backdrop.LocalLiuliBackdropState
 import io.github.shumxin.liuli.core.backdrop.RetainLiuliBackdrop
 import io.github.shumxin.liuli.core.model.LiuliAccessibility
 import io.github.shumxin.liuli.core.model.LiuliCapabilities
+import io.github.shumxin.liuli.core.model.LiuliDropletGeometry
 import io.github.shumxin.liuli.core.model.LiuliNeighbor
 import io.github.shumxin.liuli.core.model.LiuliPerformanceMode
 import io.github.shumxin.liuli.core.model.LiuliRenderTier
@@ -87,6 +88,7 @@ fun Modifier.liuliSurface(
   interactiveState: LiuliInteractiveState? = null,
   neighbors: List<LiuliNeighbor> = emptyList(),
   cohesionRadiusPx: Float = 0f,
+  droplet: LiuliDropletGeometry = LiuliDropletGeometry.None,
   performanceMode: LiuliPerformanceMode? = null,
   accessibility: LiuliAccessibility? = null,
 ): Modifier = composed {
@@ -127,6 +129,7 @@ fun Modifier.liuliSurface(
     interactiveState = interactiveState,
     neighbors = neighbors,
     cohesionRadiusPx = cohesionRadiusPx,
+    droplet = droplet,
   )
 }
 
@@ -142,6 +145,7 @@ private data class LiuliSurfaceElement(
   val interactiveState: LiuliInteractiveState?,
   val neighbors: List<LiuliNeighbor>,
   val cohesionRadiusPx: Float,
+  val droplet: LiuliDropletGeometry,
 ) : ModifierNodeElement<LiuliSurfaceNode>() {
 
   override fun create(): LiuliSurfaceNode = LiuliSurfaceNode(this)
@@ -181,6 +185,7 @@ private data class AgslEffectCacheKey(
   val glowYBucket: Int,
   val neighbors: List<LiuliNeighbor>,
   val cohesionRadiusPx: Float,
+  val droplet: LiuliDropletGeometry,
 )
 
 private data class LayerRecordCacheKey(
@@ -264,6 +269,7 @@ private class LiuliSurfaceNode(
         elevationPx = params.style.shadowElevation.toPx(),
         isDark = params.isDark,
         pressProgress = params.interactiveState?.pressProgress ?: 0f,
+        droplet = params.droplet,
       )
     }
 
@@ -388,6 +394,7 @@ private class LiuliSurfaceNode(
       glowYBucket = (glowOrigin.y * 50f).roundToInt(),
       neighbors = params.neighbors,
       cohesionRadiusPx = params.cohesionRadiusPx,
+      droplet = params.droplet,
     )
 
     if (cachedAgslKey != effectKey || cachedAgslEffect == null) {
@@ -414,6 +421,7 @@ private class LiuliSurfaceNode(
         glowOrigin = glowOrigin,
         neighbors = params.neighbors,
         cohesionKPx = params.cohesionRadiusPx * scale,
+        droplet = params.droplet,
         inputScale = scale,
       ) ?: return false
       cachedAgslKey = effectKey
@@ -550,6 +558,16 @@ private class LiuliSurfaceNode(
     shader.setFloatUniform("glowRadius", glowRadius.coerceIn(0.25f, 6f))
     shader.setFloatUniform("glowOrigin", glowOrigin.x, glowOrigin.y)
     shader.setFloatUniform("highContrast", if (params.accessibility.highContrast) 1f else 0f)
+    val d = params.droplet
+    if (d.isActive) {
+      shader.setFloatUniform("bodyOffsetX", d.bodyOffsetX)
+      shader.setFloatUniform("bodyHalfWidth", d.bodyHalfWidth)
+      shader.setFloatUniform("droplet", d.dropletX, d.dropletRadius, d.bridgeK)
+    } else {
+      shader.setFloatUniform("bodyOffsetX", 0f)
+      shader.setFloatUniform("bodyHalfWidth", 0f)
+      shader.setFloatUniform("droplet", 0f, 0f, 0f)
+    }
 
     drawRect(brush = brush)
     return true
@@ -724,6 +742,7 @@ private class LiuliSurfaceNode(
     elevationPx: Float,
     isDark: Boolean,
     pressProgress: Float = 0f,
+    droplet: LiuliDropletGeometry = LiuliDropletGeometry.None,
   ) {
     // Calibrated to liquid-glass glass-layer.tsx:
     // Resting shadow is tighter & subtler; pressing lifts the shadow (opacity 0.55->1.0, blur 0.6->1.0, offset 0.5->1.0).
@@ -745,15 +764,34 @@ private class LiuliSurfaceNode(
     val insetTop = (elevationPx * 0.24f).coerceAtMost(size.height * 0.28f)
     val shadowRadius = (radiusPx - insetX * 0.5f).coerceAtLeast(0f)
     drawIntoCanvas { canvas ->
-      canvas.nativeCanvas.drawRoundRect(
-        insetX,
-        yOff + insetTop,
-        size.width - insetX,
-        size.height + yOff,
-        shadowRadius,
-        shadowRadius,
-        shadowPaint,
-      )
+      if (droplet.isActive) {
+        val cx = size.width * 0.5f
+        val bodyLeft = (cx + droplet.bodyOffsetX - droplet.bodyHalfWidth + insetX).coerceAtLeast(0f)
+        val bodyRight = (cx + droplet.bodyOffsetX + droplet.bodyHalfWidth - insetX).coerceAtLeast(bodyLeft + 1f)
+        canvas.nativeCanvas.drawRoundRect(
+          bodyLeft,
+          yOff + insetTop,
+          bodyRight,
+          size.height + yOff,
+          shadowRadius,
+          shadowRadius,
+          shadowPaint,
+        )
+        val dropR = (droplet.dropletRadius - insetX * 0.5f).coerceAtLeast(1f)
+        val dropCx = cx + droplet.dropletX
+        val dropCy = size.height * 0.5f + yOff + insetTop * 0.35f
+        canvas.nativeCanvas.drawCircle(dropCx, dropCy, dropR, shadowPaint)
+      } else {
+        canvas.nativeCanvas.drawRoundRect(
+          insetX,
+          yOff + insetTop,
+          size.width - insetX,
+          size.height + yOff,
+          shadowRadius,
+          shadowRadius,
+          shadowPaint,
+        )
+      }
     }
   }
 }

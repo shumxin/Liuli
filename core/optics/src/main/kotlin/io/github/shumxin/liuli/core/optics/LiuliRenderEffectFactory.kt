@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import io.github.shumxin.liuli.core.model.LiuliAccessibility
+import io.github.shumxin.liuli.core.model.LiuliDropletGeometry
 import io.github.shumxin.liuli.core.model.LiuliNeighbor
 import io.github.shumxin.liuli.core.model.LiuliPerformanceMode
 import io.github.shumxin.liuli.core.model.LiuliRimStyle
@@ -155,6 +156,7 @@ internal object LiuliRenderEffectFactory {
     glowOrigin: Offset,
     neighbors: List<LiuliNeighbor>,
     cohesionKPx: Float,
+    droplet: LiuliDropletGeometry,
     inputScale: Float,
   ): RenderEffect? {
     val shader = obtainSharedLiuliShader() ?: return null
@@ -257,6 +259,20 @@ internal object LiuliRenderEffectFactory {
           }
         }
         shader.setFloatUniform("neighborRadii", radii[0], radii[1], radii[2], radii[3])
+        if (droplet.isActive) {
+          shader.setFloatUniform("bodyOffsetX", droplet.bodyOffsetX * inputScale)
+          shader.setFloatUniform("bodyHalfWidth", droplet.bodyHalfWidth * inputScale)
+          shader.setFloatUniform(
+            "droplet",
+            droplet.dropletX * inputScale,
+            droplet.dropletRadius * inputScale,
+            droplet.bridgeK * inputScale,
+          )
+        } else {
+          shader.setFloatUniform("bodyOffsetX", 0f)
+          shader.setFloatUniform("bodyHalfWidth", 0f)
+          shader.setFloatUniform("droplet", 0f, 0f, 0f)
+        }
 
         val agslEffect = AndroidRenderEffect.createRuntimeShaderEffect(shader, "content")
         val blurEffect = buildBlurStage(blurRadiusPx, contentWidthPx, contentHeightPx)
