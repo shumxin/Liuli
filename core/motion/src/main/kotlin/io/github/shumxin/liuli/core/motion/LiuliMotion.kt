@@ -82,10 +82,10 @@ fun rubberBand(distance: Float, limit: Float, coefficient: Float = 0.55f): Float
 }
 
 /**
- * Computes effective Hold & Pull drag displacement:
- * - Compact/circular buttons (`widthPx <= smallThresholdPx`): pull immediately from press point.
- * - Wide pills (`widthPx > smallThresholdPx`): gentle inner tug (22%) while inside bounds plus
- *   full rubber-band pull once the pointer crosses the button's edge.
+ * Computes effective Hold & Pull drag displacement aligned with `liquid-glass` `PULL`:
+ * - Small controls (`max(widthPx, heightPx) <= smallThresholdPx`, i.e. 72dp): pull immediately from press point.
+ * - Wide pills (`max(widthPx, heightPx) > smallThresholdPx`): stay put while pointer is inside bounds,
+ *   and pull by the exact distance past the button's edge once the pointer crosses outside.
  */
 fun computePullDelta(
   pointerPos: Offset,
@@ -94,9 +94,9 @@ fun computePullDelta(
   heightPx: Float,
   smallThresholdPx: Float,
 ): Offset {
-  val raw = pointerPos - startPos
-  if (widthPx <= smallThresholdPx) {
-    return raw
+  val longer = maxOf(widthPx, heightPx)
+  if (longer <= smallThresholdPx) {
+    return pointerPos - startPos
   }
   val overX = when {
     pointerPos.x < 0f -> pointerPos.x
@@ -108,10 +108,39 @@ fun computePullDelta(
     pointerPos.y > heightPx -> pointerPos.y - heightPx
     else -> 0f
   }
-  return Offset(
-    x = overX + raw.x * 0.22f,
-    y = overY + raw.y * 0.22f,
-  )
+  return Offset(x = overX, y = overY)
+}
+
+/**
+ * Computes `liquid-glass` `PRESS_SCALE` capped so wide buttons never bloat past `MAX_GROW_PX` (6dp each side).
+ */
+fun computePressScale(
+  widthPx: Float,
+  pressScale: Float = 1.08f,
+  maxGrowPx: Float = 18f,
+): Float {
+  val safeW = widthPx.coerceAtLeast(1f)
+  val maxScale = 1f + (2f * maxGrowPx) / safeW
+  return minOf(pressScale, maxScale)
+}
+
+/**
+ * Computes `liquid-glass` `PULL` rubber-band travel limit in pixels:
+ * - Small (`size <= 72dp`): `4dp + 0.15 * size`
+ * - Large (`size > 72dp`): `min(10dp, 3dp + 0.04 * size)`
+ */
+fun computePullLimitPx(
+  widthPx: Float,
+  heightPx: Float,
+  density: Float,
+  smallThresholdPx: Float = 72f * density,
+): Float {
+  val longer = maxOf(widthPx, heightPx)
+  return if (longer <= smallThresholdPx) {
+    4f * density + 0.15f * longer
+  } else {
+    minOf(10f * density, 3f * density + 0.04f * longer)
+  }
 }
 
 /**
@@ -126,7 +155,9 @@ data class GelStretch(
 )
 
 /**
- * Computes area-preserving stretch & drag follow translation from a drag delta vector.
+ * Computes area-preserving stretch & drag follow translation from a drag delta vector,
+ * calibrated to `liquid-glass`'s `PULL` rubber-band (`resistance = 0.55`, `stretch = 0.50`,
+ * `smallStretchMax = 0.20`, `stretchMax = 0.12`).
  */
 fun computeGelStretch(
   dragDelta: Offset,
@@ -135,6 +166,7 @@ fun computeGelStretch(
   baseScale: Float = 1f,
   maxFollowPx: Float = 26f,
   stretchPx: Float = 16f,
+  maxStretchRatio: Float = 0.16f,
 ): GelStretch {
   val safeW = widthPx.coerceAtLeast(1f)
   val safeH = heightPx.coerceAtLeast(1f)
@@ -143,12 +175,16 @@ fun computeGelStretch(
     return GelStretch(scaleX = baseScale, scaleY = baseScale)
   }
 
+  val tx = rubberBand(dragDelta.x, maxFollowPx, coefficient = 0.55f)
+  val ty = rubberBand(dragDelta.y, maxFollowPx, coefficient = 0.55f)
+
   val nx = dragDelta.x / dist
   val ny = dragDelta.y / dist
-  val aspect = (safeW / safeH).coerceAtLeast(1f)
-  val rubber = 1f - 1f / (1f + dist / safeH / (2.6f * aspect.coerceAtMost(2.2f)))
   val axisBias = abs(abs(nx) - abs(ny))
-  val stretch = 1f + (stretchPx / safeH).coerceAtMost(0.16f) * rubber * (0.35f + 0.65f * axisBias)
+  val followDist = hypot(tx, ty)
+  val effectiveMax = minOf(maxStretchRatio, (stretchPx / safeH).coerceAtLeast(maxStretchRatio * 0.65f))
+  val pullRatio = (0.50f * followDist / safeH).coerceAtMost(effectiveMax)
+  val stretch = 1f + pullRatio * (0.45f + 0.55f * axisBias)
 
   val horizontalDominant = abs(nx) >= abs(ny)
   val sx = if (horizontalDominant) baseScale * stretch else baseScale / stretch
@@ -157,8 +193,8 @@ fun computeGelStretch(
   return GelStretch(
     scaleX = sx,
     scaleY = sy,
-    translationX = rubberBand(dragDelta.x, maxFollowPx, coefficient = 0.65f),
-    translationY = rubberBand(dragDelta.y, maxFollowPx, coefficient = 0.65f),
+    translationX = tx,
+    translationY = ty,
   )
 }
 
@@ -221,69 +257,78 @@ fun Modifier.liuliInteractiveFeedback(
   state: LiuliInteractiveState,
   enabled: Boolean = true,
   accessibility: LiuliAccessibility = LiuliAccessibility(),
-  pressScale: Float = 1.045f,
+  pressScale: Float = 1.08f,
   enableDragSquish: Boolean = true,
 ): Modifier = composed {
   if (!enabled) return@composed this
 
   val scope = rememberCoroutineScope()
   val density = LocalDensity.current
-  val maxFollowPx = with(density) { 12.dp.toPx() }
-  val stretchPx = with(density) { 9.dp.toPx() }
+  val densityScale = density.density
+  val maxGrowPx = with(density) { 6.dp.toPx() }
   val smallButtonThresholdPx = with(density) { 72.dp.toPx() }
 
   val pressAnim = remember { Animatable(0f) }
   val glowAnim = remember { Animatable(0f) }
-  val glowRadiusAnim = remember { Animatable(0.75f) }
+  val glowRadiusAnim = remember { Animatable(1.65f) }
   var activeGlowJob by remember { mutableStateOf<Job?>(null) }
   var activeReleaseJob by remember { mutableStateOf<Job?>(null) }
 
-  // Programmatic pulse (e.g. LiuliTextSwap label completion)
+  // Programmatic pulse (e.g. LiuliTextSwap label completion -> swells & flashes center GLOW)
   LaunchedEffect(state.pulseNonce) {
     if (state.pulseNonce == 0 || accessibility.reduceMotion) return@LaunchedEffect
     activeGlowJob?.cancel()
     state.glowOrigin = Offset(0.5f, 0.5f)
-    glowAnim.snapTo(0.85f)
-    glowRadiusAnim.snapTo(0.72f)
-    state.glowProgress = 0.85f
-    state.glowRadius = 0.72f
+    glowAnim.snapTo(1f)
+    glowRadiusAnim.snapTo(1.25f)
+    state.glowProgress = 1f
+    state.glowRadius = 1.25f
 
     launch {
-      pressAnim.animateTo(0.75f, LiuliSprings.Press) {
-        val s = 1f + (pressScale - 1f) * value
+      pressAnim.animateTo(0.85f, LiuliSprings.Press) {
+        val s = 1f + (minOf(pressScale, 1.06f) - 1f) * value
         state.stretch = GelStretch(s, s)
       }
-      delay(80L)
+      delay(160L)
       pressAnim.animateTo(0f, LiuliSprings.Release) {
-        val s = 1f + (pressScale - 1f) * value
+        val s = 1f + (minOf(pressScale, 1.06f) - 1f) * value
         state.stretch = GelStretch(s, s)
       }
       state.stretch = GelStretch()
     }
     launch {
-      glowRadiusAnim.animateTo(1.85f, tween(durationMillis = 380, easing = FastOutSlowInEasing)) {
+      glowRadiusAnim.animateTo(3.4f, tween(durationMillis = 420, easing = FastOutSlowInEasing)) {
         state.glowRadius = value
       }
     }
     launch {
-      delay(60L)
-      glowAnim.animateTo(0f, tween(durationMillis = 340, easing = FastOutSlowInEasing)) {
+      delay(160L)
+      glowAnim.animateTo(0f, tween(durationMillis = 360, easing = FastOutSlowInEasing)) {
         state.glowProgress = value
       }
     }
   }
 
   this
-    .pointerInput(enabled, accessibility.reduceMotion, pressScale, enableDragSquish, maxFollowPx) {
+    .pointerInput(enabled, accessibility.reduceMotion, pressScale, enableDragSquish, densityScale) {
       awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
         val w = size.width.toFloat().coerceAtLeast(1f)
         val h = size.height.toFloat().coerceAtLeast(1f)
+        val isSmall = maxOf(w, h) <= smallButtonThresholdPx
+        val isCompactAspect = (w / h) <= 2.2f
+        val effectivePressScale = computePressScale(w, pressScale = pressScale, maxGrowPx = maxGrowPx)
+        val pullLimitPx = computePullLimitPx(w, h, density = densityScale, smallThresholdPx = smallButtonThresholdPx)
+        val maxStretchRatio = if (isSmall) 0.20f else 0.12f
+        val initialGlowReach = if (isCompactAspect) 0.70f else 1.65f
+        val expandedGlowReach = if (isCompactAspect) 1.40f else 4.65f
+
         val origin = Offset(
           x = (down.position.x / w).coerceIn(0f, 1f),
           y = (down.position.y / h).coerceIn(0f, 1f),
         )
         state.isPressed = true
+        // Anchored LIGHT & GLOW at press landing point (per liquid-glass: stays where press landed)
         state.touchOrigin = origin
         state.glowOrigin = origin
         activeReleaseJob?.cancel()
@@ -295,27 +340,28 @@ fun Modifier.liuliInteractiveFeedback(
           if (accessibility.reduceMotion) {
             pressAnim.snapTo(1f)
             state.pressProgress = 1f
-            state.glowProgress = 0.65f
-            state.glowRadius = 0.95f
+            state.glowProgress = 0.75f
+            state.glowRadius = initialGlowReach
           } else {
             launch {
-              glowRadiusAnim.snapTo(0.68f)
-              state.glowRadius = 0.68f
-              glowAnim.animateTo(1f, tween(durationMillis = 100, easing = FastOutSlowInEasing)) {
+              glowRadiusAnim.snapTo(initialGlowReach)
+              state.glowRadius = initialGlowReach
+              glowAnim.animateTo(1f, tween(durationMillis = 90, easing = FastOutSlowInEasing)) {
                 state.glowProgress = value
               }
             }
             pressAnim.animateTo(1f, LiuliSprings.Press) {
               state.pressProgress = value.coerceIn(0f, 1f)
-              val baseS = 1f + (pressScale - 1f) * value
+              val baseS = 1f + (effectivePressScale - 1f) * value
               state.stretch = if (enableDragSquish && currentPull != Offset.Zero) {
                 computeGelStretch(
                   dragDelta = currentPull,
                   widthPx = w,
                   heightPx = h,
                   baseScale = baseS,
-                  maxFollowPx = maxFollowPx,
-                  stretchPx = stretchPx,
+                  maxFollowPx = pullLimitPx,
+                  stretchPx = h * maxStretchRatio,
+                  maxStretchRatio = maxStretchRatio,
                 )
               } else {
                 GelStretch(scaleX = baseS, scaleY = baseS)
@@ -330,13 +376,6 @@ fun Modifier.liuliInteractiveFeedback(
           val change = event.changes.firstOrNull { it.id == down.id }
           if (change == null || !change.pressed) break
 
-          val liveOrigin = Offset(
-            x = (change.position.x / w).coerceIn(0f, 1f),
-            y = (change.position.y / h).coerceIn(0f, 1f),
-          )
-          state.touchOrigin = liveOrigin
-          state.glowOrigin = liveOrigin
-
           if (!accessibility.reduceMotion && enableDragSquish) {
             currentPull = computePullDelta(
               pointerPos = change.position,
@@ -345,14 +384,15 @@ fun Modifier.liuliInteractiveFeedback(
               heightPx = h,
               smallThresholdPx = smallButtonThresholdPx,
             )
-            val baseS = 1f + (pressScale - 1f) * pressAnim.value
+            val baseS = 1f + (effectivePressScale - 1f) * pressAnim.value
             state.stretch = computeGelStretch(
               dragDelta = currentPull,
               widthPx = w,
               heightPx = h,
               baseScale = baseS,
-              maxFollowPx = maxFollowPx,
-              stretchPx = stretchPx,
+              maxFollowPx = pullLimitPx,
+              stretchPx = h * maxStretchRatio,
+              maxStretchRatio = maxStretchRatio,
             )
           }
         }
@@ -376,8 +416,8 @@ fun Modifier.liuliInteractiveFeedback(
               val t = value.coerceIn(-0.45f, 1.35f)
               state.pressProgress = t.coerceIn(0f, 1f)
               state.stretch = GelStretch(
-                scaleX = (1f + (releaseStart.scaleX - 1f) * t).coerceIn(0.86f, 1.20f),
-                scaleY = (1f + (releaseStart.scaleY - 1f) * t).coerceIn(0.86f, 1.20f),
+                scaleX = (1f + (releaseStart.scaleX - 1f) * t).coerceIn(0.84f, 1.24f),
+                scaleY = (1f + (releaseStart.scaleY - 1f) * t).coerceIn(0.84f, 1.24f),
                 translationX = releaseStart.translationX * t,
                 translationY = releaseStart.translationY * t,
               )
@@ -386,15 +426,15 @@ fun Modifier.liuliInteractiveFeedback(
             state.pressProgress = 0f
           }
 
-          // Expanding release GLOW bloom: holds briefly then spreads outward while fading
+          // Expanding release GLOW bloom (holds ~200ms per GLOW.hold then spreads outward while fading)
           activeGlowJob = scope.launch {
             launch {
-              glowRadiusAnim.animateTo(1.85f, tween(durationMillis = 360, easing = FastOutSlowInEasing)) {
+              glowRadiusAnim.animateTo(expandedGlowReach, tween(durationMillis = 480, easing = FastOutSlowInEasing)) {
                 state.glowRadius = value
               }
             }
-            delay(55L)
-            glowAnim.animateTo(0f, tween(durationMillis = 320, easing = FastOutSlowInEasing)) {
+            delay(180L)
+            glowAnim.animateTo(0f, tween(durationMillis = 380, easing = FastOutSlowInEasing)) {
               state.glowProgress = value
             }
             state.glowProgress = 0f

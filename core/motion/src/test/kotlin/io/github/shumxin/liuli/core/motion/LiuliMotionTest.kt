@@ -66,7 +66,7 @@ class LiuliMotionTest {
       heightPx = 60f,
       smallThresholdPx = 180f,
     )
-    assertEquals(40f * 0.22f, wideInside.x, 1e-4f)
+    assertEquals(0f, wideInside.x, 1e-4f)
 
     val wideOutside = computePullDelta(
       pointerPos = Offset(340f, 30f),
@@ -75,7 +75,25 @@ class LiuliMotionTest {
       heightPx = 60f,
       smallThresholdPx = 180f,
     )
-    assertTrue(wideOutside.x > 50f)
+    assertEquals(40f, wideOutside.x, 1e-4f)
+  }
+
+  @Test
+  fun computePressScale_capsWideButtonsAtMaxGrowPx() {
+    val small = computePressScale(widthPx = 120f, pressScale = 1.08f, maxGrowPx = 18f)
+    assertEquals(1.08f, small, 1e-4f)
+
+    val wide = computePressScale(widthPx = 900f, pressScale = 1.08f, maxGrowPx = 18f)
+    assertEquals(1.04f, wide, 1e-4f)
+  }
+
+  @Test
+  fun computePullLimitPx_matchesLiquidGlassSmallAndWideRules() {
+    val small = computePullLimitPx(widthPx = 96f, heightPx = 96f, density = 2f)
+    assertEquals(4f * 2f + 0.15f * 96f, small, 1e-4f)
+
+    val wide = computePullLimitPx(widthPx = 400f, heightPx = 96f, density = 2f)
+    assertEquals(20f, wide, 1e-4f)
   }
 
   @Test
