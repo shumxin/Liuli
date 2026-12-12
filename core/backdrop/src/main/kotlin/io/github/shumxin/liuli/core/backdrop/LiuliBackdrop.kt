@@ -1,7 +1,10 @@
 package io.github.shumxin.liuli.core.backdrop
 
 import android.view.ViewTreeObserver
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
@@ -13,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isFinite
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.layer.CompositingStrategy
@@ -107,10 +111,16 @@ class LiuliBackdropState(
       if (sameRoot) {
         src.localPositionOf(consumerCoordinates, Offset.Zero)
       } else {
-        // Subscribe to PreDraw signal only across windows
+        // Subscribe to PreDraw signal only across windows (Dialog / Popup / BottomSheet)
         hasCrossWindowConsumers = true
         crossWindowRedrawSignal.value
-        consumerCoordinates.positionInWindow() - src.positionInWindow()
+        val consumerScreen = consumerCoordinates.localToScreen(Offset.Zero)
+        val sourceScreen = src.localToScreen(Offset.Zero)
+        if (consumerScreen.isFinite && sourceScreen.isFinite) {
+          consumerScreen - sourceScreen
+        } else {
+          consumerCoordinates.positionInWindow() - src.positionInWindow()
+        }
       }
     }.getOrNull()
   }
@@ -143,9 +153,17 @@ fun rememberLiuliBackdropState(
 }
 
 /**
- * Ambient [LiuliBackdropState] propagated from a screen/scaffold container to child glass controls.
+ * Ambient [LiuliBackdropState] propagated from a screen/scaffold container to sibling overlay chrome.
+ * Cleared to `null` inside backdrop source subtrees to prevent cyclic self-sampling.
  */
 val LocalLiuliBackdropState = compositionLocalOf<LiuliBackdropState?> { null }
+
+/**
+ * Ambient window-level [LiuliBackdropState] preserved inside backdrop source subtrees exclusively
+ * for cross-window overlays (`LiuliDialog`, `LiuliBottomSheet`, `LiuliDropdownMenu`), which render
+ * in separate Android `Window`s and can safely refract the host screen without creating cycles.
+ */
+val LocalLiuliWindowBackdropState = compositionLocalOf<LiuliBackdropState?> { null }
 
 /**
  * Acquires a consumer lease on [state] while this composable remains in the composition,
@@ -158,6 +176,33 @@ fun RetainLiuliBackdrop(state: LiuliBackdropState?) {
     state.acquireConsumer()
     onDispose {
       state.releaseConsumer()
+    }
+  }
+}
+
+/**
+ * Safe host container that structurally enforces sibling backdrop wiring:
+ * - [content] receives `LocalLiuliBackdropState = null` so descendants can never accidentally
+ *   form cyclic `RenderNode` self-sampling loops.
+ * - [overlay] receives `LocalLiuliBackdropState = backdrop` for floating Liuli chrome and modals.
+ */
+@Composable
+fun LiuliBackdropHost(
+  backdrop: LiuliBackdropState = rememberLiuliBackdropState(),
+  modifier: Modifier = Modifier,
+  content: @Composable BoxScope.() -> Unit,
+  overlay: @Composable BoxScope.() -> Unit,
+) {
+  CompositionLocalProvider(LocalLiuliWindowBackdropState provides backdrop) {
+    Box(modifier = modifier) {
+      Box(modifier = Modifier.matchParentSize().liuliBackdropSource(backdrop)) {
+        CompositionLocalProvider(LocalLiuliBackdropState provides null) {
+          content()
+        }
+      }
+      CompositionLocalProvider(LocalLiuliBackdropState provides backdrop) {
+        overlay()
+      }
     }
   }
 }
