@@ -31,5 +31,6 @@ include(":feature:gallery")
 include(":feature:components")
 include(":feature:overlays")
 include(":feature:controls")
+include(":feature:m3demo")
 
 include(":app-catalog")

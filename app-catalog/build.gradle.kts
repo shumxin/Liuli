@@ -29,4 +29,5 @@ dependencies {
   implementation(projects.feature.components)
   implementation(projects.feature.overlays)
   implementation(projects.feature.controls)
+  implementation(projects.feature.m3demo)
 }

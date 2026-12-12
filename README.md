@@ -30,7 +30,7 @@ Strictly follows [Now in Android Modularization](https://github.com/android/nowi
   - **API 26–30 / ReduceTransparency (`ScrimFallback`)**: 4-layer lightweight glass fallback.
 - **`:core:designsystem`**: `LiuliTheme`, `LiuliScaffold`, `LiuliSurface`, `LiuliInsetCard`, `LiuliHairlineDivider`, `LiuliBadge`, `LiuliScrollEdgeEffect`, `LiuliButton`, `LiuliIconButton`, `LiuliButtonGroup`, `LiuliTopAppBar`, `LiuliCollapsingTopAppBar`, `LiuliSearchBar`, `LiuliFloatingToolbar`, `LiuliFab`, `LiuliActionBar`, `LiuliTabBar`, `LiuliSwitch`, `LiuliSlider`, `LiuliSegmentedControl`, `LiuliTextField`, `LiuliCheckbox`, `LiuliRadioButton`, `LiuliChip`, `LiuliChipTabRow`, `LiuliStepper`, `LiuliWheelPicker`, `LiuliProgressBar`, `LiuliSpinner`, `LiuliDialog`, `LiuliConfirmDialog`, `LiuliChoiceDialog`, `LiuliBottomSheet`, `LiuliDropdownMenu`, `LiuliToastHost`.
 - **`:adapter:material3`** *(optional)*: Zero-lock-in Material 3 bridge (`ColorScheme.toLiuliColorScheme()`, `LiuliMaterialTheme`, `ProvideLiuliMaterialContentColor`, `LiuliMaterialSurface`, `LiuliMaterialIconButton`, `LiuliMaterialFab`, `LiuliMaterialScaffold`) keeping `:core:*` 100% free of Material 3 dependencies.
-- **`:feature:gallery` / `:feature:components` / `:feature:overlays` / `:feature:controls` / `:app-catalog`**: Isolated demo features and interactive catalog application (`Liuli Catalog`).
+- **`:feature:gallery` / `:feature:components` / `:feature:overlays` / `:feature:controls` / `:feature:m3demo` / `:app-catalog`**: Isolated demo features and interactive catalog application (`Liuli Catalog`).
 
 ## Build & Test
 

@@ -3,6 +3,7 @@ package io.github.shumxin.liuli.catalog
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.RowScope
@@ -39,6 +40,7 @@ import io.github.shumxin.liuli.feature.components.ComponentsRoute
 import io.github.shumxin.liuli.feature.controls.ControlsRoute
 import io.github.shumxin.liuli.feature.controls.ControlsUiState
 import io.github.shumxin.liuli.feature.gallery.GalleryRoute
+import io.github.shumxin.liuli.feature.m3demo.Material3AdapterRoute
 import io.github.shumxin.liuli.feature.overlays.OverlaysRoute
 import kotlinx.coroutines.launch
 
@@ -56,19 +58,35 @@ class MainActivity : ComponentActivity() {
 private fun LiuliCatalogApp() {
   var controlsState by remember { mutableStateOf(ControlsUiState()) }
   var selectedTab by remember { mutableIntStateOf(0) }
+  var showMaterial3Demo by remember { mutableStateOf(false) }
 
   val galleryListState = rememberLazyListState()
   val componentsListState = rememberLazyListState()
   val overlaysListState = rememberLazyListState()
   val controlsListState = rememberLazyListState()
+  val tabCollapseState = rememberLiuliTabBarCollapseState()
+  val toastHostState = rememberLiuliToastHostState()
+
+  if (showMaterial3Demo) {
+    BackHandler { showMaterial3Demo = false }
+    Material3AdapterRoute(
+      darkTheme = controlsState.darkTheme,
+      onToggleDarkTheme = {
+        controlsState = controlsState.copy(darkTheme = !controlsState.darkTheme)
+      },
+      onBack = { showMaterial3Demo = false },
+      performanceMode = controlsState.performanceMode,
+      accessibility = controlsState.accessibility,
+    )
+    return
+  }
+
   val activeListState = when (selectedTab) {
     0 -> galleryListState
     1 -> componentsListState
     2 -> overlaysListState
     else -> controlsListState
   }
-  val tabCollapseState = rememberLiuliTabBarCollapseState()
-  val toastHostState = rememberLiuliToastHostState()
   val scope = rememberCoroutineScope()
 
   val tabs = remember {
@@ -99,6 +117,18 @@ private fun LiuliCatalogApp() {
       topBar = {
         val subtitleText = "${activeTier.name} · API ${Build.VERSION.SDK_INT}"
         val themeToggleAction: @Composable RowScope.() -> Unit = {
+          LiuliIconButton(
+            onClick = { showMaterial3Demo = true },
+          ) {
+            BasicText(
+              text = "M3",
+              style = TextStyle(
+                color = colors.inkPrimary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+              ),
+            )
+          }
           LiuliIconButton(
             onClick = {
               controlsState = controlsState.copy(darkTheme = !controlsState.darkTheme)
