@@ -4,7 +4,7 @@ plugins {
   `kotlin-dsl`
 }
 
-group = "io.github.shumxin.liquidglass.buildlogic"
+group = "io.github.shumxin.liuli.buildlogic"
 
 java {
   sourceCompatibility = JavaVersion.VERSION_17
@@ -26,24 +26,24 @@ dependencies {
 gradlePlugin {
   plugins {
     register("androidLibrary") {
-      id = "liquidglass.android.library"
-      implementationClass = "io.github.shumxin.liquidglass.buildlogic.AndroidLibraryConventionPlugin"
+      id = "liuli.android.library"
+      implementationClass = "io.github.shumxin.liuli.buildlogic.AndroidLibraryConventionPlugin"
     }
     register("androidLibraryCompose") {
-      id = "liquidglass.android.library.compose"
-      implementationClass = "io.github.shumxin.liquidglass.buildlogic.AndroidLibraryComposeConventionPlugin"
+      id = "liuli.android.library.compose"
+      implementationClass = "io.github.shumxin.liuli.buildlogic.AndroidLibraryComposeConventionPlugin"
     }
     register("androidApplication") {
-      id = "liquidglass.android.application"
-      implementationClass = "io.github.shumxin.liquidglass.buildlogic.AndroidApplicationConventionPlugin"
+      id = "liuli.android.application"
+      implementationClass = "io.github.shumxin.liuli.buildlogic.AndroidApplicationConventionPlugin"
     }
     register("androidApplicationCompose") {
-      id = "liquidglass.android.application.compose"
-      implementationClass = "io.github.shumxin.liquidglass.buildlogic.AndroidApplicationComposeConventionPlugin"
+      id = "liuli.android.application.compose"
+      implementationClass = "io.github.shumxin.liuli.buildlogic.AndroidApplicationComposeConventionPlugin"
     }
     register("androidFeature") {
-      id = "liquidglass.android.feature"
-      implementationClass = "io.github.shumxin.liquidglass.buildlogic.AndroidFeatureConventionPlugin"
+      id = "liuli.android.feature"
+      implementationClass = "io.github.shumxin.liuli.buildlogic.AndroidFeatureConventionPlugin"
     }
   }
 }

@@ -15,7 +15,7 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "liquidglass-android"
+rootProject.name = "liuli"
 
 enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 

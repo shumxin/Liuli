@@ -1,9 +1,9 @@
 plugins {
-  alias(libs.plugins.liquidglass.android.library.compose)
+  alias(libs.plugins.liuli.android.library.compose)
 }
 
 android {
-  namespace = "io.github.shumxin.liquidglass.core.optics"
+  namespace = "io.github.shumxin.liuli.core.optics"
 }
 
 dependencies {

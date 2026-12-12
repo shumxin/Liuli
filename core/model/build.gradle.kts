@@ -1,7 +1,7 @@
 plugins {
-  alias(libs.plugins.liquidglass.android.library.compose)
+  alias(libs.plugins.liuli.android.library.compose)
 }
 
 android {
-  namespace = "io.github.shumxin.liquidglass.core.model"
+  namespace = "io.github.shumxin.liuli.core.model"
 }

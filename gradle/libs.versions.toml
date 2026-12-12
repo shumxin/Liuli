@@ -29,8 +29,8 @@ android-library = { id = "com.android.library", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 
 # Convention plugins defined in build-logic
-liquidglass-android-library = { id = "liquidglass.android.library" }
-liquidglass-android-library-compose = { id = "liquidglass.android.library.compose" }
-liquidglass-android-application = { id = "liquidglass.android.application" }
-liquidglass-android-application-compose = { id = "liquidglass.android.application.compose" }
-liquidglass-android-feature = { id = "liquidglass.android.feature" }
+liuli-android-library = { id = "liuli.android.library" }
+liuli-android-library-compose = { id = "liuli.android.library.compose" }
+liuli-android-application = { id = "liuli.android.application" }
+liuli-android-application-compose = { id = "liuli.android.application.compose" }
+liuli-android-feature = { id = "liuli.android.feature" }

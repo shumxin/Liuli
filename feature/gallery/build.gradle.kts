@@ -1,7 +1,7 @@
 plugins {
-  alias(libs.plugins.liquidglass.android.feature)
+  alias(libs.plugins.liuli.android.feature)
 }
 
 android {
-  namespace = "io.github.shumxin.liquidglass.feature.gallery"
+  namespace = "io.github.shumxin.liuli.feature.gallery"
 }

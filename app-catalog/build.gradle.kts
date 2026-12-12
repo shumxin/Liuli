@@ -1,12 +1,12 @@
 plugins {
-  alias(libs.plugins.liquidglass.android.application.compose)
+  alias(libs.plugins.liuli.android.application.compose)
 }
 
 android {
-  namespace = "io.github.shumxin.liquidglass.catalog"
+  namespace = "io.github.shumxin.liuli.catalog"
 
   defaultConfig {
-    applicationId = "io.github.shumxin.liquidglass.catalog"
+    applicationId = "io.github.shumxin.liuli.catalog"
     versionCode = 1
     versionName = "0.1.0"
   }

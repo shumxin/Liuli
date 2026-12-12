@@ -1,4 +1,4 @@
-# LiquidGlass Android (`io.github.shumxin.liquidglass`)
+# Liuli (琉璃) · `io.github.shumxin.liuli`
 
 Lightweight, self-contained Jetpack Compose Liquid Glass optical engine & component library for Android (`minSdk = 26`, zero Material 3 dependency).
 
@@ -17,20 +17,20 @@ Strictly follows [Now in Android Modularization](https://github.com/android/nowi
                          │       └──> :core:motion / :core:backdrop / :core:model
 ```
 
-- **`build-logic/`**: Convention plugins (`liquidglass.android.{library,library.compose,application,application.compose,feature}`).
-- **`:core:model`**: Pure immutable optical specs, variants (`Regular`/`Clear`/`Control`), tone overrides, performance modes (`Quality`/`Balanced`/`Performance`/`Minimal`), accessibility, and API 26+ render-tier resolver.
-- **`:core:motion`**: Calibrated spring constants, `rubberBand()`, area-preserving `computeGelStretch()`, and `Modifier.glassInteractiveFeedback`.
-- **`:core:backdrop`**: Live GPU `GraphicsLayer` capture (`Modifier.glassBackdropSource`), reference-counted idle de-isolation, cross-window coordinate offset mapping, and cyclic self-sampling guard.
+- **`build-logic/`**: Convention plugins (`liuli.android.{library,library.compose,application,application.compose,feature}`).
+- **`:core:model`**: Pure immutable optical specs, variants (`LiuliVariant`: `Regular`/`Clear`/`Control`), tone overrides (`LiuliTone`), performance modes (`LiuliPerformanceMode`), accessibility, and API 26+ render-tier resolver (`LiuliCapabilities`).
+- **`:core:motion`**: Calibrated spring constants (`LiuliSprings`), `rubberBand()`, area-preserving `computeGelStretch()`, and `Modifier.liuliInteractiveFeedback`.
+- **`:core:backdrop`**: Live GPU `GraphicsLayer` capture (`Modifier.liuliBackdropSource`), reference-counted idle de-isolation, cross-window coordinate offset mapping, and structural cyclic self-sampling guard.
 - **`:core:optics`**:
-  - **API 33+ (`FullAgsl`)**: Scaled local capture + hardware blur + single-pass fused AGSL (continuous superellipse SDF, edge-band refraction, early-exit 3/7-tap spectral dispersion, surroundings `MIRROR`, calibrated diagonal/field specular rim, Fresnel, warm caustic, luminance-preserving press `GLOW`, local `COHESION` neighbor merging, IGN anti-banding dither, `VAST` area cutoff) + zero-backdrop synthetic `CONTROL_LENS_AGSL` for Switch/Slider thumbs.
+  - **API 33+ (`FullAgsl`)**: 1:1 identity GPU path with tight `clipRect`, hardware blur + single-pass fused AGSL (`LiuliShaders.LIULI_SURFACE_AGSL`), native 1.0x directional specular rim, analytic GPU `Blur.OUTER` shadow, plus zero-backdrop `Modifier.liuliSyntheticLens` for Switch/Slider thumbs.
   - **API 31–32 (`BlurFallback`)**: Hardware `RenderEffect.createBlurEffect` + adaptive specular rim & shadow.
   - **API 26–30 / ReduceTransparency (`ScrimFallback`)**: 4-layer lightweight glass fallback.
-- **`:core:designsystem`**: `LiquidGlassTheme`, `GlassSurface`, `GlassInsetCard`, `GlassHairlineDivider`, `GlassBadge`, `ScrollEdgeEffect`, `GlassButton`, `GlassIconButton`, `GlassButtonGroup`, `GlassTopAppBar`, `GlassFloatingTabBar`, `GlassSwitch`, `GlassSlider`, `GlassSegmentedControl`.
-- **`:feature:gallery` / `:feature:controls` / `:app-catalog`**: Isolated demo features and interactive catalog application.
+- **`:core:designsystem`**: `LiuliTheme`, `LiuliSurface`, `LiuliInsetCard`, `LiuliHairlineDivider`, `LiuliBadge`, `LiuliScrollEdgeEffect`, `LiuliButton`, `LiuliIconButton`, `LiuliButtonGroup`, `LiuliTopAppBar`, `LiuliTabBar`, `LiuliSwitch`, `LiuliSlider`, `LiuliSegmentedControl`.
+- **`:feature:gallery` / `:feature:controls` / `:app-catalog`**: Isolated demo features and interactive catalog application (`Liuli Catalog`).
 
 ## Build & Test
 
 ```bash
 ./gradlew testDebugUnitTest
-./gradlew :app-catalog:assembleDebug
+./gradlew :app-catalog:assembleDebug :app-catalog:assembleRelease
 ```
