@@ -8,8 +8,10 @@ Strictly follows [Now in Android Modularization](https://github.com/android/nowi
 
 ```
 :app-catalog
- ├── :feature:gallery  ──┐
- ├── :feature:controls ──┼──> :core:designsystem
+ ├── :feature:gallery    ──┐
+ ├── :feature:components ──┤
+ ├── :feature:overlays   ──┤
+ ├── :feature:controls   ──┼──> :core:designsystem
                          │       ├──> :core:optics
                          │       │       ├──> :core:backdrop ──> :core:model
                          │       │       ├──> :core:motion   ──> :core:model
@@ -22,11 +24,11 @@ Strictly follows [Now in Android Modularization](https://github.com/android/nowi
 - **`:core:motion`**: Calibrated spring constants (`LiuliSprings`), `rubberBand()`, area-preserving `computeGelStretch()`, and `Modifier.liuliInteractiveFeedback`.
 - **`:core:backdrop`**: Live GPU `GraphicsLayer` capture (`Modifier.liuliBackdropSource`), reference-counted idle de-isolation, cross-window coordinate offset mapping, and structural cyclic self-sampling guard.
 - **`:core:optics`**:
-  - **API 33+ (`FullAgsl`)**: 1:1 identity GPU path with tight `clipRect`, hardware blur + single-pass fused AGSL (`LiuliShaders.LIULI_SURFACE_AGSL`), native 1.0x directional specular rim, analytic GPU `Blur.OUTER` shadow, plus zero-backdrop `Modifier.liuliSyntheticLens` for Switch/Slider thumbs.
+  - **API 33+ (`FullAgsl`)**: 1:1 identity GPU path with tight `clipRect`, hardware blur (with hybrid Fast Kawase AGSL expansion for radii `> 42 px`) + single-pass fused AGSL (`LiuliShaders.LIULI_SURFACE_AGSL`), native 1.0x directional specular rim, analytic GPU `Blur.OUTER` shadow, plus zero-backdrop `Modifier.liuliSyntheticLens` for Switch/Slider thumbs.
   - **API 31–32 (`BlurFallback`)**: Hardware `RenderEffect.createBlurEffect` + adaptive specular rim & shadow.
   - **API 26–30 / ReduceTransparency (`ScrimFallback`)**: 4-layer lightweight glass fallback.
-- **`:core:designsystem`**: `LiuliTheme`, `LiuliScaffold`, `LiuliSurface`, `LiuliInsetCard`, `LiuliHairlineDivider`, `LiuliBadge`, `LiuliScrollEdgeEffect`, `LiuliButton`, `LiuliIconButton`, `LiuliButtonGroup`, `LiuliTopAppBar`, `LiuliTabBar`, `LiuliSwitch`, `LiuliSlider`, `LiuliSegmentedControl`, `LiuliDialog`, `LiuliConfirmDialog`, `LiuliChoiceDialog`, `LiuliBottomSheet`, `LiuliDropdownMenu`, `LiuliToastHost`.
-- **`:feature:gallery` / `:feature:overlays` / `:feature:controls` / `:app-catalog`**: Isolated demo features and interactive catalog application (`Liuli Catalog`).
+- **`:core:designsystem`**: `LiuliTheme`, `LiuliScaffold`, `LiuliSurface`, `LiuliInsetCard`, `LiuliHairlineDivider`, `LiuliBadge`, `LiuliScrollEdgeEffect`, `LiuliButton`, `LiuliIconButton`, `LiuliButtonGroup`, `LiuliTopAppBar`, `LiuliCollapsingTopAppBar`, `LiuliSearchBar`, `LiuliFloatingToolbar`, `LiuliFab`, `LiuliActionBar`, `LiuliTabBar`, `LiuliSwitch`, `LiuliSlider`, `LiuliSegmentedControl`, `LiuliTextField`, `LiuliCheckbox`, `LiuliRadioButton`, `LiuliChip`, `LiuliChipTabRow`, `LiuliStepper`, `LiuliWheelPicker`, `LiuliProgressBar`, `LiuliSpinner`, `LiuliDialog`, `LiuliConfirmDialog`, `LiuliChoiceDialog`, `LiuliBottomSheet`, `LiuliDropdownMenu`, `LiuliToastHost`.
+- **`:feature:gallery` / `:feature:components` / `:feature:overlays` / `:feature:controls` / `:app-catalog`**: Isolated demo features and interactive catalog application (`Liuli Catalog`).
 
 ## Build & Test
 

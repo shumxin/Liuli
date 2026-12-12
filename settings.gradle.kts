@@ -26,6 +26,7 @@ include(":core:optics")
 include(":core:designsystem")
 
 include(":feature:gallery")
+include(":feature:components")
 include(":feature:overlays")
 include(":feature:controls")
 
