@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.shumxin.liuli.core.backdrop.LiuliBackdropState
@@ -70,10 +71,13 @@ fun LiuliTopAppBar(
             .fillMaxWidth()
             .padding(horizontal = 18.dp),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
           BasicText(
             text = title,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             style = TextStyle(
               color = colors.inkPrimary,
               fontSize = 16.sp,
@@ -84,6 +88,8 @@ fun LiuliTopAppBar(
           if (subtitle != null) {
             BasicText(
               text = subtitle,
+              maxLines = 1,
+              softWrap = false,
               style = TextStyle(
                 color = colors.inkSecondary,
                 fontSize = 11.sp,

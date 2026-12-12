@@ -298,11 +298,14 @@ fun LiuliChipTabRow(
   onSelect: (Int) -> Unit,
   modifier: Modifier = Modifier,
   backdrop: LiuliBackdropState? = null,
+  contentPadding: androidx.compose.foundation.layout.PaddingValues =
+    androidx.compose.foundation.layout.PaddingValues(0.dp),
 ) {
   Row(
     modifier = modifier
       .fillMaxWidth()
-      .horizontalScroll(rememberScrollState()),
+      .horizontalScroll(rememberScrollState())
+      .padding(contentPadding),
     horizontalArrangement = Arrangement.spacedBy(8.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {

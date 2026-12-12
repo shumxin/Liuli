@@ -1,0 +1,34 @@
+package io.github.shumxin.liuli.feature.components
+
+import io.github.shumxin.liuli.feature.components.catalog.LiuliComponentRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LiuliComponentRegistryTest {
+
+  @Test
+  fun registry_hasUniqueIdsAndAlignedLeadingEntries() {
+    val all = LiuliComponentRegistry.all
+    assertTrue(all.size >= 14)
+    assertEquals(all.size, all.map { it.id }.toSet().size)
+    assertEquals("button", all[0].id)
+    assertTrue(all[0].aligned)
+    assertEquals("action-button", all[1].id)
+    assertTrue(all[1].aligned)
+    assertNotNull(findLiuliComponentHeader("button"))
+    assertNotNull(findLiuliComponentHeader("action-button"))
+  }
+
+  @Test
+  fun specMatches_filtersByCategoryAndQuery() {
+    val button = LiuliComponentRegistry.findById("button")!!
+    val dialog = LiuliComponentRegistry.findById("dialog")!!
+
+    assertTrue(button.matches(LiuliComponentCategory.All, ""))
+    assertTrue(button.matches(LiuliComponentCategory.Actions, "press"))
+    assertTrue(dialog.matches(LiuliComponentCategory.Overlays, "modal"))
+    assertTrue(!dialog.matches(LiuliComponentCategory.Actions, ""))
+  }
+}
