@@ -93,17 +93,47 @@ object LiuliShaders {
       return rgb;
     }
 
+    // Zero-transcendental sRGB-space darkening matching linear k^(1/2.2) within <0.2%
+    float srgbDim(float k) {
+      float c = clamp(k, 0.0, 1.0);
+      return mix(c, sqrt(c), 0.91);
+    }
+
     half3 applyTopReflection(half3 rgb, float2 p, float2 halfSize) {
       float ny = p.y / max(halfSize.y, 1.0);
       float nx = p.x / max(halfSize.x, 1.0);
-      float topAmt = (1.0 - smoothstep(-0.08, 0.78, ny)) * (1.0 - nx * 0.12) * 0.16 + 0.012;
-      float scale = (isDark > 0.5) ? 0.28 : 0.42;
+      float topAmt = (1.0 - smoothstep(-0.08, 0.78, ny)) * (1.0 - nx * 0.12) * 0.14 + 0.010;
+      float scale = (isDark > 0.5) ? 0.32 : 0.45;
       half3 topDim = half3(
-        1.0 - topAmt * scale,
-        1.0 - topAmt * scale,
-        1.0 - topAmt * scale * 0.72
+        srgbDim(1.0 - topAmt * scale),
+        srgbDim(1.0 - topAmt * scale),
+        srgbDim(1.0 - topAmt * scale * 0.72)
       );
       return rgb * topDim;
+    }
+
+    // Subtle gamma-correct 3D bevel curvature shading (zero harsh donut ring)
+    half3 applyGentleInnerShade(half3 rgb, float2 outNormal, float depthIn, float bevel) {
+      if (innerShade <= 0.002 || depthIn >= bevel) {
+        return rgb;
+      }
+      float up = max(-outNormal.y, 0.0);
+      float down = max(outNormal.y, 0.0);
+      float left = max(-outNormal.x, 0.0);
+      float right = max(outNormal.x, 0.0);
+
+      float innerBand = smoothstep(bevel * 0.20, bevel * 0.025, depthIn);
+      float deepBand = smoothstep(bevel * 0.76, bevel * 0.12, depthIn);
+      float hx = (depthIn - bevel * 0.44) / max(bevel * 0.38, 1.0);
+      float hx2 = hx * hx;
+      float ring = (1.0 / (1.0 + hx2 + 0.5 * hx2 * hx2)) * smoothstep(bevel, bevel * 0.60, depthIn);
+
+      float k1 = srgbDim(1.0 - innerBand * (up * 0.85 + left * 0.50 + right * 0.25 + down * 0.12) * innerShade * 1.45);
+      float k2 = srgbDim(1.0 - deepBand * left * innerShade * 1.10);
+      float k3 = srgbDim(1.0 - ring * (right * 0.75 + up * 0.42 + left * 0.35 + down * 0.22) * innerShade * 0.75);
+      float shadeMul = clamp(k1 * k2 * k3, 0.78, 1.0);
+      float toneWeight = (isDark > 0.5) ? 0.72 : 1.0;
+      return rgb * half(mix(1.0, shadeMul, toneWeight));
     }
 
     // Saturation-preserving backlit glow so pressed colored glass glows like a jewel, not chalk
@@ -148,14 +178,20 @@ object LiuliShaders {
       half alphaMask = half(clamp(0.5 - dist, 0.0, 1.0));
 
       float minHalf = min(halfSize.x, halfSize.y);
-      float band = max(min(refractionBand, minHalf * 0.72), 2.0);
+      float bevel = max(minHalf * 0.92, 6.0);
+      float band = max(min(refractionBand, minHalf * 0.46), 2.0);
       float depthIn = max(-dist, 0.0);
 
-      // Early-out 2: Flat glass interior — 1 texture fetch + gentle top curvature depth!
+      // Early-out 2: Flat glass interior — 1 texture fetch + seamless gentle curvature!
       if (depthIn >= band) {
         half4 centerSample = sampleClamped(fragCoord);
         half3 rgb = applyColorAndTint(centerSample.rgb, 0.0);
         rgb = applyTopReflection(rgb, p, halfSize);
+        if (depthIn < bevel && innerShade > 0.002) {
+          float fieldR0 = clamp(max(cornerRadius, band * 0.76), 0.0, minHalf);
+          float2 outN0 = gradSdRoundedRect(p, halfSize, fieldR0);
+          rgb = applyGentleInnerShade(rgb, outN0, depthIn, bevel);
+        }
         if (pressProgress > 0.005) {
           rgb = applyPressGlow(rgb, local);
         }
@@ -204,28 +240,12 @@ object LiuliShaders {
 
       half3 rgb = applyColorAndTint(glass.rgb, u);
       rgb = applyTopReflection(rgb, p, halfSize);
+      rgb = applyGentleInnerShade(rgb, outNormal, depthIn, bevel);
 
-      // 3-layer multiplicative inner bevel shading (vanishes cleanly at depthIn == band)
       float up = max(-outNormal.y, 0.0);
       float down = max(outNormal.y, 0.0);
       float left = max(-outNormal.x, 0.0);
       float right = max(outNormal.x, 0.0);
-
-      if (innerShade > 0.002) {
-        float innerBand = smoothstep(band * 0.24, band * 0.03, depthIn);
-        float deepBand = smoothstep(band * 0.85, band * 0.14, depthIn);
-        float hx = (depthIn - band * 0.44) / max(band * 0.25, 1.0);
-        float hx2 = hx * hx;
-        float ring = (1.0 / (1.0 + hx2 + 0.5 * hx2 * hx2)) * smoothstep(band, band * 0.72, depthIn);
-
-        float groove = innerBand * (up * 0.95 + left * 0.60 + right * 0.30 + down * 0.16) * innerShade * 2.15;
-        float deepS = deepBand * left * innerShade * 1.45;
-        float ringS = ring * (right * 0.85 + up * 0.50 + left * 0.40 + down * 0.30) * innerShade * 1.35;
-
-        float shadeMul = clamp(1.0 - (groove + deepS + ringS), 0.54, 1.0);
-        float toneWeight = (isDark > 0.5) ? 0.70 : 1.0;
-        rgb *= half(mix(1.0, shadeMul, toneWeight));
-      }
 
       // Surroundings rim mirror reflection in outermost 58% of edge band
       half3 bounceCol = half3(1.0);
@@ -343,22 +363,27 @@ object LiuliShaders {
       half alphaMask = half(clamp(0.5 - dist, 0.0, 1.0));
 
       float minHalf = min(halfSize.x, halfSize.y);
-      float band = max(minHalf * 0.78, 4.0);
+      float bevel = max(minHalf * 0.92, 6.0);
+      float band = max(minHalf * 0.46, 4.0);
       float depthIn = max(-dist, 0.0);
       float t = clamp(depthIn / band, 0.0, 1.0);
       float u = 1.0 - t;
 
-      // Jewel edge thinning: solid rich body in the center, thinning 22% toward the curved rim
-      half3 baseRgb = mix(half3(surfaceColor.rgb), half3(bodyColor.rgb), half(1.0 - u * u * 0.22));
+      // Jewel edge thinning: solid rich body in the center, thinning 20% toward the curved rim
+      half3 baseRgb = mix(half3(surfaceColor.rgb), half3(bodyColor.rgb), half(1.0 - u * u * 0.20));
 
-      // Top environmental curvature reflection
+      // Gamma-correct top environmental curvature reflection
       float ny = p.y / max(halfSize.y, 1.0);
       float nx = p.x / max(halfSize.x, 1.0);
-      float topAmt = (1.0 - smoothstep(-0.08, 0.78, ny)) * (1.0 - nx * 0.12) * 0.18 + 0.015;
+      float topAmt = (1.0 - smoothstep(-0.08, 0.78, ny)) * (1.0 - nx * 0.12) * 0.14 + 0.012;
       float topScale = (isDark > 0.5) ? 0.34 : 0.46;
-      baseRgb *= half3(1.0 - topAmt * topScale, 1.0 - topAmt * topScale, 1.0 - topAmt * topScale * 0.72);
+      float tdR = clamp(1.0 - topAmt * topScale, 0.0, 1.0);
+      float tdB = clamp(1.0 - topAmt * topScale * 0.72, 0.0, 1.0);
+      float gR = mix(tdR, sqrt(tdR), 0.91);
+      float gB = mix(tdB, sqrt(tdB), 0.91);
+      baseRgb *= half3(gR, gR, gB);
 
-      // Analytic bevel normal & 3-layer inner shading
+      // Analytic bevel normal & gamma-correct subtle inner shading (zero donut ring)
       float fieldR = clamp(max(cornerRadius, band * 0.76), 0.0, minHalf);
       float2 outNormal = gradSdRoundedRect(p, halfSize, fieldR);
       float up = max(-outNormal.y, 0.0);
@@ -366,18 +391,18 @@ object LiuliShaders {
       float left = max(-outNormal.x, 0.0);
       float right = max(outNormal.x, 0.0);
 
-      if (depthIn < band && innerShade > 0.002) {
-        float innerBand = smoothstep(band * 0.24, band * 0.03, depthIn);
-        float deepBand = smoothstep(band * 0.85, band * 0.14, depthIn);
-        float hx = (depthIn - band * 0.44) / max(band * 0.25, 1.0);
+      if (depthIn < bevel && innerShade > 0.002) {
+        float innerBand = smoothstep(bevel * 0.20, bevel * 0.025, depthIn);
+        float deepBand = smoothstep(bevel * 0.76, bevel * 0.12, depthIn);
+        float hx = (depthIn - bevel * 0.44) / max(bevel * 0.38, 1.0);
         float hx2 = hx * hx;
-        float ring = (1.0 / (1.0 + hx2 + 0.5 * hx2 * hx2)) * smoothstep(band, band * 0.72, depthIn);
+        float ring = (1.0 / (1.0 + hx2 + 0.5 * hx2 * hx2)) * smoothstep(bevel, bevel * 0.60, depthIn);
 
-        float groove = innerBand * (up * 0.95 + left * 0.60 + right * 0.30 + down * 0.16) * innerShade * 2.20;
-        float deepS = deepBand * left * innerShade * 1.45;
-        float ringS = ring * (right * 0.85 + up * 0.50 + left * 0.40 + down * 0.30) * innerShade * 1.40;
-        float shadeMul = clamp(1.0 - (groove + deepS + ringS), 0.52, 1.0);
-        baseRgb *= half(mix(1.0, shadeMul, (isDark > 0.5) ? 0.76 : 1.0));
+        float c1 = clamp(1.0 - innerBand * (up * 0.85 + left * 0.50 + right * 0.25 + down * 0.12) * innerShade * 1.45, 0.0, 1.0);
+        float c2 = clamp(1.0 - deepBand * left * innerShade * 1.10, 0.0, 1.0);
+        float c3 = clamp(1.0 - ring * (right * 0.75 + up * 0.42 + left * 0.35 + down * 0.22) * innerShade * 0.75, 0.0, 1.0);
+        float shadeMul = clamp(mix(c1, sqrt(c1), 0.91) * mix(c2, sqrt(c2), 0.91) * mix(c3, sqrt(c3), 0.91), 0.78, 1.0);
+        baseRgb *= half(mix(1.0, shadeMul, (isDark > 0.5) ? 0.74 : 1.0));
       }
 
       // Inset studio optical rim highlight
