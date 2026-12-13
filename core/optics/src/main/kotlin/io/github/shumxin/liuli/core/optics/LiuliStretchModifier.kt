@@ -267,6 +267,25 @@ private class LiuliStretchGlassNode(
     val border = if (params.isDark) Color.White.copy(alpha = 0.20f) else Color.Black.copy(alpha = 0.10f)
     val strokeW = max(1f, 0.75.dp.toPx())
 
+    // Single-shape Morph / Grow mode (`panelActive > 1.5f`)
+    if (g.panelActive > 1.5f) {
+      if (g.panelHx > 1f && g.panelHy > 1f) {
+        val pLeft = g.panelCx - g.panelHx
+        val pTop = g.panelCy - g.panelHy
+        val pSize = Size(g.panelHx * 2f, g.panelHy * 2f)
+        val pR = min(g.panelRadius, min(g.panelHx, g.panelHy))
+        drawRoundRect(color = fill, topLeft = Offset(pLeft, pTop), size = pSize, cornerRadius = CornerRadius(pR, pR))
+        drawRoundRect(
+          color = border,
+          topLeft = Offset(pLeft, pTop),
+          size = pSize,
+          cornerRadius = CornerRadius(pR, pR),
+          style = Stroke(width = strokeW),
+        )
+      }
+      return
+    }
+
     // Trigger capsule
     val tLeft = g.triggerCx - g.triggerHx
     val tTop = g.triggerCy - g.triggerHy

@@ -18,11 +18,12 @@ class LiuliStretchPhysicsTest {
     repeat(120) {
       val geom = physics.computeGeometry(
         density = 2.75f,
-        padXPx = 66f,
+        triggerLeftPx = 66f,
         padTopPx = 55f,
         triggerWidthPx = 704f,
         triggerHeightPx = 132f,
         gapPx = 33f,
+        panelLeftPx = 66f,
         panelWidthPx = 704f,
         panelHeightPx = 440f,
         panelCornerPx = 66f,
@@ -54,7 +55,7 @@ class LiuliStretchPhysicsTest {
 
     // Open fully first
     repeat(120) {
-      val geom = physics.computeGeometry(2.75f, 66f, 55f, 704f, 132f, 33f, 704f, 440f, 66f)
+      val geom = physics.computeGeometry(2.75f, 66f, 55f, 704f, 132f, 33f, 66f, 704f, 440f, 66f)
       physics.step(true, dt, 4, quick = false, reduceMotion = false, currentlyJoined = geom.joined)
     }
     assertFalse(physics.isFullyClosed)
@@ -62,7 +63,7 @@ class LiuliStretchPhysicsTest {
     // Close and verify reverse rewind re-forms the liquid neck before closing completely
     var rejoinedDuringClose = false
     repeat(100) {
-      val geom = physics.computeGeometry(2.75f, 66f, 55f, 704f, 132f, 33f, 704f, 440f, 66f)
+      val geom = physics.computeGeometry(2.75f, 66f, 55f, 704f, 132f, 33f, 66f, 704f, 440f, 66f)
       if (geom.joined) rejoinedDuringClose = true
       val moving = physics.step(false, dt, 4, quick = false, reduceMotion = false, currentlyJoined = geom.joined)
       if (!moving) return@repeat

@@ -1370,7 +1370,11 @@ object LiuliShaders {
     }
 
     // Returns (signedDist, panelWeight 0..1)
+    // panelActive: 0 = trigger only, 1 = unified [trigger ∪ neck ∪ panel], 2 = single morph/grow shape (`panelRect`)
     float2 evalStretchSdf(float2 p) {
+      if (panelActive > 1.5) {
+        return float2(sdRoundedRect(p - panelRect.xy, panelRect.zw, panelRadius), 1.0);
+      }
       float dA = sdRoundedRect(p - triggerRect.xy, triggerRect.zw, triggerRadius);
       if (panelActive < 0.01) {
         return float2(dA, 0.0);

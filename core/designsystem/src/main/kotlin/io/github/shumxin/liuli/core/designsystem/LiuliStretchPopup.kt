@@ -288,11 +288,12 @@ internal class LiuliStretchPhysics {
    */
   fun computeGeometry(
     density: Float,
-    padXPx: Float,
+    triggerLeftPx: Float,
     padTopPx: Float,
     triggerWidthPx: Float,
     triggerHeightPx: Float,
     gapPx: Float,
+    panelLeftPx: Float,
     panelWidthPx: Float,
     panelHeightPx: Float,
     panelCornerPx: Float,
@@ -303,7 +304,7 @@ internal class LiuliStretchPhysics {
     val t = y.coerceIn(0f, 1f)
     val hold = b * stretchSmoothstep(0f, 0.6f, t)
 
-    val baseTrigCx = padXPx + triggerWidthPx * 0.5f
+    val baseTrigCx = triggerLeftPx + triggerWidthPx * 0.5f
     val baseTrigCy = padTopPx + triggerHeightPx * 0.5f
     val baseTrigHx = triggerWidthPx * 0.5f
     val baseTrigHy = triggerHeightPx * 0.5f
@@ -327,7 +328,8 @@ internal class LiuliStretchPhysics {
     val panelHx = (stretchLerp(triggerWidthPx * 0.30f, panelWidthPx * 0.5f, y) * (1f - 0.012f * rc)).coerceAtLeast(1f)
     val panelHy = max(abs(far - near) * 0.5f, 0.5f)
     val panelCy = (near + far) * 0.5f
-    val panelCx = baseTrigCx
+    val panelRestCx = panelLeftPx + panelWidthPx * 0.5f
+    val panelCx = stretchLerp(baseTrigCx, panelRestCx, t)
 
     val small = 1f - stretchSmoothstep(2.0f, 2.4f, triggerWidthPx / max(triggerHeightPx, 1f))
     val baseNeckSoftPx = stretchLerp(NECK_SOFTNESS_DP, SMALL_NECK_SOFTNESS_DP, small) * density
@@ -452,6 +454,8 @@ internal fun LiuliStretchPopup(
   itemCount: Int,
   gapDp: Dp = 12.dp,
   panelCornerRadius: Dp = 24.dp,
+  horizontalAlignment: Alignment.Horizontal = Alignment.CenterHorizontally,
+  matchTriggerWidth: Boolean = true,
   quick: Boolean = false,
   backdrop: LiuliBackdropState? = null,
   triggerOverlayContent: @Composable () -> Unit,
@@ -468,6 +472,7 @@ internal fun LiuliStretchPopup(
   val physics = remember { LiuliStretchPhysics() }
   var mounted by remember { mutableStateOf(expanded) }
   var frameTick by remember { mutableIntStateOf(0) }
+  var panelWidthPx by remember { mutableIntStateOf(0) }
   var panelHeightPx by remember { mutableIntStateOf(0) }
   var latestJoined by remember { mutableStateOf(false) }
 
@@ -527,17 +532,37 @@ internal fun LiuliStretchPopup(
   val gapPx = with(density) { gapDp.toPx() }
   val panelCornerPx = with(density) { panelCornerRadius.toPx() }
 
+  val resolvedPanelWidthPx = if (matchTriggerWidth) {
+    triggerWidthPx
+  } else if (panelWidthPx > 0) {
+    panelWidthPx.toFloat()
+  } else {
+    max(triggerWidthPx, with(density) { 184.dp.toPx() })
+  }
+  val unionContentWidthPx = max(triggerWidthPx, resolvedPanelWidthPx)
+  val triggerOffsetInUnionPx = when (horizontalAlignment) {
+    Alignment.Start -> 0f
+    Alignment.End -> (unionContentWidthPx - triggerWidthPx).coerceAtLeast(0f)
+    else -> ((unionContentWidthPx - triggerWidthPx) * 0.5f).coerceAtLeast(0f)
+  }
+  val panelOffsetInUnionPx = when (horizontalAlignment) {
+    Alignment.Start -> 0f
+    Alignment.End -> (unionContentWidthPx - resolvedPanelWidthPx).coerceAtLeast(0f)
+    else -> ((unionContentWidthPx - resolvedPanelWidthPx) * 0.5f).coerceAtLeast(0f)
+  }
+
   // Read frameTick so draw-phase geometry and sway stay synchronized at 60/120fps
   val tick = frameTick
   val layoutGeom = if (tick >= 0) {
     physics.computeGeometry(
       density = density.density,
-      padXPx = padXPx,
+      triggerLeftPx = padXPx + triggerOffsetInUnionPx,
       padTopPx = padTopPx,
       triggerWidthPx = triggerWidthPx,
       triggerHeightPx = triggerHeightPx,
       gapPx = gapPx,
-      panelWidthPx = triggerWidthPx,
+      panelLeftPx = padXPx + panelOffsetInUnionPx,
+      panelWidthPx = resolvedPanelWidthPx,
       panelHeightPx = if (panelHeightPx > 0) panelHeightPx.toFloat() else (itemCount.coerceIn(1, 7) * with(density) { 42.dp.toPx() }),
       panelCornerPx = panelCornerPx,
     )
@@ -546,8 +571,8 @@ internal fun LiuliStretchPopup(
   }
   latestJoined = layoutGeom.joined
 
-  val positionProvider = remember(padXPx, padTopPx) {
-    val offX = padXPx.toInt()
+  val positionProvider = remember(padXPx, padTopPx, triggerOffsetInUnionPx) {
+    val offX = (padXPx + triggerOffsetInUnionPx).toInt()
     val offY = padTopPx.toInt()
     object : PopupPositionProvider {
       override fun calculatePosition(
@@ -591,7 +616,7 @@ internal fun LiuliStretchPopup(
           )
           .padding(start = padXDp, end = padXDp, top = padTopDp, bottom = padBottomDp),
       ) {
-        Column(modifier = Modifier.width(triggerWidthDp)) {
+        Column(horizontalAlignment = horizontalAlignment) {
           // Trigger foreground (sags and stretches seamlessly with the metaball trigger glass)
           Box(
             modifier = Modifier
@@ -602,7 +627,7 @@ internal fun LiuliStretchPopup(
                 scaleX = layoutGeom.triggerScaleX
                 scaleY = layoutGeom.triggerScaleY
               },
-            contentAlignment = Alignment.CenterStart,
+            contentAlignment = Alignment.Center,
           ) {
             triggerOverlayContent()
           }
@@ -616,8 +641,11 @@ internal fun LiuliStretchPopup(
           )
           Box(
             modifier = Modifier
-              .width(triggerWidthDp)
-              .onSizeChanged { panelHeightPx = it.height }
+              .then(if (matchTriggerWidth) Modifier.width(triggerWidthDp) else Modifier)
+              .onSizeChanged {
+                panelWidthPx = it.width
+                panelHeightPx = it.height
+              }
               .graphicsLayer {
                 alpha = scope.listAlpha
               },

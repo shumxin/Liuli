@@ -357,7 +357,7 @@ internal object LiuliRenderEffectFactory {
         shader.setFloatUniform("panelRadius", panelRadius * inputScale)
         shader.setFloatUniform("neckSoftness", neckSoftness * inputScale)
         shader.setFloatUniform("neckWidth", neckWidth * inputScale)
-        shader.setFloatUniform("panelActive", panelActive.coerceIn(0f, 1f))
+        shader.setFloatUniform("panelActive", panelActive.coerceIn(0f, 2f))
         shader.setFloatUniform("cardMix", cardMix.coerceIn(0f, 1f))
         shader.setFloatUniform("isDark", if (isDark) 1f else 0f)
         shader.setFloatUniform("shadowStrength", shadowStrength.coerceIn(0f, 1f))

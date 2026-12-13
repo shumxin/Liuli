@@ -79,6 +79,13 @@ val LocalLiuliIsDark = compositionLocalOf<Boolean?> { null }
 val LocalInsideLiuli = compositionLocalOf { false }
 
 /**
+ * Suppresses [Modifier.liuliSurface] background/shadow rendering while keeping children intact.
+ * Used by unified metaball popups ([LiuliStretchPopup], [LiuliMorphPopup], [LiuliGrowPopup]) so
+ * custom trigger composables render only their foreground label/icon above the shared glass body.
+ */
+val LocalLiuliSuppressSurfaceGlass = compositionLocalOf { false }
+
+/**
  * Applies the tiered Liquid Glass rendering pipeline to a composable:
  * - **API 33+ (`FullAgsl`)**: Scaled local backdrop capture + hardware blur + cached single-pass fused AGSL.
  * - **API 31-32 (`BlurFallback`)**: Cached hardware `RenderEffect` blur + adaptive specular rim & shadow.
@@ -96,6 +103,9 @@ fun Modifier.liuliSurface(
   performanceMode: LiuliPerformanceMode? = null,
   accessibility: LiuliAccessibility? = null,
 ): Modifier = composed {
+  if (LocalLiuliSuppressSurfaceGlass.current) {
+    return@composed this
+  }
   val resolvedBackdrop = backdrop ?: LocalLiuliBackdropState.current
   val resolvedPerf = performanceMode ?: LocalLiuliPerformanceMode.current
   val resolvedA11y = accessibility ?: LocalLiuliAccessibility.current
