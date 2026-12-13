@@ -1,14 +1,26 @@
 package io.github.shumxin.liuli.feature.components.catalog
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import io.github.shumxin.liuli.core.designsystem.LiuliPopover
 import io.github.shumxin.liuli.core.designsystem.LiuliPopoverClose
@@ -57,9 +69,9 @@ internal fun popoverCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
     var picked by remember { mutableStateOf<String?>(null) }
     val options = remember {
       listOf(
-        Triple("hour", "In an hour", "⏰"),
-        Triple("tonight", "Tonight at 8", "☾"),
-        Triple("tomorrow", "Tomorrow morning", "☀"),
+        "hour" to "In an hour",
+        "tonight" to "Tonight at 8",
+        "tomorrow" to "Tomorrow morning",
       )
     }
 
@@ -70,18 +82,20 @@ internal fun popoverCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
         trigger = { _, onToggle ->
           LiuliPopoverTrigger(
             label = options.firstOrNull { it.first == picked }?.second ?: "Remind me",
-            leadingGlyph = "⏰",
+            leadingIcon = { PopoverReminderIcon(picked ?: "hour", it) },
             onClick = onToggle,
           )
         },
       ) {
-        LiuliPopoverTitle("Remind me")
-        LiuliPopoverDescription("We will send one notification, then leave you alone.")
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          LiuliPopoverTitle("Remind me")
+          LiuliPopoverDescription("We will send one notification, then leave you alone.")
+        }
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          options.forEach { (id, label, glyph) ->
+          options.forEach { (id, label) ->
             LiuliPopoverClose(
               text = label,
-              leadingGlyph = glyph,
+              leadingIcon = { PopoverReminderIcon(id, it) },
               fillWidth = true,
               alignStart = true,
               onClick = {
@@ -104,9 +118,9 @@ internal fun popoverCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
 
     val options = remember {
       listOf(
-        Triple("hour", "In an hour", "⏰"),
-        Triple("tonight", "Tonight at 8", "☾"),
-        Triple("tomorrow", "Tomorrow morning", "☀"),
+        "hour" to "In an hour",
+        "tonight" to "Tonight at 8",
+        "tomorrow" to "Tomorrow morning",
       )
     }
 
@@ -114,7 +128,7 @@ internal fun popoverCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
       backdropKind = stage,
       onBackdropChange = { stage = it },
       caption = picked?.let { id -> "Scheduled: ${options.first { it.first == id }.second}" }
-        ?: "Tap Remind me to unfold popover",
+        ?: "Tap Remind me · Over ${over.name} · From ${from.name}",
     ) {
       LiuliPopover(
         expanded = open,
@@ -125,18 +139,21 @@ internal fun popoverCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
         trigger = { _, onToggle ->
           LiuliPopoverTrigger(
             label = options.firstOrNull { it.first == picked }?.second ?: "Remind me",
-            leadingGlyph = "⏰",
+            leadingIcon = { PopoverReminderIcon(picked ?: "hour", it) },
+            animateTextSwap = true,
             onClick = onToggle,
           )
         },
       ) {
-        LiuliPopoverTitle("Remind me")
-        LiuliPopoverDescription("We will send one notification, then leave you alone.")
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          LiuliPopoverTitle("Remind me")
+          LiuliPopoverDescription("We will send one notification, then leave you alone.")
+        }
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          options.forEach { (id, label, glyph) ->
+          options.forEach { (id, label) ->
             LiuliPopoverClose(
               text = label,
-              leadingGlyph = glyph,
+              leadingIcon = { PopoverReminderIcon(id, it) },
               fillWidth = true,
               alignStart = true,
               onClick = {
@@ -187,13 +204,15 @@ internal fun popoverCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
           trigger = { _, onToggle ->
             LiuliPopoverTrigger(
               label = "Publish snapshot",
-              leadingGlyph = "↗",
+              leadingIcon = { PopoverArrowUpRightIcon(it) },
               onClick = onToggle,
             )
           },
         ) {
-          LiuliPopoverTitle("Publish snapshot?")
-          LiuliPopoverDescription("Anyone with the preview link will see this version.")
+          Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            LiuliPopoverTitle("Publish snapshot?")
+            LiuliPopoverDescription("Anyone with the preview link will see this version.")
+          }
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -215,3 +234,110 @@ internal fun popoverCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
     }
   },
 )
+
+@Composable
+private fun PopoverReminderIcon(id: String, tint: Color) {
+  when (id) {
+    "tonight" -> PopoverMoonIcon(tint)
+    "tomorrow" -> PopoverSunriseIcon(tint)
+    else -> PopoverAlarmIcon(tint)
+  }
+}
+
+@Composable
+private fun PopoverAlarmIcon(tint: Color) {
+  Box(modifier = Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+      val w = size.width
+      val h = size.height
+      val sw = size.minDimension * 0.11f
+      val stroke = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+      // Clock face
+      drawCircle(tint, radius = size.minDimension * 0.31f, center = Offset(w * 0.50f, h * 0.54f), style = stroke)
+      // Hands
+      val hands = Path().apply {
+        moveTo(w * 0.50f, h * 0.39f)
+        lineTo(w * 0.50f, h * 0.54f)
+        lineTo(w * 0.61f, h * 0.61f)
+      }
+      drawPath(hands, tint, style = stroke)
+      // Top bells
+      drawLine(tint, Offset(w * 0.16f, h * 0.30f), Offset(w * 0.30f, h * 0.18f), sw, StrokeCap.Round)
+      drawLine(tint, Offset(w * 0.84f, h * 0.30f), Offset(w * 0.70f, h * 0.18f), sw, StrokeCap.Round)
+      // Bottom feet
+      drawLine(tint, Offset(w * 0.28f, h * 0.77f), Offset(w * 0.20f, h * 0.86f), sw, StrokeCap.Round)
+      drawLine(tint, Offset(w * 0.72f, h * 0.77f), Offset(w * 0.80f, h * 0.86f), sw, StrokeCap.Round)
+    }
+  }
+}
+
+@Composable
+private fun PopoverMoonIcon(tint: Color) {
+  Box(modifier = Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+      val w = size.width
+      val h = size.height
+      val sw = size.minDimension * 0.11f
+      val stroke = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+      val crescent = Path().apply {
+        moveTo(w * 0.58f, h * 0.18f)
+        cubicTo(w * 0.28f, h * 0.20f, w * 0.18f, h * 0.50f, w * 0.34f, h * 0.72f)
+        cubicTo(w * 0.48f, h * 0.88f, w * 0.76f, h * 0.82f, w * 0.84f, h * 0.60f)
+        cubicTo(w * 0.66f, h * 0.66f, w * 0.48f, h * 0.52f, w * 0.52f, h * 0.34f)
+        cubicTo(w * 0.53f, h * 0.28f, w * 0.55f, h * 0.22f, w * 0.58f, h * 0.18f)
+        close()
+      }
+      drawPath(crescent, tint, style = stroke)
+    }
+  }
+}
+
+@Composable
+private fun PopoverSunriseIcon(tint: Color) {
+  Box(modifier = Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+      val w = size.width
+      val h = size.height
+      val sw = size.minDimension * 0.11f
+      val stroke = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+      // Horizon lines
+      drawLine(tint, Offset(w * 0.14f, h * 0.78f), Offset(w * 0.86f, h * 0.78f), sw, StrokeCap.Round)
+      drawLine(tint, Offset(w * 0.32f, h * 0.90f), Offset(w * 0.68f, h * 0.90f), sw, StrokeCap.Round)
+      // Rising half-sun arc
+      val arc = Path().apply {
+        moveTo(w * 0.30f, h * 0.76f)
+        cubicTo(w * 0.30f, h * 0.52f, w * 0.70f, h * 0.52f, w * 0.70f, h * 0.76f)
+      }
+      drawPath(arc, tint, style = stroke)
+      // Upward arrow / rays
+      drawLine(tint, Offset(w * 0.50f, h * 0.44f), Offset(w * 0.50f, h * 0.16f), sw, StrokeCap.Round)
+      val head = Path().apply {
+        moveTo(w * 0.38f, h * 0.28f)
+        lineTo(w * 0.50f, h * 0.16f)
+        lineTo(w * 0.62f, h * 0.28f)
+      }
+      drawPath(head, tint, style = stroke)
+      drawLine(tint, Offset(w * 0.20f, h * 0.54f), Offset(w * 0.26f, h * 0.60f), sw, StrokeCap.Round)
+      drawLine(tint, Offset(w * 0.80f, h * 0.54f), Offset(w * 0.74f, h * 0.60f), sw, StrokeCap.Round)
+    }
+  }
+}
+
+@Composable
+private fun PopoverArrowUpRightIcon(tint: Color) {
+  Box(modifier = Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+      val w = size.width
+      val h = size.height
+      val sw = size.minDimension * 0.12f
+      val stroke = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+      drawLine(tint, Offset(w * 0.24f, h * 0.76f), Offset(w * 0.76f, h * 0.24f), sw, StrokeCap.Round)
+      val head = Path().apply {
+        moveTo(w * 0.34f, h * 0.24f)
+        lineTo(w * 0.76f, h * 0.24f)
+        lineTo(w * 0.76f, h * 0.66f)
+      }
+      drawPath(head, tint, style = stroke)
+    }
+  }
+}

@@ -9,7 +9,6 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,21 +16,22 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.shumxin.liuli.core.backdrop.LiuliBackdropState
@@ -92,11 +92,47 @@ class LiuliPopoverScope internal constructor(
 )
 
 /**
+ * Resolves the anchored popup placement for [LiuliPopover]:
+ * - [LiuliPopoverOver.Center]: centered directly over the trigger (`OverCenter`).
+ * - [LiuliPopoverOver.Edge] + [LiuliPopoverFrom.Bottom]: bottom-aligned, unfolding UPWARD (`OverBottomEdge`).
+ * - [LiuliPopoverOver.Edge] + [LiuliPopoverFrom.Top]: top-aligned, unfolding DOWNWARD (`OverTopEdge`).
+ */
+internal fun resolveLiuliPopoverPlacement(
+  over: LiuliPopoverOver,
+  from: LiuliPopoverFrom,
+): LiuliPopupPlacement = when (over) {
+  LiuliPopoverOver.Center -> LiuliPopupPlacement.OverCenter
+  LiuliPopoverOver.Edge -> when (from) {
+    LiuliPopoverFrom.Bottom -> LiuliPopupPlacement.OverBottomEdge
+    LiuliPopoverFrom.Top -> LiuliPopupPlacement.OverTopEdge
+  }
+}
+
+/**
+ * Resolves the scale/unfold pivot for [LiuliPopover] so `From.Bottom` blooms up from below
+ * and `From.Top` drops down from above in both `Center` and `Edge` modes.
+ */
+internal fun resolveLiuliPopoverTransformOrigin(
+  over: LiuliPopoverOver,
+  from: LiuliPopoverFrom,
+): TransformOrigin = when (over) {
+  LiuliPopoverOver.Center -> when (from) {
+    LiuliPopoverFrom.Bottom -> TransformOrigin(0.5f, 0.72f)
+    LiuliPopoverFrom.Top -> TransformOrigin(0.5f, 0.28f)
+  }
+  LiuliPopoverOver.Edge -> when (from) {
+    LiuliPopoverFrom.Bottom -> TransformOrigin(0.5f, 1f)
+    LiuliPopoverFrom.Top -> TransformOrigin(0.5f, 0f)
+  }
+}
+
+/**
  * Liquid Glass Popover (`UNFOLD`) aligned with `GlassPopover`.
  *
- * The trigger unfolds directly into the frosted `26dp`-rounded panel around itself (`over = Center`)
- * or from its own edge (`over = Edge`), arriving from [from] (`Bottom` by default) and folding back
- * smoothly on dismiss.
+ * The trigger kicks away with its own weight (`from = Bottom`: thrown UP and popover rises UP
+ * from below; `from = Top`: thrown DOWN and popover drops DOWN from above), unfolds directly into
+ * the frosted `26dp`-rounded panel around itself (`over = Center`) or from its own edge
+ * (`over = Edge`), and folds back calmly on dismiss.
  */
 @Composable
 fun LiuliPopover(
@@ -111,23 +147,42 @@ fun LiuliPopover(
   trigger: @Composable (open: Boolean, onToggle: () -> Unit) -> Unit,
   content: @Composable LiuliPopoverScope.() -> Unit,
 ) {
+  val density = LocalDensity.current
   val effectiveBackdrop = backdrop ?: LocalLiuliBackdropState.current ?: LocalLiuliWindowBackdropState.current
   val scope = remember(onExpandedChange) { LiuliPopoverScope(dismiss = { onExpandedChange(false) }) }
 
-  val popupAlignment = when (over) {
-    LiuliPopoverOver.Center -> Alignment.Center
-    LiuliPopoverOver.Edge -> Alignment.TopCenter
+  var popupProgress by remember { mutableFloatStateOf(0f) }
+  var triggerThrow by remember { mutableFloatStateOf(0f) }
+
+  val placement = resolveLiuliPopoverPlacement(over = over, from = from)
+  val marginPx = with(density) { 8.dp.roundToPx() }
+  val positionProvider = remember(placement, marginPx) {
+    LiuliAnchoredPopupPositionProvider(
+      placement = placement,
+      horizontalAlignment = Alignment.CenterHorizontally,
+      gapPx = 0,
+      marginPx = marginPx,
+    )
   }
-  val transformOrigin = when (over) {
-    LiuliPopoverOver.Center -> TransformOrigin(0.5f, 0.5f)
-    LiuliPopoverOver.Edge -> TransformOrigin(0.5f, 0f)
-  }
+  val transformOrigin = resolveLiuliPopoverTransformOrigin(over = over, from = from)
+  val throwDistancePx = with(density) { 18.dp.toPx() }
+  val way = if (from == LiuliPopoverFrom.Bottom) -1f else 1f
 
   Box(modifier = modifier) {
     Box(
       modifier = Modifier.graphicsLayer {
-        // Trigger hides while the popover is unfolded over it.
-        alpha = if (expanded) 0f else 1f
+        // Trigger kicks away with inertial throw before melting into the morphing card,
+        // and reappears smoothly with a subtle settle swell as the glass folds back in.
+        alpha = (1f - popupProgress * 4.5f).coerceIn(0f, 1f)
+        translationY = triggerThrow * throwDistancePx * way
+        val settleSwell = if (!expanded && popupProgress > 0f) {
+          (1f - popupProgress * 4f).coerceIn(0f, 1f) * 0.04f
+        } else {
+          0f
+        }
+        val scale = 1f + triggerThrow * 0.05f + settleSwell
+        scaleX = scale
+        scaleY = scale
       },
     ) {
       trigger(expanded) { onExpandedChange(!expanded) }
@@ -137,20 +192,25 @@ fun LiuliPopover(
       expanded = expanded,
       onDismissRequest = { onExpandedChange(false) },
       opening = LiuliPopupOpening.Morph,
-      alignment = popupAlignment,
-      offset = IntOffset.Zero,
+      popupPositionProvider = positionProvider,
       transformOrigin = transformOrigin,
       cornerRadius = LiuliPopoverDefaults.CornerRadius,
       quick = quick,
       morphFromBottom = from == LiuliPopoverFrom.Bottom,
       backdrop = effectiveBackdrop,
+      onProgressChange = { popupProgress = it },
+      onMorphThrowChange = { triggerThrow = it },
     ) { openProgress ->
+      val contentAlpha = (openProgress / 0.75f).coerceIn(0f, 1f)
+      val contentScale = 0.90f + 0.10f * openProgress
       Column(
         modifier = Modifier
           .width(width)
           .padding(LiuliPopoverDefaults.ContentPadding)
           .graphicsLayer {
-            alpha = openProgress
+            alpha = contentAlpha
+            scaleX = contentScale
+            scaleY = contentScale
           },
         verticalArrangement = Arrangement.spacedBy(LiuliPopoverDefaults.ContentSpacing),
       ) {
@@ -169,6 +229,8 @@ fun LiuliPopoverTrigger(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
   leadingGlyph: String? = null,
+  leadingIcon: (@Composable (tint: Color) -> Unit)? = null,
+  animateTextSwap: Boolean = false,
   enabled: Boolean = true,
   backdrop: LiuliBackdropState? = null,
 ) {
@@ -181,21 +243,27 @@ fun LiuliPopoverTrigger(
     material = LiuliButtonMaterial.Clear,
     size = LiuliButtonSize.Lg,
     tint = 0.6f,
-    animateTextSwap = true,
+    animateTextSwap = animateTextSwap,
     enabled = enabled,
     backdrop = backdrop,
     iconPosition = LiuliIconPosition.Start,
-    icon = leadingGlyph?.let { glyph ->
-      {
-        BasicText(
-          text = glyph,
-          style = TextStyle(
-            color = tint,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Medium,
-          ),
-        )
+    icon = when {
+      leadingIcon != null -> {
+        { leadingIcon(tint) }
       }
+      leadingGlyph != null -> {
+        {
+          BasicText(
+            text = leadingGlyph,
+            style = TextStyle(
+              color = tint,
+              fontSize = 15.sp,
+              fontWeight = FontWeight.Medium,
+            ),
+          )
+        }
+      }
+      else -> null
     },
   )
 }
@@ -253,6 +321,7 @@ fun LiuliPopoverScope.LiuliPopoverClose(
   modifier: Modifier = Modifier,
   variant: LiuliPopoverCloseVariant = LiuliPopoverCloseVariant.Quiet,
   leadingGlyph: String? = null,
+  leadingIcon: (@Composable (tint: Color) -> Unit)? = null,
   fillWidth: Boolean = false,
   alignStart: Boolean = false,
   onClick: () -> Unit = {},
@@ -310,7 +379,9 @@ fun LiuliPopoverScope.LiuliPopoverClose(
     },
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    if (leadingGlyph != null) {
+    if (leadingIcon != null) {
+      leadingIcon(fgColor)
+    } else if (leadingGlyph != null) {
       BasicText(
         text = leadingGlyph,
         style = TextStyle(

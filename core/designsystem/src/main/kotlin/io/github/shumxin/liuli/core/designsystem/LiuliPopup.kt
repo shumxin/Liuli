@@ -5,11 +5,10 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -47,6 +46,9 @@ import io.github.shumxin.liuli.core.optics.ContinuousRoundedCornerShape
 import io.github.shumxin.liuli.core.optics.LocalLiuliAccessibility
 import io.github.shumxin.liuli.core.optics.LocalLiuliIsDark
 import io.github.shumxin.liuli.core.optics.LocalLiuliPerformanceMode
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.sin
 
 /**
@@ -122,10 +124,45 @@ internal fun resolvePopupNeckTension(openProgress: Float): Float {
 }
 
 /**
+ * Pure morph carry offset aligned with `liquid-glass/glass-popup.tsx` `MORPH.drop`:
+ * - When `morphFromBottom == true` (`way = -1`), returns positive `+Y` so the unfolding panel is
+ *   carried below its target while `lead` outruns `drop`, then rises UP into place from below.
+ * - When `morphFromBottom == false` (`way = +1`), returns negative `-Y` so the unfolding panel is
+ *   carried above its target, then drops DOWN into place from above.
+ * - When closing (`isClosing == true`), returns `0f` for a calm direct fold-back (`closeSoft = 1`).
+ */
+internal fun resolveMorphCarryOffsetPx(
+  lead: Float,
+  drop: Float,
+  maxDropPx: Float,
+  morphFromBottom: Boolean,
+  isClosing: Boolean = false,
+): Float {
+  if (isClosing) return 0f
+  val way = if (morphFromBottom) -1f else 1f
+  val carry = (lead.coerceIn(0f, 1f) - drop.coerceIn(0f, 1f)).coerceAtLeast(0f)
+  return -way * maxDropPx * carry
+}
+
+/**
+ * Pure morph corner radius aligned with `MORPH.cornersFrom = 0.3`: stays pill-round during the
+ * initial bloom (`0..0.3`) and eases into [targetCornerRadius] as the glass settles (`0.3..1.0`).
+ */
+internal fun resolveMorphCornerRadius(
+  calmProgress: Float,
+  targetCornerRadius: Dp,
+  pillRadius: Dp = 44.dp,
+): Dp {
+  val t = ((calmProgress - 0.30f) / 0.70f).coerceIn(0f, 1f)
+  val smooth = t * t * (3f - 2f * t)
+  return pillRadius + (targetCornerRadius - pillRadius) * smooth
+}
+
+/**
  * Shared animated cross-window Liquid Glass popup surface powering [LiuliSelect],
  * [LiuliDropdownMenu], [LiuliPopover], and [LiuliMenu].
  *
- * Waits for Android's popup window to attach before launching its spring so opening frames are
+ * Waits for Android's popup window to attach before launching its springs so opening frames are
  * never skipped, keeps the `Popup` mounted during dismiss for smooth reverse playback, and
  * propagates Liuli theme polarity (`LocalLiuliIsDark`) & live backdrop locals across windows.
  */
@@ -144,6 +181,7 @@ fun LiuliPopupHost(
   morphFromBottom: Boolean = false,
   backdrop: LiuliBackdropState? = null,
   onProgressChange: ((Float) -> Unit)? = null,
+  onMorphThrowChange: ((Float) -> Unit)? = null,
   content: @Composable BoxScope.(openProgress: Float) -> Unit,
 ) {
   val colors = LiuliTheme.colors
@@ -156,17 +194,36 @@ fun LiuliPopupHost(
   var mounted by remember { mutableStateOf(expanded) }
   var popupAttached by remember { mutableStateOf(false) }
   val progress = remember { Animatable(if (expanded) 1f else 0f) }
+  val morphCross = remember { Animatable(if (expanded) 1f else 0f) }
+  val morphDrop = remember { Animatable(if (expanded) 1f else 0f) }
+  val morphContent = remember { Animatable(if (expanded) 1f else 0f) }
+  val morphThrow = remember { Animatable(0f) }
 
-  // Mount immediately when expanded flips true so Popup attaches on the next frame
-  LaunchedEffect(expanded) {
+  // Mount immediately when expanded flips true; for Morph, fire the trigger throw impulse first
+  LaunchedEffect(expanded, opening, a11y.reduceMotion, quick) {
     if (expanded && !mounted) {
       progress.snapTo(0f)
+      morphCross.snapTo(0f)
+      morphDrop.snapTo(0f)
+      morphContent.snapTo(0f)
       onProgressChange?.invoke(0f)
-      mounted = true
+      if (opening == LiuliPopupOpening.Morph && !a11y.reduceMotion) {
+        morphThrow.snapTo(0f)
+        mounted = true
+        morphThrow.animateTo(
+          targetValue = 1f,
+          animationSpec = tween(durationMillis = if (quick) 24 else 58, easing = PopupOpenEase),
+        ) {
+          onMorphThrowChange?.invoke(value)
+        }
+      } else {
+        onMorphThrowChange?.invoke(0f)
+        mounted = true
+      }
     }
   }
 
-  // Run open/close spring ONLY once the Popup window is actually attached, preventing skipped opening frames
+  // Run open/close springs ONLY once the Popup window is actually attached, preventing skipped opening frames
   LaunchedEffect(expanded, mounted, popupAttached, a11y.reduceMotion, quick, opening) {
     if (!mounted) return@LaunchedEffect
     if (expanded) {
@@ -175,7 +232,67 @@ fun LiuliPopupHost(
       withFrameNanos { }
       if (a11y.reduceMotion) {
         progress.snapTo(1f)
+        morphCross.snapTo(1f)
+        morphDrop.snapTo(1f)
+        morphContent.snapTo(1f)
+        morphThrow.snapTo(0f)
         onProgressChange?.invoke(1f)
+        onMorphThrowChange?.invoke(0f)
+      } else if (opening == LiuliPopupOpening.Morph) {
+        // Authentic liquid-glass MORPH choreography:
+        // 1. Brief throw delay (60ms default / 20ms quick) while the trigger kicks away
+        delay(if (quick) 18L else 55L)
+        coroutineScope {
+          // 2. Trigger throw swings back smoothly
+          launch {
+            morphThrow.animateTo(0f, spring(dampingRatio = 0.62f, stiffness = 320f)) {
+              onMorphThrowChange?.invoke(value)
+            }
+          }
+          // 3. Lead axis (height) expands briskly with crisp settling (openDamping ≈ 1)
+          launch {
+            progress.animateTo(
+              targetValue = 1f,
+              animationSpec = if (quick) {
+                tween(durationMillis = 230, easing = PopupOpenEase)
+              } else {
+                spring(dampingRatio = 0.94f, stiffness = 460f)
+              },
+            ) {
+              onProgressChange?.invoke(value)
+            }
+          }
+          // 4. Cross axis (width) follows on a bouncier spring (crossDamping = 0.58)
+          launch {
+            morphCross.animateTo(
+              targetValue = 1f,
+              animationSpec = if (quick) {
+                spring(dampingRatio = 0.66f, stiffness = 620f)
+              } else {
+                spring(dampingRatio = 0.58f, stiffness = 230f)
+              },
+            )
+          }
+          // 5. Calm content focus & corner sharpening
+          launch {
+            morphContent.animateTo(
+              targetValue = 1f,
+              animationSpec = tween(durationMillis = if (quick) 190 else 310, easing = PopupOpenEase),
+            )
+          }
+          // 6. Vertical carry/drop settles from below (from=Bottom) or above (from=Top)
+          launch {
+            delay(if (quick) 35L else 105L)
+            morphDrop.animateTo(
+              targetValue = 1f,
+              animationSpec = if (quick) {
+                tween(durationMillis = 210, easing = PopupOpenEase)
+              } else {
+                spring(dampingRatio = 1.0f, stiffness = 92f)
+              },
+            )
+          }
+        }
       } else if (quick) {
         progress.animateTo(1f, tween(durationMillis = 250, easing = PopupOpenEase)) {
           onProgressChange?.invoke(value)
@@ -198,7 +315,36 @@ fun LiuliPopupHost(
     } else {
       if (a11y.reduceMotion) {
         progress.snapTo(0f)
+        morphCross.snapTo(0f)
+        morphDrop.snapTo(0f)
+        morphContent.snapTo(0f)
+        morphThrow.snapTo(0f)
         onProgressChange?.invoke(0f)
+        onMorphThrowChange?.invoke(0f)
+      } else if (opening == LiuliPopupOpening.Morph) {
+        // Calmer soft close (closeSoft = 1): content fades first (115ms), glass folds calmly with no bounce
+        val closeMs = if (quick) 190 else 260
+        coroutineScope {
+          launch {
+            morphContent.animateTo(0f, tween(durationMillis = if (quick) 85 else 115, easing = PopupCloseEase))
+          }
+          launch {
+            progress.animateTo(0f, tween(durationMillis = closeMs, easing = PopupCloseEase)) {
+              onProgressChange?.invoke(value)
+            }
+          }
+          launch {
+            morphCross.animateTo(0f, tween(durationMillis = closeMs, easing = PopupCloseEase))
+          }
+          launch {
+            morphDrop.animateTo(0f, tween(durationMillis = closeMs, easing = PopupCloseEase))
+          }
+          launch {
+            morphThrow.animateTo(0f, tween(durationMillis = 90, easing = PopupCloseEase)) {
+              onMorphThrowChange?.invoke(value)
+            }
+          }
+        }
       } else {
         val closeMs = if (quick) 190 else 240
         progress.animateTo(0f, tween(durationMillis = closeMs, easing = PopupCloseEase)) {
@@ -212,12 +358,23 @@ fun LiuliPopupHost(
   if (!mounted) return
 
   val t = progress.value.coerceIn(0f, 1.12f)
-  val alphaVal = (progress.value / 0.35f).coerceIn(0f, 1f)
-  val settledProgress = progress.value.coerceIn(0f, 1f)
+  val crossT = morphCross.value.coerceIn(0f, 1.16f)
+  val calmT = morphContent.value.coerceIn(0f, 1f)
+  val alphaVal = if (opening == LiuliPopupOpening.Morph) {
+    (progress.value / 0.16f).coerceIn(0f, 1f)
+  } else {
+    (progress.value / 0.35f).coerceIn(0f, 1f)
+  }
+  val settledProgress = if (opening == LiuliPopupOpening.Morph) {
+    calmT
+  } else {
+    progress.value.coerceIn(0f, 1f)
+  }
   val stretchShiftPx = with(density) { 26.dp.toPx() }
-  val morphShiftPx = with(density) { 28.dp.toPx() }
+  val morphDropPx = with(density) { 56.dp.toPx() }
+  val morphThrowStartPx = with(density) { 14.dp.toPx() }
   val neckTension = if (opening == LiuliPopupOpening.Stretch && !a11y.reduceMotion) {
-    resolvePopupNeckTension(settledProgress)
+    resolvePopupNeckTension(progress.value.coerceIn(0f, 1f))
   } else {
     0f
   }
@@ -227,9 +384,17 @@ fun LiuliPopupHost(
       reduceTransparency = a11y.reduceTransparency,
     )
   }
+  val activeCornerRadius = if (opening == LiuliPopupOpening.Morph && !a11y.reduceMotion) {
+    resolveMorphCornerRadius(calmProgress = calmT, targetCornerRadius = cornerRadius)
+  } else {
+    cornerRadius
+  }
 
-  val bleedDp = 20.dp
-  val bleedPx = with(density) { bleedDp.roundToPx() }
+  // Morph needs generous vertical bleed headroom so the 56dp vertical arrival sweep never clips
+  val bleedXDp = if (opening == LiuliPopupOpening.Morph) 26.dp else 20.dp
+  val bleedYDp = if (opening == LiuliPopupOpening.Morph) 68.dp else 20.dp
+  val bleedXPx = with(density) { bleedXDp.roundToPx() }
+  val bleedYPx = with(density) { bleedYDp.roundToPx() }
 
   val popupBody: @Composable () -> Unit = {
     DisposableEffect(Unit) {
@@ -245,8 +410,17 @@ fun LiuliPopupHost(
       LocalLiuliBackdropState provides effectiveBackdrop,
     ) {
       // Bleed padding inside the Popup window gives real pixel room on all 4 sides for the
-      // liquid stretch neck, spring overshoot, and diffused drop shadow without shifting alignment.
-      Box(modifier = Modifier.padding(bleedDp)) {
+      // liquid stretch neck, morph arrival sweep, spring overshoot, and diffused drop shadow.
+      // Tapping the transparent bleed gutter dismisses cleanly; taps inside the panel are absorbed.
+      Box(
+        modifier = Modifier
+          .clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClick = onDismissRequest,
+          )
+          .padding(horizontal = bleedXDp, vertical = bleedYDp),
+      ) {
         // Liquid glass neck bridging the 12dp gap between trigger and panel while stretching out
         if (neckTension > 0.02f) {
           val neckColor = if (colors.isDark) {
@@ -282,28 +456,43 @@ fun LiuliPopupHost(
         }
 
         LiuliSurface(
-          modifier = modifier.graphicsLayer {
-            this.transformOrigin = transformOrigin
-            when (opening) {
-              LiuliPopupOpening.Stretch -> {
-                scaleX = (0.86f + 0.14f * t).coerceIn(0.70f, 1.06f)
-                scaleY = (0.20f + 0.80f * t).coerceIn(0.15f, 1.08f)
-                translationY = (1f - t) * -stretchShiftPx
+          modifier = modifier
+            .graphicsLayer {
+              this.transformOrigin = transformOrigin
+              when (opening) {
+                LiuliPopupOpening.Stretch -> {
+                  scaleX = (0.86f + 0.14f * t).coerceIn(0.70f, 1.06f)
+                  scaleY = (0.20f + 0.80f * t).coerceIn(0.15f, 1.08f)
+                  translationY = (1f - t) * -stretchShiftPx
+                }
+                LiuliPopupOpening.Morph -> {
+                  // Cross axis (width) carries the elastic 0.58-damped overshoot; lead axis (height) settles crisply
+                  scaleX = (0.44f + 0.56f * crossT).coerceIn(0.32f, 1.085f)
+                  scaleY = (0.20f + 0.80f * t).coerceIn(0.16f, 1.05f)
+                  val carryY = resolveMorphCarryOffsetPx(
+                    lead = progress.value,
+                    drop = morphDrop.value,
+                    maxDropPx = morphDropPx,
+                    morphFromBottom = morphFromBottom,
+                    isClosing = !expanded,
+                  )
+                  val way = if (morphFromBottom) -1f else 1f
+                  val initialKickY = if (expanded) (1f - t).coerceAtLeast(0f) * way * morphThrowStartPx else 0f
+                  translationY = carryY + initialKickY
+                }
+                LiuliPopupOpening.Grow -> {
+                  scaleX = (0.42f + 0.58f * t).coerceIn(0.30f, 1.05f)
+                  scaleY = (0.30f + 0.70f * t).coerceIn(0.22f, 1.06f)
+                }
               }
-              LiuliPopupOpening.Morph -> {
-                scaleX = (0.48f + 0.52f * t).coerceIn(0.35f, 1.06f)
-                scaleY = (0.32f + 0.68f * t).coerceIn(0.25f, 1.07f)
-                val morphShift = if (morphFromBottom) morphShiftPx else -morphShiftPx
-                translationY = (1f - t) * morphShift
-              }
-              LiuliPopupOpening.Grow -> {
-                scaleX = (0.42f + 0.58f * t).coerceIn(0.30f, 1.05f)
-                scaleY = (0.30f + 0.70f * t).coerceIn(0.22f, 1.06f)
-              }
+              alpha = alphaVal
             }
-            alpha = alphaVal
-          },
-          shape = ContinuousRoundedCornerShape(cornerRadius),
+            .clickable(
+              interactionSource = remember { MutableInteractionSource() },
+              indication = null,
+              onClick = {},
+            ),
+          shape = ContinuousRoundedCornerShape(activeCornerRadius),
           style = surfaceStyle,
           backdrop = effectiveBackdrop,
         ) {
@@ -314,7 +503,7 @@ fun LiuliPopupHost(
   }
 
   if (popupPositionProvider != null) {
-    val paddedProvider = remember(popupPositionProvider, bleedPx) {
+    val paddedProvider = remember(popupPositionProvider, bleedXPx, bleedYPx) {
       object : PopupPositionProvider {
         override fun calculatePosition(
           anchorBounds: IntRect,
@@ -323,8 +512,8 @@ fun LiuliPopupHost(
           popupContentSize: IntSize,
         ): IntOffset {
           val logicalContentSize = IntSize(
-            width = (popupContentSize.width - bleedPx * 2).coerceAtLeast(0),
-            height = (popupContentSize.height - bleedPx * 2).coerceAtLeast(0),
+            width = (popupContentSize.width - bleedXPx * 2).coerceAtLeast(0),
+            height = (popupContentSize.height - bleedYPx * 2).coerceAtLeast(0),
           )
           val base = popupPositionProvider.calculatePosition(
             anchorBounds = anchorBounds,
@@ -332,7 +521,7 @@ fun LiuliPopupHost(
             layoutDirection = layoutDirection,
             popupContentSize = logicalContentSize,
           )
-          return IntOffset(base.x - bleedPx, base.y - bleedPx)
+          return IntOffset(base.x - bleedXPx, base.y - bleedYPx)
         }
       }
     }
@@ -344,13 +533,13 @@ fun LiuliPopupHost(
     )
   } else {
     val bleedShiftX = when (alignment) {
-      Alignment.TopStart, Alignment.CenterStart, Alignment.BottomStart -> -bleedPx
-      Alignment.TopEnd, Alignment.CenterEnd, Alignment.BottomEnd -> bleedPx
+      Alignment.TopStart, Alignment.CenterStart, Alignment.BottomStart -> -bleedXPx
+      Alignment.TopEnd, Alignment.CenterEnd, Alignment.BottomEnd -> bleedXPx
       else -> 0
     }
     val bleedShiftY = when (alignment) {
-      Alignment.TopStart, Alignment.TopCenter, Alignment.TopEnd -> -bleedPx
-      Alignment.BottomStart, Alignment.BottomCenter, Alignment.BottomEnd -> bleedPx
+      Alignment.TopStart, Alignment.TopCenter, Alignment.TopEnd -> -bleedYPx
+      Alignment.BottomStart, Alignment.BottomCenter, Alignment.BottomEnd -> bleedYPx
       else -> 0
     }
     Popup(
