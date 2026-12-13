@@ -33,6 +33,7 @@ class LiuliComponentRegistryTest {
       "dialog",
       "accordion",
       "toast",
+      "date-reel",
     )
     alignedIds.forEachIndexed { idx, id ->
       assertEquals(id, all[idx].id)
