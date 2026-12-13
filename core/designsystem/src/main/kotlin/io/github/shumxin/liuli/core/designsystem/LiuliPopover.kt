@@ -1,5 +1,10 @@
 package io.github.shumxin.liuli.core.designsystem
 
+import android.graphics.RenderEffect as AndroidRenderEffect
+import android.graphics.Shader
+import android.os.Build
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -16,9 +21,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -26,7 +35,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -38,6 +49,8 @@ import io.github.shumxin.liuli.core.backdrop.LiuliBackdropState
 import io.github.shumxin.liuli.core.backdrop.LocalLiuliBackdropState
 import io.github.shumxin.liuli.core.backdrop.LocalLiuliWindowBackdropState
 import io.github.shumxin.liuli.core.optics.ContinuousRoundedCornerShape
+import io.github.shumxin.liuli.core.optics.LocalLiuliSuppressSurfaceGlass
+import kotlinx.coroutines.delay
 
 /**
  * Where [LiuliPopover] settles over its trigger button.
@@ -127,12 +140,21 @@ internal fun resolveLiuliPopoverTransformOrigin(
 }
 
 /**
+ * Ambient counter incremented each time a [LiuliPopover] folds back into its trigger, driving
+ * the letter-by-letter trigger label return matching `GlassPopover` (`spellLabel`).
+ */
+internal val LocalLiuliMorphReturnToken = compositionLocalOf { 0 }
+
+private val PopoverLetterEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+
+/**
  * Liquid Glass Popover (`UNFOLD`) aligned with `GlassPopover`.
  *
  * The trigger kicks away with its own weight (`from = Bottom`: thrown UP and popover rises UP
  * from below; `from = Top`: thrown DOWN and popover drops DOWN from above), unfolds directly into
  * the frosted `26dp`-rounded panel around itself (`over = Center`) or from its own edge
- * (`over = Edge`), and folds back calmly on dismiss.
+ * (`over = Edge`) on dual springs (`open` + bouncy `cross` + `calm` + `drop`), and folds back
+ * calmly on dismiss while the trigger's label returns letter by letter.
  */
 @Composable
 fun LiuliPopover(
@@ -151,77 +173,74 @@ fun LiuliPopover(
   val effectiveBackdrop = backdrop ?: LocalLiuliBackdropState.current ?: LocalLiuliWindowBackdropState.current
   val scope = remember(onExpandedChange) { LiuliPopoverScope(dismiss = { onExpandedChange(false) }) }
 
-  var popupProgress by remember { mutableFloatStateOf(0f) }
-  var triggerThrow by remember { mutableFloatStateOf(0f) }
+  var popupVisible by remember { mutableStateOf(false) }
+  var triggerWidthPx by remember { mutableIntStateOf(0) }
+  var triggerHeightPx by remember { mutableIntStateOf(0) }
+  var labelReturnToken by remember { mutableIntStateOf(0) }
 
-  val placement = resolveLiuliPopoverPlacement(over = over, from = from)
-  val marginPx = with(density) { 8.dp.roundToPx() }
-  val positionProvider = remember(placement, marginPx) {
-    LiuliAnchoredPopupPositionProvider(
-      placement = placement,
-      horizontalAlignment = Alignment.CenterHorizontally,
-      gapPx = 0,
-      marginPx = marginPx,
-    )
+  val triggerWidthDp = if (triggerWidthPx > 0) with(density) { triggerWidthPx.toDp() } else 148.dp
+  val triggerHeightDp = if (triggerHeightPx > 0) with(density) { triggerHeightPx.toDp() } else 48.dp
+  val morphPlacement = when (over) {
+    LiuliPopoverOver.Center -> LiuliMorphPlacement.Center
+    LiuliPopoverOver.Edge -> when (from) {
+      LiuliPopoverFrom.Bottom -> LiuliMorphPlacement.BottomEdge
+      LiuliPopoverFrom.Top -> LiuliMorphPlacement.TopEdge
+    }
   }
-  val transformOrigin = resolveLiuliPopoverTransformOrigin(over = over, from = from)
-  val throwDistancePx = with(density) { 18.dp.toPx() }
-  val way = if (from == LiuliPopoverFrom.Bottom) -1f else 1f
 
   Box(modifier = modifier) {
-    Box(
-      modifier = Modifier.graphicsLayer {
-        // Trigger kicks away with inertial throw before melting into the morphing card,
-        // and reappears smoothly with a subtle settle swell as the glass folds back in.
-        alpha = (1f - popupProgress * 4.5f).coerceIn(0f, 1f)
-        translationY = triggerThrow * throwDistancePx * way
-        val settleSwell = if (!expanded && popupProgress > 0f) {
-          (1f - popupProgress * 4f).coerceIn(0f, 1f) * 0.04f
-        } else {
-          0f
-        }
-        val scale = 1f + triggerThrow * 0.05f + settleSwell
-        scaleX = scale
-        scaleY = scale
-      },
-    ) {
-      trigger(expanded) { onExpandedChange(!expanded) }
-    }
-
-    LiuliPopupHost(
-      expanded = expanded,
-      onDismissRequest = { onExpandedChange(false) },
-      opening = LiuliPopupOpening.Morph,
-      popupPositionProvider = positionProvider,
-      transformOrigin = transformOrigin,
-      cornerRadius = LiuliPopoverDefaults.CornerRadius,
-      quick = quick,
-      morphFromBottom = from == LiuliPopoverFrom.Bottom,
-      backdrop = effectiveBackdrop,
-      onProgressChange = { popupProgress = it },
-      onMorphThrowChange = { triggerThrow = it },
-    ) { openProgress ->
-      val contentAlpha = (openProgress / 0.75f).coerceIn(0f, 1f)
-      val contentScale = 0.90f + 0.10f * openProgress
-      Column(
+    CompositionLocalProvider(LocalLiuliMorphReturnToken provides labelReturnToken) {
+      Box(
         modifier = Modifier
-          .width(width)
-          .padding(LiuliPopoverDefaults.ContentPadding)
+          .onSizeChanged {
+            triggerWidthPx = it.width
+            triggerHeightPx = it.height
+          }
           .graphicsLayer {
-            alpha = contentAlpha
-            scaleX = contentScale
-            scaleY = contentScale
+            alpha = if (popupVisible) 0f else 1f
           },
-        verticalArrangement = Arrangement.spacedBy(LiuliPopoverDefaults.ContentSpacing),
       ) {
-        scope.content()
+        trigger(expanded) { onExpandedChange(!expanded) }
       }
     }
+
+    LiuliMorphPopup(
+      expanded = expanded,
+      onDismissRequest = { onExpandedChange(false) },
+      onPopupVisibleChange = { popupVisible = it },
+      onMorphLanded = { labelReturnToken += 1 },
+      triggerWidthDp = triggerWidthDp,
+      triggerHeightDp = triggerHeightDp,
+      placement = morphPlacement,
+      horizontalAlignment = Alignment.CenterHorizontally,
+      fromBottom = from == LiuliPopoverFrom.Bottom,
+      panelCornerRadius = LiuliPopoverDefaults.CornerRadius,
+      quick = quick,
+      backdrop = effectiveBackdrop,
+      triggerOverlayContent = {
+        CompositionLocalProvider(LocalLiuliSuppressSurfaceGlass provides true) {
+          trigger(expanded) { onExpandedChange(false) }
+        }
+      },
+      panelContent = {
+        Column(
+          modifier = Modifier
+            .width(width)
+            .padding(LiuliPopoverDefaults.ContentPadding),
+          verticalArrangement = Arrangement.spacedBy(LiuliPopoverDefaults.ContentSpacing),
+        ) {
+          scope.content()
+        }
+      },
+    )
   }
 }
 
 /**
  * Default `48dp` Clear Liquid Glass trigger capsule for [LiuliPopover].
+ *
+ * When placed inside [LiuliPopover], its label returns letter by letter out of a soft blur once
+ * the popover folds back into the button (matching `GlassPopoverTrigger` `spellLabel`).
  */
 @Composable
 fun LiuliPopoverTrigger(
@@ -235,7 +254,47 @@ fun LiuliPopoverTrigger(
   backdrop: LiuliBackdropState? = null,
 ) {
   val colors = LiuliTheme.colors
+  val a11y = LiuliTheme.accessibility
+  val returnToken = LocalLiuliMorphReturnToken.current
   val tint = if (colors.isDark) Color.White else Color(0xFF171717)
+
+  if (returnToken > 0 && !a11y.reduceMotion && !animateTextSwap) {
+    val style = resolveLiuliButtonStyle(
+      material = LiuliButtonMaterial.Clear,
+      tint = 0.6f,
+      borderColor = if (colors.isDark) Color.White.copy(alpha = 0.15f) else Color.Black.copy(alpha = 0.10f),
+      enabled = enabled,
+    )
+    LiuliButton(
+      onClick = onClick,
+      modifier = modifier,
+      size = LiuliButtonSize.Lg,
+      style = style,
+      enabled = enabled,
+      backdrop = backdrop,
+    ) {
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        if (leadingIcon != null) {
+          leadingIcon(tint)
+        } else if (leadingGlyph != null) {
+          BasicText(
+            text = leadingGlyph,
+            style = TextStyle(color = tint, fontSize = 15.sp, fontWeight = FontWeight.Medium),
+          )
+        }
+        MorphReturningLabel(
+          text = label,
+          token = returnToken,
+          color = tint,
+        )
+      }
+    }
+    return
+  }
+
   LiuliButton(
     text = label,
     onClick = onClick,
@@ -266,6 +325,46 @@ fun LiuliPopoverTrigger(
       else -> null
     },
   )
+}
+
+@Composable
+private fun MorphReturningLabel(
+  text: String,
+  token: Int,
+  color: Color,
+) {
+  val density = LocalDensity.current
+  val maxBlurPx = with(density) { 8.dp.toPx() }
+  Row(verticalAlignment = Alignment.CenterVertically) {
+    text.forEachIndexed { idx, ch ->
+      val progress = remember(token, idx) { Animatable(0f) }
+      LaunchedEffect(token, idx) {
+        delay(idx * 12L)
+        progress.animateTo(1f, tween(durationMillis = 360, easing = PopoverLetterEase))
+      }
+      val t = progress.value
+      val blurPx = maxBlurPx * (1f - t)
+      val blurEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurPx >= 1.2f) {
+        AndroidRenderEffect
+          .createBlurEffect(blurPx, blurPx, Shader.TileMode.DECAL)
+          .asComposeRenderEffect()
+      } else {
+        null
+      }
+      BasicText(
+        text = ch.toString(),
+        modifier = Modifier.graphicsLayer {
+          alpha = t
+          renderEffect = blurEffect
+        },
+        style = TextStyle(
+          color = color,
+          fontSize = 15.sp,
+          fontWeight = FontWeight.Medium,
+        ),
+      )
+    }
+  }
 }
 
 /**
