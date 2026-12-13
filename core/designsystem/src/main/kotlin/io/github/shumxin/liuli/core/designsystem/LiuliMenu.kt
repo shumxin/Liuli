@@ -1,7 +1,9 @@
 package io.github.shumxin.liuli.core.designsystem
 
-import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,12 +13,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
@@ -25,16 +28,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
 import io.github.shumxin.liuli.core.backdrop.LiuliBackdropState
-import io.github.shumxin.liuli.core.backdrop.LocalLiuliBackdropState
 import io.github.shumxin.liuli.core.backdrop.LocalLiuliWindowBackdropState
-import io.github.shumxin.liuli.core.model.LiuliRimStyle
-import io.github.shumxin.liuli.core.model.LiuliStyle
-import io.github.shumxin.liuli.core.motion.LiuliSprings
-import io.github.shumxin.liuli.core.optics.LocalLiuliAccessibility
-import io.github.shumxin.liuli.core.optics.LocalLiuliPerformanceMode
+import io.github.shumxin.liuli.core.optics.ContinuousRoundedCornerShape
 
 @Immutable
 data class LiuliMenuItem(
@@ -46,10 +42,11 @@ data class LiuliMenuItem(
 )
 
 /**
- * Cross-window Liquid Glass dropdown menu with fluid spring drop-morph entrance.
+ * Cross-window Liquid Glass dropdown menu anchored inside an existing trigger `Box`.
  *
- * Anchor inside a `Box` wrapping the trigger button; inherits the host window's
- * [LiuliBackdropState] via [LocalLiuliWindowBackdropState] so the menu refracts the live screen.
+ * Upgraded to use [LiuliPopupHost] for frosted glass, staggered item entry, and smooth
+ * frame-for-frame reverse close. For full trigger + `over` / `from` support, see the
+ * [LiuliDropdownMenu] overload accepting [LiuliDropdownEntry].
  */
 @Composable
 fun LiuliDropdownMenu(
@@ -59,25 +56,10 @@ fun LiuliDropdownMenu(
   modifier: Modifier = Modifier,
   alignment: Alignment = Alignment.TopEnd,
   offset: IntOffset = IntOffset(0, 12),
+  quick: Boolean = false,
   backdrop: LiuliBackdropState? = LocalLiuliWindowBackdropState.current,
 ) {
-  if (!expanded || items.isEmpty()) return
-
   val colors = LiuliTheme.colors
-  val shapes = LiuliTheme.shapes
-  val perfMode = LiuliTheme.performanceMode
-  val a11y = LiuliTheme.accessibility
-
-  val anim = remember { Animatable(if (a11y.reduceMotion) 1f else 0f) }
-  LaunchedEffect(expanded, a11y.reduceMotion) {
-    if (a11y.reduceMotion) {
-      anim.snapTo(1f)
-    } else {
-      anim.snapTo(0f)
-      anim.animateTo(1f, LiuliSprings.LiquidAdhesion)
-    }
-  }
-
   val origin = remember(alignment) {
     when (alignment) {
       Alignment.TopStart, Alignment.BottomStart -> TransformOrigin(0.15f, 0f)
@@ -86,88 +68,82 @@ fun LiuliDropdownMenu(
     }
   }
 
-  Popup(
+  LiuliPopupHost(
+    expanded = expanded && items.isNotEmpty(),
+    onDismissRequest = onDismissRequest,
+    modifier = modifier,
+    opening = LiuliPopupOpening.Stretch,
     alignment = alignment,
     offset = offset,
-    onDismissRequest = onDismissRequest,
-    properties = PopupProperties(focusable = true),
-  ) {
-    CompositionLocalProvider(
-      LocalLiuliColors provides colors,
-      LocalLiuliShapes provides shapes,
-      LocalLiuliPerformanceMode provides perfMode,
-      LocalLiuliAccessibility provides a11y,
-      LocalLiuliBackdropState provides backdrop,
-    ) {
-      val t = anim.value
-      val menuStyle = remember(colors.isDark) {
-        LiuliStyle.Regular.copy(
-          scrimOpacity = if (colors.isDark) 0.24f else 0.28f,
-          rimStyle = LiuliRimStyle.Diagonal,
-          shadowElevation = 14.dp,
-        )
-      }
+    transformOrigin = origin,
+    cornerRadius = LiuliDropdownMenuDefaults.CornerRadius,
+    quick = quick,
+    backdrop = backdrop,
+  ) { openProgress ->
+    val textPrimary = if (colors.isDark) Color.White else Color(0xFF171717)
+    val destructiveColor = if (colors.isDark) {
+      LiuliDropdownMenuDefaults.DestructiveDark
+    } else {
+      LiuliDropdownMenuDefaults.DestructiveLight
+    }
+    val highlightColor = textPrimary.copy(alpha = if (colors.isDark) 0.12f else 0.08f)
 
-      LiuliSurface(
-        modifier = modifier
-          .widthIn(min = 184.dp, max = 260.dp)
-          .graphicsLayer {
-            transformOrigin = origin
-            // Asymmetric drop-morph feel: pinches narrower early, settles smoothly
-            scaleX = 0.80f + 0.20f * t
-            scaleY = 0.86f + 0.14f * t
-            alpha = t.coerceIn(0f, 1f)
-          },
-        shape = shapes.xl,
-        style = menuStyle,
-        backdrop = backdrop,
-      ) {
-        Column(modifier = Modifier.padding(vertical = 6.dp)) {
-          items.forEachIndexed { index, item ->
-            val labelColor = when {
-              !item.enabled -> colors.inkTertiary
-              item.destructive -> colors.accentCoral
-              else -> colors.inkPrimary
+    Column(
+      modifier = Modifier
+        .widthIn(min = LiuliDropdownMenuDefaults.MinWidth, max = LiuliDropdownMenuDefaults.MaxWidth)
+        .padding(LiuliDropdownMenuDefaults.ContainerPadding),
+    ) {
+      items.forEachIndexed { index, item ->
+        val itemT = popupStaggerProgress(openProgress, index)
+        val interactionSource = remember { MutableInteractionSource() }
+        val pressed by interactionSource.collectIsPressedAsState()
+        val labelColor = when {
+          !item.enabled -> textPrimary.copy(alpha = 0.40f)
+          item.destructive -> destructiveColor
+          else -> textPrimary
+        }
+
+        Row(
+          modifier = Modifier
+            .graphicsLayer {
+              alpha = itemT
+              translationY = (1f - itemT) * -6f
             }
-            Row(
-              modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 44.dp)
-                .clickable(
-                  enabled = item.enabled,
-                  role = Role.Button,
-                  onClick = {
-                    onDismissRequest()
-                    item.onClick()
-                  },
-                )
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              BasicText(
-                text = item.label,
-                style = TextStyle(
-                  color = labelColor,
-                  fontSize = 14.sp,
-                  fontWeight = FontWeight.Medium,
-                  shadow = liuliTextShadow(),
-                ),
-              )
-              if (item.glyph != null) {
-                BasicText(
-                  text = item.glyph,
-                  style = TextStyle(
-                    color = labelColor,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                  ),
-                )
-              }
-            }
-            if (index < items.lastIndex) {
-              LiuliHairlineDivider(horizontalInset = 12.dp)
-            }
+            .fillMaxWidth()
+            .heightIn(min = LiuliDropdownMenuDefaults.ItemHeight)
+            .clip(ContinuousRoundedCornerShape(LiuliDropdownMenuDefaults.ItemCornerRadius))
+            .background(if (pressed && item.enabled) highlightColor else Color.Transparent)
+            .clickable(
+              enabled = item.enabled,
+              role = Role.Button,
+              interactionSource = interactionSource,
+              indication = null,
+              onClick = {
+                onDismissRequest()
+                item.onClick()
+              },
+            )
+            .padding(horizontal = LiuliDropdownMenuDefaults.ItemHorizontalPadding),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          BasicText(
+            text = item.label,
+            style = TextStyle(
+              color = labelColor,
+              fontSize = 15.sp,
+              fontWeight = FontWeight.Medium,
+            ),
+          )
+          if (item.glyph != null) {
+            BasicText(
+              text = item.glyph,
+              style = TextStyle(
+                color = labelColor,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+              ),
+            )
           }
         }
       }

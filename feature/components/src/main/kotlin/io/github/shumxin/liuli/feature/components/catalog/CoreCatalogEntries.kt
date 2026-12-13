@@ -35,13 +35,11 @@ import io.github.shumxin.liuli.core.designsystem.LiuliButtonMaterial
 import io.github.shumxin.liuli.core.designsystem.LiuliButtonSize
 import io.github.shumxin.liuli.core.designsystem.LiuliChoiceDialog
 import io.github.shumxin.liuli.core.designsystem.LiuliConfirmDialog
-import io.github.shumxin.liuli.core.designsystem.LiuliDropdownMenu
 import io.github.shumxin.liuli.core.designsystem.LiuliFab
 import io.github.shumxin.liuli.core.designsystem.LiuliFloatingToolbar
 import io.github.shumxin.liuli.core.designsystem.LiuliHairlineDivider
 import io.github.shumxin.liuli.core.designsystem.LiuliIconButton
 import io.github.shumxin.liuli.core.designsystem.LiuliInsetCard
-import io.github.shumxin.liuli.core.designsystem.LiuliMenuItem
 import io.github.shumxin.liuli.core.designsystem.LiuliProgressBar
 import io.github.shumxin.liuli.core.designsystem.LiuliSearchBar
 import io.github.shumxin.liuli.core.designsystem.LiuliSpinner
@@ -78,12 +76,12 @@ internal object LiuliComponentRegistry {
       switchCatalogSpec(),
       checkboxCatalogSpec(),
       selectCatalogSpec(),
+      dropdownMenuCatalogSpec(),
       textInputsSpec(),
       barsAndFabSpec(),
       pickersAndProgressSpec(),
       dialogSpec(),
       bottomSheetSpec(),
-      dropdownMenuSpec(),
       toastSpec(),
     )
   }
@@ -480,70 +478,6 @@ private fun bottomSheetSpec(): LiuliComponentSpec = LiuliComponentSpec(
             },
           )
         }
-      }
-    }
-  },
-)
-
-private fun dropdownMenuSpec(): LiuliComponentSpec = LiuliComponentSpec(
-  id = "menu",
-  indexLabel = "13",
-  verb = "OPEN",
-  name = "LiuliDropdownMenu",
-  category = LiuliComponentCategory.Overlays,
-  summary = "从触发按钮展开的液态玻璃弹出菜单，支持图标前缀与破坏性红字选项。",
-  aligned = false,
-  keywords = "menu dropdown popup actions overlay",
-  useFor = listOf("从单个按钮展开 3–6 个快捷上下文命令。"),
-  avoidFor = listOf("表单值单选（优先使用专门的 Selector 或 Dialog）。"),
-  specNotes = listOf("Items" to "Glyph + label + optional destructive flag"),
-  preview = { ctx ->
-    var expanded by remember { mutableStateOf(false) }
-    LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Ruled, minHeight = 148.dp, cornerRadius = 22.dp) {
-      Box {
-        LiuliButton(
-          text = "Actions ▾",
-          material = LiuliButtonMaterial.Clear,
-          size = LiuliButtonSize.Md,
-          onClick = { expanded = true },
-        )
-        LiuliDropdownMenu(
-          expanded = expanded,
-          onDismissRequest = { expanded = false },
-          alignment = Alignment.TopStart,
-          items = listOf(
-            LiuliMenuItem("Duplicate", "⧉") { ctx.onShowToast("Duplicated", LiuliToastKind.Info) },
-            LiuliMenuItem("Share", "↗") { ctx.onShowToast("Shared link", LiuliToastKind.Success) },
-            LiuliMenuItem("Delete", "⌫", destructive = true) { ctx.onShowToast("Deleted", LiuliToastKind.Warning) },
-          ),
-        )
-      }
-    }
-  },
-  detailContent = { ctx ->
-    var stage by remember { mutableStateOf(LiuliStageBackdrop.Ruled) }
-    var expanded by remember { mutableStateOf(false) }
-
-    LiuliHeroStageCard(backdropKind = stage, onBackdropChange = { stage = it }) {
-      Box {
-        LiuliButton(
-          text = "Open Menu ▾",
-          material = LiuliButtonMaterial.Tinted,
-          size = LiuliButtonSize.Lg,
-          accentColor = Color(0xFF7C3AED),
-          onClick = { expanded = true },
-        )
-        LiuliDropdownMenu(
-          expanded = expanded,
-          onDismissRequest = { expanded = false },
-          alignment = Alignment.TopStart,
-          items = listOf(
-            LiuliMenuItem("Rename", "✎") { ctx.onShowToast("Rename selected", LiuliToastKind.Info) },
-            LiuliMenuItem("Duplicate", "⧉") { ctx.onShowToast("Duplicated layer", LiuliToastKind.Info) },
-            LiuliMenuItem("Export PNG", "↗") { ctx.onShowToast("Exported", LiuliToastKind.Success) },
-            LiuliMenuItem("Delete", "⌫", destructive = true) { ctx.onShowToast("Deleted item", LiuliToastKind.Error) },
-          ),
-        )
       }
     }
   },

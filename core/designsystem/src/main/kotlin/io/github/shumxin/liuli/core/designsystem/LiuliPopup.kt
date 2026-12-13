@@ -64,6 +64,7 @@ fun LiuliPopupHost(
   transformOrigin: TransformOrigin = TransformOrigin(0.5f, 0f),
   cornerRadius: Dp = 24.dp,
   quick: Boolean = false,
+  morphFromBottom: Boolean = false,
   backdrop: LiuliBackdropState? = null,
   content: @Composable BoxScope.(openProgress: Float) -> Unit,
 ) {
@@ -139,6 +140,8 @@ fun LiuliPopupHost(
             LiuliPopupOpening.Morph -> {
               scaleX = 0.76f + 0.24f * t
               scaleY = 0.74f + 0.26f * t
+              val morphShift = if (morphFromBottom) stretchShiftPx * 0.75f else -stretchShiftPx * 0.75f
+              translationY = (1f - alphaVal) * morphShift
             }
             LiuliPopupOpening.Grow -> {
               scaleX = 0.82f + 0.18f * t
