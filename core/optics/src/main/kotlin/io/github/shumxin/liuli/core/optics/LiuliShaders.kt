@@ -865,11 +865,24 @@ object LiuliShaders {
       float bevel = max(min(lensHalfSize.x, lensHalfSize.y) * 0.88, 4.0);
       float2 outN = gradSdRoundedRect(p, lensHalfSize, r);
 
-      // Magnify (default +12% on Tabs, 0% on Slider) & spherical bezel refraction
+      // Magnify (default +12% on Tabs, 0% on Slider/Switch) & edge refraction
       float magScale = 1.0 / (1.0 + max(magnify, 0.0) * pc);
       float2 magCoord = lensCenter + p * magScale;
-      float u = clamp(depthIn / bevel, 0.0, 1.0);
-      float bend = (1.0 - sqrt(max((2.0 - u) * u, 0.0))) * bevel * 0.46 * pc;
+      float bend;
+      if (transparentLens > 0.5) {
+        // Exact controls/glass/runtime.ts refraction: narrow outer bevel band (36% of halfH) with
+        // edge^1.6 pull (~66% of halfH). Leaves the inner overhang zone undistorted so Switch/Slider
+        // form the signature crystal crescent when held at track edges, while bending a crisp thin
+        // track-coloured lip back around the outermost glass rim.
+        float edgeBand = max(min(lensHalfSize.x, lensHalfSize.y) * 0.36, 3.0);
+        float edge = 1.0 - smoothstep(0.0, edgeBand, depthIn);
+        float edgeCurve = edge * sqrt(edge) * mix(1.0, edge, 0.14);
+        float refractMax = min(lensHalfSize.x, lensHalfSize.y) * 0.66;
+        bend = edgeCurve * refractMax * pc;
+      } else {
+        float u = clamp(depthIn / bevel, 0.0, 1.0);
+        bend = (1.0 - sqrt(max((2.0 - u) * u, 0.0))) * bevel * 0.46 * pc;
+      }
       float2 refrCoord = magCoord - outN * bend;
 
       float2 spread = outN * bend * 0.16 * pc;
@@ -902,32 +915,45 @@ object LiuliShaders {
       float caustic = clamp(outN.y, 0.0, 1.0) * glowBand * 0.10 * pc;
 
       if (transparentLens > 0.5) {
-        // Crystal-clear floating lens (e.g. LiuliSlider): stays transparent where only page background
-        // lies behind the lens, refracting the track/fill cleanly while rendering crisp Fresnel rim & bevel.
-        half3 sheenTint = (isDark > 0.5) ? half3(0.78, 0.84, 0.96) : half3(1.0, 1.0, 1.0);
-        half sheenA = half((isDark > 0.5 ? 0.09 : 0.16) * pc);
-        float edgeBevel = clamp(1.0 - depthIn / max(bevel * 0.42, 2.0), 0.0, 1.0);
-        half bevelShadeA = half(edgeBevel * edgeBevel * (isDark > 0.5 ? 0.18 : 0.09) * pc);
-        half3 bevelDark = (isDark > 0.5) ? half3(0.04, 0.05, 0.08) : half3(0.28, 0.30, 0.36);
+        // Luminous crystal-clear floating lens (Switch & Slider):
+        // Over the track (refrSample.a > 0): shows crisp track colour lifted by soft glass dome light.
+        // Over transparent backdrop (crescent overhang): gleaming luminous white/crystal transparency
+        // framed by a thin refracted outer lip, crisp Fresnel studio rim, and delicate top sheen.
+        float domeSpan = max(lensHalfSize.x * 1.18, 1.0);
+        float domeFall = max(1.0 - length(p) / domeSpan, 0.0);
+        float nyT = p.y / max(lensHalfSize.y, 1.0);
+        float topGloss = (1.0 - smoothstep(-0.85, 0.25, nyT)) * 0.14 * pc;
+        float pointerGlow = domeFall * (isDark > 0.5 ? 0.16 : 0.24) * pc;
 
-        // Premultiplied clear-glass composition over refracted track content
+        // Premultiplied clear-glass base from refracted track
         half3 clearPremul = refrSample.rgb;
         half clearA = refrSample.a;
 
-        // Subtle glass sheen + curved edge depth where transparent
+        // Luminous crystal lift over track pixels (gives that sparkling sky-bright Switch clarity)
+        half liftOnTrack = half(clamp(pointerGlow + topGloss * 0.7, 0.0, 0.42)) * clearA;
+        clearPremul = mix(clearPremul, half3(1.0) * clearA, liftOnTrack);
+
+        // Translucent bright crystal sheen over transparent overhang (crescent area)
         half invA = half(1.0) - clearA;
-        clearPremul += sheenTint * sheenA * invA;
-        clearA = clearA + sheenA * invA;
+        half crystalA = half(clamp((isDark > 0.5 ? 0.12 : 0.34) * pc + topGloss * 0.8 + pointerGlow * 0.45, 0.0, 0.52));
+        half3 crystalCol = (isDark > 0.5) ? half3(0.86, 0.91, 1.0) : half3(1.0, 1.0, 1.0);
+        clearPremul += crystalCol * crystalA * invA;
+        clearA = clearA + crystalA * invA;
 
+        // Delicate outer glass contour (hair-thin edge definition on both light & dark cards)
+        float outerLip = clamp(1.0 - depthIn / 2.2, 0.0, 1.0);
+        half lipDarkA = half(outerLip * outerLip * (isDark > 0.5 ? 0.12 : 0.08) * pc);
+        half3 lipCol = (isDark > 0.5) ? half3(0.05, 0.06, 0.10) : half3(0.22, 0.24, 0.30);
         half invA2 = half(1.0) - clearA;
-        clearPremul = mix(clearPremul, bevelDark * clearA, bevelShadeA * half(0.45)) + bevelDark * bevelShadeA * invA2;
-        clearA = clamp(clearA + bevelShadeA * invA2, half(0.0), half(1.0));
+        clearPremul = mix(clearPremul, lipCol * clearA, lipDarkA * half(0.35)) + lipCol * lipDarkA * invA2;
+        clearA = clamp(clearA + lipDarkA * invA2, half(0.0), half(1.0));
 
-        // Crisp bright studio Fresnel rim & bottom caustic (visible over both track and transparent backdrop)
-        half rimH = half(rimAmt);
-        clearPremul = clearPremul * (half(1.0) - rimH * half(0.35)) + half3(1.0) * rimH;
+        // Crisp gleaming studio Fresnel rim + warm bottom caustic
+        float studioRim = clamp((0.36 + 0.64 * max(key, 0.72 * fill)) * max(rimLine, 0.42 * glowBand) * (isDark > 0.5 ? 0.82 : 1.05) * pc, 0.0, 0.96);
+        half rimH = half(studioRim);
+        clearPremul = clearPremul * (half(1.0) - rimH * half(0.28)) + half3(1.0) * rimH;
         clearA = clamp(clearA + rimH * (half(1.0) - clearA), half(0.0), half(1.0));
-        clearPremul = clamp(clearPremul + half3(1.0, 0.97, 0.90) * half(caustic), half3(0.0), half3(1.0));
+        clearPremul = clamp(clearPremul + half3(1.0, 0.97, 0.90) * half(caustic * 1.25), half3(0.0), half3(1.0));
         clearA = clamp(clearA + half(caustic) * (half(1.0) - clearA), half(0.0), half(1.0));
 
         // Blend smoothly into opaque frosted resting pill as frostFill -> 1

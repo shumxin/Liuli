@@ -206,9 +206,11 @@ fun LiuliSwitch(
   val knobCenterX = padPx + knobWPx * 0.5f + pos * travelPx
   val knobCenterY = trackHPx * 0.5f
 
-  val padXDp = 20.dp
-  val padTopDp = 16.dp
-  val padBottomDp = 22.dp
+  // Dynamic render-effect bleed room matching Switch.tsx MARGIN (60 / 50 / 130 units) so the
+  // swollen 1.55x-1.75x lens, crescent overhang, and drop shadow never clip at any size.
+  val padXDp = (60f * size.unitRatio).dp.coerceAtLeast(22.dp)
+  val padTopDp = (50f * size.unitRatio).dp.coerceAtLeast(18.dp)
+  val padBottomDp = (88f * size.unitRatio).dp.coerceAtLeast(26.dp)
   val padXPx = with(density) { padXDp.roundToPx() }
   val padTopPx = with(density) { padTopDp.roundToPx() }
   val padBottomPx = with(density) { padBottomDp.roundToPx() }
@@ -234,6 +236,8 @@ fun LiuliSwitch(
       highlightColor = Color.White,
       isDark = colors.isDark,
       landingGlow = 0f,
+      magnify = 0f,
+      transparentLens = true,
     )
   } else {
     null
