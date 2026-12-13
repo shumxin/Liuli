@@ -1238,20 +1238,23 @@ object LiuliShaders {
 
       half mask = half(clamp(0.5 - dist, 0.0, 1.0));
       float depthIn = max(-dist, 0.0);
-      float bevel = max(capHalf * 0.84, 3.0);
-      float edgeBand = max(bevel * 0.35, 2.5);
+      // At rest (pc = 0): exact runtime.ts optics (bevel = 0.84*capHalf, edgeBand = 0.35*bevel,
+      // refract = 0.38*capHalf, mag = 0). On press (pc -> 1): subtle optical dome magnification
+      // (+14%) + wider edge band keep all 4 corners and sides continuous with zero inner ring or gap.
+      float bevel = max(capHalf * mix(0.84, 1.02, pc), 3.0);
+      float edgeBand = max(bevel * mix(0.35, 0.44, pc), 2.5);
       float2 outN = gradSdRoundedSquare(p, capHalf, r);
 
-      // Exact runtime.ts edge refraction (rest = 0.38*capHalf -> min sampled r = 0.62*capHalf,
-      // keeping the left checkmark tip cleanly untouched while bending the rim & upper-right tip)
+      float magScale = 1.0 / (1.0 + 0.14 * pc);
+      float2 magCoord = capCenter + p * magScale;
       float edge = 1.0 - smoothstep(0.0, edgeBand, depthIn);
       float edgeCurve = edge * sqrt(edge) * mix(1.0, edge, 0.14);
-      float refractMax = capHalf * mix(0.38, 0.58, pc);
+      float refractMax = capHalf * 0.38;
       float bend = edgeCurve * refractMax;
-      float2 refrCoord = fragCoord - outN * bend;
+      float2 refrCoord = magCoord - outN * bend;
 
       // Soft edge filtering + premultiplied-safe 0.042 spectral dispersion (zero RGB > A shards)
-      float blurPx = mix(0.15, 1.25, edge * edge);
+      float blurPx = mix(0.15, 1.35, edge * edge);
       float2 spread = outN * bend * 0.042;
       half4 refrSample;
       if (dot(spread, spread) < 0.08) {
@@ -1264,12 +1267,9 @@ object LiuliShaders {
         refrSample = half4(min(cR.r, outA), min(cG.g, outA), min(cB.b, outA), outA);
       }
 
-      // Clear crystal base over transparent overhang ring (preserves vivid blue inside the box)
-      half3 crystalTint = (isDark > 0.5) ? half3(0.88, 0.92, 0.98) : half3(1.0, 1.0, 1.0);
-      half veilA = half(isDark > 0.5 ? 0.10 : 0.18);
-      half invRefrA = half(1.0) - refrSample.a;
-      half3 rgb = refrSample.rgb + crystalTint * veilA * invRefrA;
-      half a = refrSample.a + veilA * invRefrA;
+      // True clear crystal glass (frost = 0, zero opaque white veil that would paint an inner ring on press)
+      half3 rgb = refrSample.rgb;
+      half a = refrSample.a;
 
       // Cool subtle upper-dome top reflection (runtime.ts line 303)
       float ny = p.y / max(capHalf, 1.0);
