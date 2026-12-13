@@ -606,7 +606,7 @@ private class LiuliSurfaceNode(
       shader.setFloatUniform("borderColor", 0f, 0f, 0f, 0f)
       shader.setFloatUniform("borderWidth", 0f)
     }
-    shader.setFloatUniform("edgeClear", 0.20f)
+    shader.setFloatUniform("edgeClear", params.style.edgeClear.coerceIn(0f, 1f))
     shader.setFloatUniform("isDark", if (isDark) 1f else 0f)
     shader.setIntUniform("rimStyle", rimMode)
     shader.setFloatUniform("rimIntensity", optics.rimIntensity)

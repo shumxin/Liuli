@@ -243,6 +243,23 @@ class LiuliInteractiveState {
   fun pulse() {
     pulseNonce += 1
   }
+
+  /**
+   * Drives the internal luminous flash (`GLOW` + `LIGHT`) directly from an external spring
+   * (e.g. `LiuliSlideToConfirm`'s confirmation pop light) without pointer press events.
+   */
+  fun setExternalLight(
+    glow: Float,
+    press: Float = 0f,
+    glowRadius: Float = 1.65f,
+    origin: Offset = Offset(0.5f, 0.5f),
+  ) {
+    glowProgress = glow.coerceIn(0f, 1f)
+    pressProgress = press.coerceIn(0f, 1f)
+    this.glowRadius = glowRadius.coerceIn(0.25f, 6f)
+    glowOrigin = origin
+    touchOrigin = origin
+  }
 }
 
 @Composable

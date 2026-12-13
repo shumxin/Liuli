@@ -140,19 +140,19 @@ private fun SlideToConfirmDetailShowcase(ctx: LiuliDetailContext) {
         )
       }
 
-      // Plain Snooze button (no glass, matching reference)
+      // Plain Snooze button (no glass, matching reference height & orange tone)
       Box(
         modifier = Modifier
           .fillMaxWidth()
-          .height(64.dp)
+          .height(84.dp)
           .clip(ContinuousRoundedCornerShape.Capsule)
-          .background(Color(0xFFF97316))
+          .background(Color(0xFFFF6900))
           .clickable { ctx.onShowToast("Snoozed for 9 minutes", LiuliToastKind.Info) },
         contentAlignment = Alignment.Center,
       ) {
         BasicText(
           text = "Snooze",
-          style = TextStyle(color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold),
+          style = TextStyle(color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold),
         )
       }
 
@@ -162,11 +162,11 @@ private fun SlideToConfirmDetailShowcase(ctx: LiuliDetailContext) {
         size = LiuliSlideSize.Xl,
         showFill = false,
         fillColor = if (colors.isDark) Color.White else Color(0xFF171717),
-        resetAfterMillis = 2600L,
+        resetAfterMillis = 3600L,
         icon = { tint ->
           Box(
             modifier = Modifier
-              .size(24.dp)
+              .size(28.dp)
               .clip(ContinuousRoundedCornerShape(6.dp))
               .background(tint),
           )

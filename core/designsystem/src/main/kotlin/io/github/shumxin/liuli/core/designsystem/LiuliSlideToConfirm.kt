@@ -25,9 +25,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -75,11 +75,16 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.shumxin.liuli.core.model.LiuliOpticsSpec
+import io.github.shumxin.liuli.core.model.LiuliRimStyle
+import io.github.shumxin.liuli.core.model.LiuliStyle
 import io.github.shumxin.liuli.core.motion.LiuliDampedSpring
 import io.github.shumxin.liuli.core.motion.LiuliEngineSprings
 import io.github.shumxin.liuli.core.motion.LiuliSpringParams
+import io.github.shumxin.liuli.core.motion.rememberLiuliInteractiveState
 import io.github.shumxin.liuli.core.optics.ContinuousRoundedCornerShape
 import io.github.shumxin.liuli.core.optics.LiuliTabsLensEffect
+import io.github.shumxin.liuli.core.optics.LocalInsideLiuli
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -115,6 +120,10 @@ internal val SLIDE_DRAW_SPRING = LiuliSpringParams(omega = 13.4f, zeta = 1.0f)
 internal val SLIDE_HOME_SPRING = LiuliSpringParams(omega = 22f, zeta = 0.75f)
 internal val SLIDE_DISSOLVE_SPRING = LiuliSpringParams(omega = 40f, zeta = 1.0f)
 internal val SLIDE_MORPH_SPRING = LiuliSpringParams(omega = 20f, zeta = 1.0f)
+internal val SLIDE_SWAP_SPRING = LiuliSpringParams(omega = 30f, zeta = 1.0f)
+internal val SLIDE_POP_X_SPRING = LiuliSpringParams(omega = 15.8f, zeta = 0.42f)
+internal val SLIDE_POP_Y_SPRING = LiuliSpringParams(omega = 18.2f, zeta = 0.48f)
+internal val SLIDE_FLASH_SPRING = LiuliSpringParams(omega = 10.5f, zeta = 0.95f)
 
 internal const val SLIDE_DEFAULT_THRESHOLD = 0.9f
 internal const val SLIDE_FLICK_MIN_PROGRESS = 0.5f
@@ -122,6 +131,28 @@ internal const val SLIDE_FLICK_SPEED_PX_PER_MS = 0.6f
 internal const val SLIDE_SWELL = 0.12f
 internal const val SLIDE_STRETCH_W = 0.20f
 internal const val SLIDE_STRETCH_H = 0.12f
+internal const val SLIDE_DRAWN_COLLAPSE = 0.92f
+internal const val SLIDE_SWAP_MIN_SCALE = 0.25f
+
+internal fun resolveSlideThumbGlassAlpha(
+  pressProgress: Float,
+  dissolve: Float,
+  hasAgslLens: Boolean,
+): Float {
+  if (!hasAgslLens) return 1f
+  val frostAlpha = ((0.42f - pressProgress.coerceIn(0f, 1f)) / 0.42f).coerceIn(0f, 1f)
+  return max(frostAlpha, dissolve.coerceIn(0f, 1f))
+}
+
+internal fun resolveSlideCustomIconScale(swap: Float): Float {
+  val v = swap.coerceIn(0f, 1f)
+  return 1f + (SLIDE_SWAP_MIN_SCALE - 1f) * v
+}
+
+internal fun resolveSlideCheckScale(swap: Float): Float {
+  val v = swap.coerceIn(0f, 1f)
+  return SLIDE_SWAP_MIN_SCALE + (1f - SLIDE_SWAP_MIN_SCALE) * v
+}
 
 /**
  * Pure decision helper: returns `true` if releasing at [progress] with forward velocity
@@ -214,12 +245,17 @@ fun LiuliSlideToConfirm(
   val collapseSpring = remember { LiuliDampedSpring() }
   val dissolveSpring = remember { LiuliDampedSpring() }
   val morphSpring = remember { LiuliDampedSpring() }
-  val popSpring = remember { LiuliDampedSpring() }
+  val swapSpring = remember { LiuliDampedSpring() }
+  val popXSpring = remember { LiuliDampedSpring() }
+  val popYSpring = remember { LiuliDampedSpring() }
+  val flashSpring = remember { LiuliDampedSpring() }
+  val thumbInteractiveState = rememberLiuliInteractiveState()
 
   var isDragging by remember { mutableStateOf(false) }
   var dragTargetX by remember { mutableFloatStateOf(0f) }
   var isReopening by remember { mutableStateOf(false) }
   var isHoming by remember { mutableStateOf(false) }
+  var confirmedPopFired by remember { mutableStateOf(false) }
   var simTrigger by remember { mutableIntStateOf(0) }
   var frameTick by remember { mutableIntStateOf(0) }
   var trackWidthPx by remember { mutableFloatStateOf(0f) }
@@ -240,6 +276,7 @@ fun LiuliSlideToConfirm(
     isDragging = false
     isReopening = false
     isHoming = false
+    confirmedPopFired = false
     slideState = LiuliSlideState.Pending
     val myNonce = ++runNonce
     wakeSim()
@@ -248,7 +285,6 @@ fun LiuliSlideToConfirm(
         currentOnConfirm()
         if (myNonce == runNonce) {
           slideState = LiuliSlideState.Success
-          popSpring.velocity = 14f
           wakeSim()
         }
       } catch (ce: CancellationException) {
@@ -314,15 +350,21 @@ fun LiuliSlideToConfirm(
   LaunchedEffect(simTrigger, slideState, isDragging, a11y.reduceMotion, travelPx) {
     if (a11y.reduceMotion) {
       val locked = slideState != LiuliSlideState.Idle
+      val isSuccess = slideState == LiuliSlideState.Success
       posSpring.snapTo(if (locked) travelPx else 0f)
       tailSpring.snapTo(posSpring.value)
       pressSpring.snapTo(0f)
       collapseSpring.snapTo(if (locked) 1f else 0f)
-      dissolveSpring.snapTo(if (slideState == LiuliSlideState.Success) 1f else 0f)
-      morphSpring.snapTo(if (slideState == LiuliSlideState.Success) 1f else 0f)
-      popSpring.snapTo(0f)
+      dissolveSpring.snapTo(if (isSuccess) 1f else 0f)
+      morphSpring.snapTo(if (isSuccess) 1f else 0f)
+      swapSpring.snapTo(if (isSuccess) 1f else 0f)
+      popXSpring.snapTo(0f)
+      popYSpring.snapTo(0f)
+      flashSpring.snapTo(0f)
+      thumbInteractiveState.setExternalLight(glow = 0f, press = 0f)
       isReopening = false
       isHoming = false
+      confirmedPopFired = isSuccess
       frameTick++
       return@LaunchedEffect
     }
@@ -361,16 +403,37 @@ fun LiuliSlideToConfirm(
         val traveling = !locked && !isReopening && (isDragging || posSpring.value > 2f || abs(posSpring.velocity) > 12f)
         val mPress = pressSpring.step(if (isDragging || traveling) 1f else 0f, LiuliEngineSprings.Press, dt)
 
-        val targetDissolve = if (slideState == LiuliSlideState.Success && collapseSpring.value >= 0.75f) 1f else 0f
+        val drawn = slideState == LiuliSlideState.Success && collapseSpring.value >= SLIDE_DRAWN_COLLAPSE
+        if (drawn && !confirmedPopFired) {
+          confirmedPopFired = true
+          // Asymmetric elastic confirmation pop + luminous press-halo flash (matches glass-slide-to-confirm.tsx)
+          popXSpring.velocity += 2.9f
+          popYSpring.velocity += 1.87f
+          flashSpring.snapTo(1f)
+        } else if (slideState != LiuliSlideState.Success) {
+          confirmedPopFired = false
+        }
+
+        val targetDissolve = if (drawn) 1f else 0f
         val mDissolve = dissolveSpring.step(targetDissolve, SLIDE_DISSOLVE_SPRING, dt)
 
-        val targetMorph = if (slideState == LiuliSlideState.Success && collapseSpring.value >= 0.85f) 1f else 0f
+        val targetMorph = if (drawn) 1f else 0f
         val mMorph = morphSpring.step(targetMorph, SLIDE_MORPH_SPRING, dt)
+        val mSwap = swapSpring.step(targetMorph, SLIDE_SWAP_SPRING, dt)
 
-        val mPop = popSpring.step(0f, LiuliEngineSprings.Press, dt)
+        val mPopX = popXSpring.step(0f, SLIDE_POP_X_SPRING, dt)
+        val mPopY = popYSpring.step(0f, SLIDE_POP_Y_SPRING, dt)
+        val mFlash = flashSpring.step(0f, SLIDE_FLASH_SPRING, dt)
+
+        val flashAmt = flashSpring.value.coerceIn(0f, 1f)
+        thumbInteractiveState.setExternalLight(
+          glow = flashAmt * 0.92f,
+          press = flashAmt * 0.65f,
+          glowRadius = 1.25f + (1f - flashAmt) * 0.85f,
+        )
 
         frameTick++
-        isDragging || mPos || mTail || mPress || mCollapse || mDissolve || mMorph || mPop
+        isDragging || mPos || mTail || mPress || mCollapse || mDissolve || mMorph || mSwap || mPopX || mPopY || mFlash
       }
       if (!keepGoing) break
     }
@@ -383,27 +446,30 @@ fun LiuliSlideToConfirm(
   val pressClamped = pressSpring.value.coerceIn(0f, 1f)
   val dissolve = dissolveSpring.value.coerceIn(0f, 1f)
   val morph = morphSpring.value.coerceIn(0f, 1f)
-  val pop = popSpring.value.coerceIn(-0.08f, 0.22f)
+  val swap = swapSpring.value.coerceIn(0f, 1f)
+  val popX = popXSpring.value.coerceIn(-0.08f, 0.24f)
+  val popY = popYSpring.value.coerceIn(-0.08f, 0.20f)
+  val flash = flashSpring.value.coerceIn(0f, 1f)
 
   val speedNorm = (abs(posSpring.velocity) / max(travelPx * 3.5f, 400f)).coerceIn(0f, 1f)
-  val stretchW = 1f + SLIDE_STRETCH_W * speedNorm * pressClamped
-  val stretchH = 1f - SLIDE_STRETCH_H * speedNorm * pressClamped
-  val lensScaleW = (1f + SLIDE_SWELL * pressClamped + pop * 0.6f) * stretchW
-  val lensScaleH = (1f + SLIDE_SWELL * pressClamped + pop * 0.6f) * stretchH
+  val stretchW = (1f + SLIDE_STRETCH_W * speedNorm * pressClamped) * (1f + popX * 0.55f)
+  val stretchH = (1f - SLIDE_STRETCH_H * speedNorm * pressClamped) * (1f + popY * 0.55f)
+  val lensScaleW = (1f + SLIDE_SWELL * pressClamped) * stretchW
+  val lensScaleH = (1f + SLIDE_SWELL * pressClamped) * stretchH
 
   val thumbCenterXInTrack = insetPx + thumbPx * 0.5f + posSpring.value.coerceIn(-insetPx * 0.5f, travelPx)
   val thumbCenterYInTrack = trackHPx * 0.5f
   val fillRightInTrack = insetPx + thumbPx * 0.5f + max(posSpring.value, tailSpring.value).coerceIn(0f, travelPx)
 
-  val padXDp = 18.dp
-  val padTopDp = 16.dp
-  val padBottomDp = 24.dp
+  val padXDp = 24.dp
+  val padTopDp = 24.dp
+  val padBottomDp = 28.dp
   val padXPx = with(density) { padXDp.roundToPx() }
   val padTopPx = with(density) { padTopDp.roundToPx() }
   val padBottomPx = with(density) { padBottomDp.roundToPx() }
 
   var paddedLayerSize by remember { mutableStateOf(IntSize.Zero) }
-  val useClearLens = pressClamped > 0.02f && dissolve < 0.85f && slideState == LiuliSlideState.Idle
+  val useClearLens = pressClamped > 0.03f && dissolve < 0.85f
 
   val agslLensEffect = if (
     useClearLens &&
@@ -424,9 +490,9 @@ fun LiuliSlideToConfirm(
       lensRadius = min(halfW, halfH),
       pressProgress = pressClamped,
       strength = 1f - dissolve,
-      highlightColor = restThumbColor,
+      highlightColor = lerp(restThumbColor, fillColor, dissolve),
       isDark = colors.isDark,
-      landingGlow = (pop * 2.5f).coerceIn(0f, 1f),
+      landingGlow = (flash * 0.9f + max(popX, popY) * 2.0f).coerceIn(0f, 1f),
     )
   } else {
     null
@@ -442,10 +508,29 @@ fun LiuliSlideToConfirm(
   val collapsedLeftPx = collapse * travelPx
 
   val iconColor = when {
-    dissolve > 0.35f -> resolvedFillInk
+    dissolve > 0.01f -> lerp(restIconInk, resolvedFillInk, dissolve)
     useClearLens && currentShowFill && progress > 0.08f -> resolvedFillInk
     useClearLens && !currentShowFill -> colors.inkPrimary
     else -> restIconInk
+  }
+
+  val thumbGlassStyle = remember(fillColor, restThumbColor, dissolve, colors.surfaceBase, colors.isDark) {
+    val body = lerp(restThumbColor, fillColor, dissolve)
+    val darkBodyBoost = (1f - (body.luminance() / 0.24f).coerceIn(0f, 1f))
+    LiuliStyle.Control.copy(
+      isTintedMaterial = true,
+      edgeClear = 0.02f + 0.07f * darkBodyBoost,
+      tintColor = body,
+      surfaceColor = colors.surfaceBase,
+      rimStyle = LiuliRimStyle.Diagonal,
+      optics = LiuliOpticsSpec.Control.copy(
+        rimIntensity = 1.12f + 0.34f * darkBodyBoost,
+        fresnelIntensity = 1.15f + 0.35f * darkBodyBoost,
+        innerShade = 0.11f,
+        causticStrength = 0.10f + 0.05f * darkBodyBoost,
+      ),
+      shadowElevation = 9.dp,
+    )
   }
 
   Layout(
@@ -462,21 +547,115 @@ fun LiuliSlideToConfirm(
         if (!enabled) disabled()
       },
     content = {
+      // Padded host container: Layer A (track + fill + shimmer under clear-lens RenderEffect)
+      // and Layer B (status label + 3D Liquid Glass thumb orb + crisp icon on top).
       Box(
         modifier = Modifier
-          .onSizeChanged { paddedLayerSize = it }
-          .graphicsLayer {
-            clip = false
-            if (agslLensEffect != null) {
-              renderEffect = agslLensEffect
-            }
-          }
-          .padding(start = padXDp, end = padXDp, top = padTopDp, bottom = padBottomDp),
+          .fillMaxSize()
+          .onSizeChanged { paddedLayerSize = it },
       ) {
-        // Track interactive surface (full width)
+        // Layer A: Track bed, elastic fill, and shimmering instruction (refracted by clear lens while dragging)
         Box(
           modifier = Modifier
-            .fillMaxSize()
+            .matchParentSize()
+            .graphicsLayer {
+              clip = false
+              if (agslLensEffect != null) {
+                renderEffect = agslLensEffect
+              }
+            }
+            .padding(start = padXDp, end = padXDp, top = padTopDp, bottom = padBottomDp),
+        ) {
+          val bedWidthFraction = ((trackWidthPx - collapsedLeftPx) / max(trackWidthPx, 1f)).coerceIn(0f, 1f)
+          val bedAlpha = (1f - dissolve).coerceIn(0f, 1f)
+          Box(
+            modifier = Modifier
+              .align(Alignment.CenterEnd)
+              .fillMaxWidth(if (trackWidthPx > 1f) bedWidthFraction else 1f)
+              .fillMaxHeight()
+              .graphicsLayer { alpha = bedAlpha }
+              .clip(ContinuousRoundedCornerShape.Capsule)
+              .background(trackBg),
+          ) {
+            // Elastic trailing color fill behind the thumb (hidden cleanly when at rest at x=0)
+            if (currentShowFill && collapse < 0.96f && max(posSpring.value, tailSpring.value) > 2f) {
+              val fillVisiblePx = (fillRightInTrack - collapsedLeftPx).coerceAtLeast(0f)
+              if (fillVisiblePx > 2f) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                  val fHeight = thumbPx
+                  val fTop = insetPx
+                  val fLeft = insetPx
+                  val fWidth = (fillRightInTrack + thumbPx * 0.5f - insetPx - collapsedLeftPx)
+                    .coerceIn(0f, this.size.width - insetPx * 2f)
+                  if (fWidth > 4f) {
+                    val r = fHeight * 0.5f
+                    drawRoundRect(
+                      color = fillColor,
+                      topLeft = Offset(fLeft, fTop),
+                      size = Size(fWidth, fHeight),
+                      cornerRadius = CornerRadius(r, r),
+                    )
+                  }
+                }
+              }
+            }
+
+            // Instruction label with optional sweeping shimmer band
+            val labelAlpha = (1f - collapse * 2.4f).coerceIn(0f, 1f)
+            if (labelAlpha > 0.01f) {
+              Box(
+                modifier = Modifier
+                  .fillMaxSize()
+                  .padding(start = size.trackHeight, end = 16.dp)
+                  .graphicsLayer { alpha = labelAlpha },
+                contentAlignment = Alignment.Center,
+              ) {
+                val baseInk = if (failed) {
+                  colors.accentCoral
+                } else if (colors.isDark) {
+                  Color.White.copy(alpha = 0.44f)
+                } else {
+                  Color.Black.copy(alpha = 0.44f)
+                }
+                val shimmerInk = if (colors.isDark) Color.White else Color(0xFF171717)
+
+                val labelStyle = if (shimmerActive) {
+                  val brush = Brush.linearGradient(
+                    0f to baseInk,
+                    (shimmerPhase - 0.28f).coerceIn(0f, 1f) to baseInk,
+                    shimmerPhase.coerceIn(0f, 1f) to shimmerInk,
+                    (shimmerPhase + 0.28f).coerceIn(0f, 1f) to baseInk,
+                    1f to baseInk,
+                  )
+                  TextStyle(
+                    brush = brush,
+                    fontSize = size.fontSize,
+                    fontWeight = FontWeight.SemiBold,
+                  )
+                } else {
+                  TextStyle(
+                    color = baseInk,
+                    fontSize = size.fontSize,
+                    fontWeight = FontWeight.SemiBold,
+                  )
+                }
+
+                BasicText(
+                  text = activeInstruction,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  style = labelStyle,
+                )
+              }
+            }
+          }
+        }
+
+        // Layer B: Pointer hit target + crisp status label + 3D Liquid Glass thumb orb & icon
+        Box(
+          modifier = Modifier
+            .matchParentSize()
+            .padding(start = padXDp, end = padXDp, top = padTopDp, bottom = padBottomDp)
             .onSizeChanged { trackWidthPx = it.width.toFloat() }
             .pointerInput(enabled, slideState, travelPx) {
               if (!enabled || slideState != LiuliSlideState.Idle) return@pointerInput
@@ -591,117 +770,63 @@ fun LiuliSlideToConfirm(
             }
           }
 
-          // Collapsing track bed + elastic fill + shimmering instruction
-          val bedWidthFraction = ((trackWidthPx - collapsedLeftPx) / max(trackWidthPx, 1f)).coerceIn(0f, 1f)
-          val bedAlpha = (1f - dissolve * 0.92f).coerceIn(0f, 1f)
-          Box(
-            modifier = Modifier
-              .align(Alignment.CenterEnd)
-              .fillMaxWidth(if (trackWidthPx > 1f) bedWidthFraction else 1f)
-              .fillMaxHeight()
-              .graphicsLayer { alpha = bedAlpha }
-              .clip(ContinuousRoundedCornerShape.Capsule)
-              .background(trackBg),
-          ) {
-            // Elastic trailing color fill behind the thumb (hidden cleanly when at rest at x=0)
-            if (currentShowFill && collapse < 0.96f && max(posSpring.value, tailSpring.value) > 2f) {
-              val fillVisiblePx = (fillRightInTrack - collapsedLeftPx).coerceAtLeast(0f)
-              if (fillVisiblePx > 2f) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                  val fHeight = thumbPx
-                  val fTop = insetPx
-                  val fLeft = insetPx
-                  val fWidth = (fillRightInTrack + thumbPx * 0.5f - insetPx - collapsedLeftPx)
-                    .coerceIn(0f, this.size.width - insetPx * 2f)
-                  if (fWidth > 4f) {
-                    val r = fHeight * 0.5f
-                    drawRoundRect(
-                      color = fillColor,
-                      topLeft = Offset(fLeft, fTop),
-                      size = Size(fWidth, fHeight),
-                      cornerRadius = CornerRadius(r, r),
-                    )
-                  }
-                }
-              }
-            }
-
-            // Instruction label with optional sweeping shimmer band
-            val labelAlpha = (1f - collapse * 2.4f).coerceIn(0f, 1f)
-            if (labelAlpha > 0.01f) {
-              Box(
-                modifier = Modifier
-                  .fillMaxSize()
-                  .padding(start = size.trackHeight, end = 16.dp)
-                  .graphicsLayer { alpha = labelAlpha },
-                contentAlignment = Alignment.Center,
-              ) {
-                val baseInk = if (failed) {
-                  colors.accentCoral
-                } else if (colors.isDark) {
-                  Color.White.copy(alpha = 0.44f)
-                } else {
-                  Color.Black.copy(alpha = 0.44f)
-                }
-                val shimmerInk = if (colors.isDark) Color.White else Color(0xFF171717)
-
-                val labelStyle = if (shimmerActive) {
-                  val brush = Brush.linearGradient(
-                    0f to baseInk,
-                    (shimmerPhase - 0.28f).coerceIn(0f, 1f) to baseInk,
-                    shimmerPhase.coerceIn(0f, 1f) to shimmerInk,
-                    (shimmerPhase + 0.28f).coerceIn(0f, 1f) to baseInk,
-                    1f to baseInk,
-                  )
-                  TextStyle(
-                    brush = brush,
-                    fontSize = size.fontSize,
-                    fontWeight = FontWeight.SemiBold,
-                  )
-                } else {
-                  TextStyle(
-                    color = baseInk,
-                    fontSize = size.fontSize,
-                    fontWeight = FontWeight.SemiBold,
-                  )
-                }
-
-                BasicText(
-                  text = activeInstruction,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                  style = labelStyle,
-                )
-              }
-            }
-          }
-
-          // Thumb visual body (resting frosted white pill, or dissolved fillColor disc on success)
+          // Thumb visual body: always 3D Liquid Glass (frosted white at rest/pending, tinted fillColor on success),
+          // cross-fading smoothly with the clear magnifying AGSL lens while actively dragged.
           val thumbOffsetX = (insetPx + posSpring.value.coerceIn(-insetPx * 0.5f, travelPx)).roundToInt()
-          val thumbFaceAlpha = if (agslLensEffect != null) 0f else 1f
-          val thumbFaceColor = lerp(restThumbColor, fillColor, dissolve)
+          val solidGlassAlpha = resolveSlideThumbGlassAlpha(
+            pressProgress = pressClamped,
+            dissolve = dissolve,
+            hasAgslLens = agslLensEffect != null,
+          )
 
           Box(
             modifier = Modifier
               .offset { IntOffset(x = thumbOffsetX, y = insetPx.roundToInt()) }
               .size(size.thumbSize)
               .graphicsLayer {
-                scaleX = if (agslLensEffect != null) 1f else lensScaleW
-                scaleY = if (agslLensEffect != null) 1f else lensScaleH
+                clip = false
+                scaleX = stretchW
+                scaleY = stretchH
               },
             contentAlignment = Alignment.Center,
           ) {
-            // Solid / frosted resting thumb face (hidden during active AGSL clear lens pass so shader owns it)
-            if (thumbFaceAlpha > 0.01f) {
-              Box(
-                modifier = Modifier
-                  .matchParentSize()
-                  .clip(CircleShape)
-                  .background(thumbFaceColor),
-              )
+            // Brief confirmation outer luminous halo (matches glass-slide-to-confirm.tsx `engine.light(..., brief: true)`)
+            if (flash > 0.01f && !a11y.reduceMotion) {
+              Canvas(modifier = Modifier.matchParentSize()) {
+                val haloR = this.size.minDimension * (0.85f + (1f - flash) * 0.45f)
+                val haloCol = if (colors.isDark) Color.White else Color.White
+                drawCircle(
+                  brush = Brush.radialGradient(
+                    colors = listOf(
+                      haloCol.copy(alpha = (flash * (if (colors.isDark) 0.34f else 0.42f)).coerceIn(0f, 0.5f)),
+                      haloCol.copy(alpha = (flash * 0.14f).coerceIn(0f, 0.2f)),
+                      Color.Transparent,
+                    ),
+                    center = Offset(this.size.width * 0.5f, this.size.height * 0.5f),
+                    radius = haloR,
+                  ),
+                  radius = haloR,
+                  center = Offset(this.size.width * 0.5f, this.size.height * 0.5f),
+                )
+              }
             }
 
-            // Thumb icon: Spinner (Pending) / Morphing Chevron -> Check (Idle / Success) / Custom Icon
+            // 3D Sculpted Liquid Glass thumb orb (API 33+ LIULI_TINTED_GLASS_AGSL, API 26-32 specular fallback)
+            if (solidGlassAlpha > 0.01f) {
+              CompositionLocalProvider(LocalInsideLiuli provides false) {
+                LiuliSurface(
+                  modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer { alpha = solidGlassAlpha },
+                  shape = ContinuousRoundedCornerShape.Capsule,
+                  style = thumbGlassStyle,
+                  interactiveState = thumbInteractiveState,
+                  contentAlignment = Alignment.Center,
+                ) {}
+              }
+            }
+
+            // Thumb icon: Spinner (Pending) / Smoothly swapped Custom Icon -> Check / Morphing Chevron -> Check
             Box(
               modifier = Modifier.size(size.iconSize),
               contentAlignment = Alignment.Center,
@@ -722,8 +847,50 @@ fun LiuliSlideToConfirm(
                     )
                   }
                 }
-                icon != null && morph < 0.5f -> {
-                  icon(iconColor)
+                icon != null -> {
+                  val customAlpha = (1f - swap).coerceIn(0f, 1f)
+                  if (customAlpha > 0.01f) {
+                    val customScale = resolveSlideCustomIconScale(swap)
+                    Box(
+                      modifier = Modifier.graphicsLayer {
+                        alpha = customAlpha
+                        scaleX = customScale
+                        scaleY = customScale
+                      },
+                      contentAlignment = Alignment.Center,
+                    ) {
+                      icon(iconColor)
+                    }
+                  }
+                  if (swap > 0.01f) {
+                    val checkScale = resolveSlideCheckScale(swap)
+                    Canvas(
+                      modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                          alpha = swap
+                          scaleX = checkScale
+                          scaleY = checkScale
+                        },
+                    ) {
+                      val sx = this.size.width / 24f
+                      val sy = this.size.height / 24f
+                      val path = Path().apply {
+                        moveTo(SLIDE_CHECK_PTS[0] * sx, SLIDE_CHECK_PTS[1] * sy)
+                        lineTo(SLIDE_CHECK_PTS[2] * sx, SLIDE_CHECK_PTS[3] * sy)
+                        lineTo(SLIDE_CHECK_PTS[4] * sx, SLIDE_CHECK_PTS[5] * sy)
+                      }
+                      drawPath(
+                        path = path,
+                        color = iconColor,
+                        style = Stroke(
+                          width = this.size.minDimension * 0.125f,
+                          cap = StrokeCap.Round,
+                          join = StrokeJoin.Round,
+                        ),
+                      )
+                    }
+                  }
                 }
                 else -> {
                   val pts = interpolateSlideMarkPoints(morph)

@@ -268,10 +268,16 @@ data class LiuliStyle(
   val interactive: Boolean = false,
   /**
    * When true, renders as solid tinted glass (`material = Tinted` in `liquid-glass`):
-   * paints the control's own [tintColor] with 20% bevel-edge thinning (`edgeClear = 0.2`)
+   * paints the control's own [tintColor] with optional bevel-edge thinning ([edgeClear])
    * plus full 3D liquid-glass lighting, without reading the backdrop behind it.
    */
   val isTintedMaterial: Boolean = false,
+  /**
+   * Fraction of [surfaceColor] blended into the outer bevel edge of tinted glass (`0f..1f`).
+   * Buttons default to `0.20f` (translucent rim); solid tinted orbs like `LiuliSlideToConfirm`'s
+   * confirmed disc use `0f..0.06f` to preserve deep obsidian edge saturation under the Fresnel rim.
+   */
+  val edgeClear: Float = 0.20f,
   /**
    * Optional crisp border line painted just inside the glass edge (e.g. `border-black/15`
    * on white tinted buttons).
