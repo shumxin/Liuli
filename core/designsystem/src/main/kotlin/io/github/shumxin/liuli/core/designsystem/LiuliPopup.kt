@@ -364,6 +364,73 @@ fun LiuliPopupHost(
 }
 
 /**
+ * Anchor placement modes for [LiuliAnchoredPopupPositionProvider].
+ */
+internal enum class LiuliPopupPlacement {
+  /** Below the anchor separated by [gapPx] (Stretch dropdown / Select). */
+  Below,
+  /** Centered directly around the anchor (Morph `over = Center`). */
+  OverCenter,
+  /** Aligned to the anchor's top edge, expanding downward (Morph `over = Edge, from = Top`). */
+  OverTopEdge,
+  /** Aligned to the anchor's bottom edge, expanding upward (Morph `over = Edge, from = Bottom`). */
+  OverBottomEdge,
+}
+
+/**
+ * Pure pixel positioner for anchored Liquid Glass popups (unit-testable and clamped inside window).
+ */
+internal fun calculateAnchoredPopupPosition(
+  anchorBounds: IntRect,
+  windowSize: IntSize,
+  popupSize: IntSize,
+  placement: LiuliPopupPlacement,
+  horizontalAlignment: Alignment.Horizontal = Alignment.CenterHorizontally,
+  gapPx: Int = 0,
+  marginPx: Int = 8,
+): IntOffset {
+  val rawX = when (horizontalAlignment) {
+    Alignment.Start -> anchorBounds.left
+    Alignment.End -> anchorBounds.right - popupSize.width
+    else -> anchorBounds.left + (anchorBounds.width - popupSize.width) / 2
+  }
+  val rawY = when (placement) {
+    LiuliPopupPlacement.Below -> anchorBounds.bottom + gapPx
+    LiuliPopupPlacement.OverCenter -> anchorBounds.top + (anchorBounds.height - popupSize.height) / 2
+    LiuliPopupPlacement.OverTopEdge -> anchorBounds.top + gapPx
+    LiuliPopupPlacement.OverBottomEdge -> anchorBounds.bottom - popupSize.height - gapPx
+  }
+  val maxX = (windowSize.width - popupSize.width - marginPx).coerceAtLeast(marginPx)
+  val maxY = (windowSize.height - popupSize.height - marginPx).coerceAtLeast(marginPx)
+  return IntOffset(
+    x = rawX.coerceIn(marginPx, maxX),
+    y = rawY.coerceIn(marginPx, maxY),
+  )
+}
+
+internal class LiuliAnchoredPopupPositionProvider(
+  private val placement: LiuliPopupPlacement,
+  private val horizontalAlignment: Alignment.Horizontal = Alignment.CenterHorizontally,
+  private val gapPx: Int = 0,
+  private val marginPx: Int = 8,
+) : PopupPositionProvider {
+  override fun calculatePosition(
+    anchorBounds: IntRect,
+    windowSize: IntSize,
+    layoutDirection: LayoutDirection,
+    popupContentSize: IntSize,
+  ): IntOffset = calculateAnchoredPopupPosition(
+    anchorBounds = anchorBounds,
+    windowSize = windowSize,
+    popupSize = popupContentSize,
+    placement = placement,
+    horizontalAlignment = horizontalAlignment,
+    gapPx = gapPx,
+    marginPx = marginPx,
+  )
+}
+
+/**
  * Computes staggered arrival progress (`0..1`) for the [index]-th item inside an opening popup.
  * Items wait until the glass body has stretched past the neck (`0.22`) before cascading in.
  */

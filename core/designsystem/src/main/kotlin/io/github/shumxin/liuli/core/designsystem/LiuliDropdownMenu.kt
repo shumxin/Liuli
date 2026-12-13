@@ -1,5 +1,6 @@
 package io.github.shumxin.liuli.core.designsystem
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -9,31 +10,35 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.shumxin.liuli.core.backdrop.LiuliBackdropState
@@ -135,47 +140,71 @@ fun LiuliDropdownMenu(
   trigger: @Composable (open: Boolean, onToggle: () -> Unit) -> Unit,
 ) {
   val colors = LiuliTheme.colors
+  val a11y = LiuliTheme.accessibility
   val density = LocalDensity.current
   val effectiveBackdrop = backdrop ?: LocalLiuliBackdropState.current ?: LocalLiuliWindowBackdropState.current
 
-  var triggerHeightPx by remember { mutableIntStateOf(0) }
+  var popupProgress by remember { mutableFloatStateOf(0f) }
   val opening = LiuliDropdownMenuDefaults.popupOpening(over)
   val gapDp = sideOffset ?: LiuliDropdownMenuDefaults.defaultSideOffset(over)
   val gapPx = with(density) { gapDp.toPx().roundToInt() }
+  val marginPx = with(density) { 8.dp.roundToPx() }
 
-  val popupAlignment = when (over) {
-    LiuliDropdownOver.Center -> Alignment.Center
-    LiuliDropdownOver.Edge -> alignment
-    null -> alignment
+  val placement = when (over) {
+    LiuliDropdownOver.Center -> LiuliPopupPlacement.OverCenter
+    LiuliDropdownOver.Edge -> if (from == LiuliDropdownFrom.Bottom) {
+      LiuliPopupPlacement.OverBottomEdge
+    } else {
+      LiuliPopupPlacement.OverTopEdge
+    }
+    null -> LiuliPopupPlacement.Below
   }
-  val popupOffset = when (over) {
-    LiuliDropdownOver.Center -> IntOffset(0, gapPx)
-    LiuliDropdownOver.Edge -> IntOffset(0, gapPx)
-    null -> IntOffset(0, triggerHeightPx + gapPx)
+  val horizAlign = when (alignment) {
+    Alignment.TopStart, Alignment.CenterStart, Alignment.BottomStart -> Alignment.Start
+    Alignment.TopEnd, Alignment.CenterEnd, Alignment.BottomEnd -> Alignment.End
+    else -> Alignment.CenterHorizontally
+  }
+  val positionProvider = remember(placement, horizAlign, gapPx, marginPx) {
+    LiuliAnchoredPopupPositionProvider(
+      placement = placement,
+      horizontalAlignment = horizAlign,
+      gapPx = gapPx,
+      marginPx = marginPx,
+    )
+  }
+
+  val pivotX = when (horizAlign) {
+    Alignment.Start -> 0.18f
+    Alignment.End -> 0.82f
+    else -> 0.5f
   }
   val transformOrigin = when (over) {
     LiuliDropdownOver.Center -> TransformOrigin(0.5f, 0.5f)
-    LiuliDropdownOver.Edge -> when (alignment) {
-      Alignment.TopStart, Alignment.BottomStart -> TransformOrigin(0.15f, 0f)
-      Alignment.TopEnd, Alignment.BottomEnd -> TransformOrigin(0.85f, 0f)
-      else -> TransformOrigin(0.5f, 0f)
-    }
-    null -> when (alignment) {
-      Alignment.TopStart, Alignment.BottomStart -> TransformOrigin(0.15f, 0f)
-      Alignment.TopEnd, Alignment.BottomEnd -> TransformOrigin(0.85f, 0f)
-      else -> TransformOrigin(0.5f, 0f)
-    }
+    LiuliDropdownOver.Edge -> TransformOrigin(pivotX, if (from == LiuliDropdownFrom.Bottom) 1f else 0f)
+    null -> TransformOrigin(pivotX, 0f)
   }
+
+  val neckTension = if (over == null && !a11y.reduceMotion) resolvePopupNeckTension(popupProgress) else 0f
+  val recoilDipPx = with(density) { 4.dp.toPx() }
+  val throwPx = with(density) { 10.dp.toPx() }
 
   Box(modifier = modifier) {
     Box(
-      modifier = Modifier
-        .onSizeChanged { triggerHeightPx = it.height }
-        .graphicsLayer {
-          // When unfolding directly over the trigger (`over != null`), hide the trigger body
-          // while the menu is out so it feels like one body of glass morphing.
-          alpha = if (over != null && expanded) 0f else 1f
-        },
+      modifier = Modifier.graphicsLayer {
+        if (over != null) {
+          // Smoothly melt trigger into the morphing panel on open and reappear cleanly on close
+          alpha = (1f - popupProgress * 3.2f).coerceIn(0f, 1f)
+          val dir = if (from == LiuliDropdownFrom.Bottom) -1f else 1f
+          translationY = popupProgress * throwPx * dir
+          val s = 1f + popupProgress * 0.08f
+          scaleX = s
+          scaleY = s
+        } else {
+          translationY = neckTension * recoilDipPx
+          scaleX = 1f + neckTension * 0.025f
+          scaleY = 1f - neckTension * 0.04f
+        }
+      },
     ) {
       trigger(expanded) { onExpandedChange(!expanded) }
     }
@@ -184,13 +213,13 @@ fun LiuliDropdownMenu(
       expanded = expanded && entries.isNotEmpty(),
       onDismissRequest = { onExpandedChange(false) },
       opening = opening,
-      alignment = popupAlignment,
-      offset = popupOffset,
+      popupPositionProvider = positionProvider,
       transformOrigin = transformOrigin,
       cornerRadius = LiuliDropdownMenuDefaults.CornerRadius,
       quick = quick,
       morphFromBottom = from == LiuliDropdownFrom.Bottom,
       backdrop = effectiveBackdrop,
+      onProgressChange = { popupProgress = it },
     ) { openProgress ->
       val textPrimary = if (colors.isDark) Color.White else Color(0xFF171717)
       val destructiveColor = if (colors.isDark) {
@@ -208,10 +237,19 @@ fun LiuliDropdownMenu(
           .padding(LiuliDropdownMenuDefaults.ContainerPadding),
       ) {
         entries.forEachIndexed { index, entry ->
-          val itemT = if (staggerEnabled) popupStaggerProgress(openProgress, index) else openProgress
+          val itemT = if (staggerEnabled) {
+            popupStaggerProgress(openProgress, index)
+          } else {
+            ((openProgress - 0.14f) / 0.62f).coerceIn(0f, 1f)
+          }
           val itemModifier = Modifier.graphicsLayer {
             alpha = itemT
             translationY = if (staggerEnabled) (1f - itemT) * -6f else 0f
+            if (!staggerEnabled) {
+              val s = 0.94f + 0.06f * itemT
+              scaleX = s
+              scaleY = s
+            }
           }
 
           when (entry) {
@@ -297,26 +335,48 @@ fun LiuliDropdownMenuTrigger(
 ) {
   val colors = LiuliTheme.colors
   val tint = if (colors.isDark) Color.White else Color(0xFF171717)
+  val style = resolveLiuliButtonStyle(
+    material = LiuliButtonMaterial.Clear,
+    tint = 0.6f,
+    borderColor = if (colors.isDark) Color.White.copy(alpha = 0.15f) else Color.Black.copy(alpha = 0.10f),
+    enabled = enabled,
+  )
   LiuliButton(
-    text = label,
     onClick = onClick,
     modifier = modifier,
-    material = LiuliButtonMaterial.Clear,
     size = size,
-    tint = 0.6f,
+    style = style,
     enabled = enabled,
     backdrop = backdrop,
-    icon = trailingGlyph?.let { glyph ->
-      {
-        BasicText(
-          text = glyph,
-          style = TextStyle(
-            color = tint.copy(alpha = 0.60f),
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-          ),
-        )
+  ) {
+    Row(
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      BasicText(
+        text = label,
+        maxLines = 1,
+        style = TextStyle(
+          color = tint,
+          fontSize = size.fontSize,
+          fontWeight = FontWeight.SemiBold,
+        ),
+      )
+      if (trailingGlyph != null) {
+        Box(modifier = Modifier.size(14.dp), contentAlignment = Alignment.Center) {
+          Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = this.size.width
+            val h = this.size.height
+            val sw = this.size.minDimension * 0.15f
+            val path = Path().apply {
+              moveTo(w * 0.20f, h * 0.36f)
+              lineTo(w * 0.50f, h * 0.66f)
+              lineTo(w * 0.80f, h * 0.36f)
+            }
+            drawPath(path, tint.copy(alpha = 0.62f), style = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+          }
+        }
       }
-    },
-  )
+    }
+  }
 }

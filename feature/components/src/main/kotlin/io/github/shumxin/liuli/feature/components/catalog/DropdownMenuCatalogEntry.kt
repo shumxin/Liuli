@@ -1,21 +1,29 @@
 package io.github.shumxin.liuli.feature.components.catalog
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.shumxin.liuli.core.designsystem.LiuliButtonGroup
 import io.github.shumxin.liuli.core.designsystem.LiuliButtonGroupItem
 import io.github.shumxin.liuli.core.designsystem.LiuliButtonGroupSize
@@ -26,7 +34,6 @@ import io.github.shumxin.liuli.core.designsystem.LiuliDropdownFrom
 import io.github.shumxin.liuli.core.designsystem.LiuliDropdownMenu
 import io.github.shumxin.liuli.core.designsystem.LiuliDropdownMenuTrigger
 import io.github.shumxin.liuli.core.designsystem.LiuliDropdownOver
-import io.github.shumxin.liuli.core.designsystem.LiuliTheme
 import io.github.shumxin.liuli.core.designsystem.LiuliToastKind
 import io.github.shumxin.liuli.feature.components.LiuliComponentCategory
 import io.github.shumxin.liuli.feature.components.LiuliComponentSpec
@@ -67,24 +74,25 @@ internal fun dropdownMenuCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
       LiuliDropdownMenu(
         expanded = open,
         onExpandedChange = { open = it },
+        over = LiuliDropdownOver.Center,
         entries = listOf(
-          LiuliDropdownEntry.Action("rename", "Rename", glyph = "✎") {
+          LiuliDropdownEntry.Action("rename", "Rename", leadingIcon = { DropdownPencilIcon(it) }) {
             ctx.onShowToast("Rename", LiuliToastKind.Info)
           },
-          LiuliDropdownEntry.Action("duplicate", "Duplicate", glyph = "⧉") {
+          LiuliDropdownEntry.Action("duplicate", "Duplicate", leadingIcon = { DropdownDuplicateIcon(it) }) {
             ctx.onShowToast("Duplicate", LiuliToastKind.Info)
           },
-          LiuliDropdownEntry.Action("share", "Share", glyph = "↗") {
+          LiuliDropdownEntry.Action("share", "Share", leadingIcon = { DropdownShareIcon(it) }) {
             ctx.onShowToast("Share", LiuliToastKind.Success)
           },
           LiuliDropdownEntry.Separator,
-          LiuliDropdownEntry.Action("delete", "Delete", glyph = "⌫", destructive = true) {
+          LiuliDropdownEntry.Action("delete", "Delete", leadingIcon = { DropdownTrashIcon(it) }, destructive = true) {
             ctx.onShowToast("Deleted", LiuliToastKind.Error)
           },
         ),
       ) { _, onToggle ->
         LiuliDropdownMenuTrigger(
-          label = "Actions",
+          label = "Options",
           size = LiuliButtonSize.Lg,
           onClick = onToggle,
         )
@@ -94,10 +102,10 @@ internal fun dropdownMenuCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
   detailContent = { ctx ->
     var stage by remember { mutableStateOf(LiuliStageBackdrop.Grid) }
     var heroOpen by remember { mutableStateOf(false) }
-    var openingMode by remember { mutableStateOf("Stretch") }
+    var openingMode by remember { mutableStateOf("Over Center") }
     var fromMode by remember { mutableStateOf(LiuliDropdownFrom.Top) }
     var quickTempo by remember { mutableStateOf(false) }
-    var lastAction by remember { mutableStateOf("Tap Actions to open") }
+    var lastAction by remember { mutableStateOf("Tap Options to open") }
 
     val selectedOver = when (openingMode) {
       "Over Center" -> LiuliDropdownOver.Center
@@ -117,27 +125,27 @@ internal fun dropdownMenuCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
         from = fromMode,
         quick = quickTempo,
         entries = listOf(
-          LiuliDropdownEntry.Action("rename", "Rename", glyph = "✎") {
+          LiuliDropdownEntry.Action("rename", "Rename", leadingIcon = { DropdownPencilIcon(it) }) {
             lastAction = "Ran Rename"
             ctx.onShowToast("Rename", LiuliToastKind.Info)
           },
-          LiuliDropdownEntry.Action("duplicate", "Duplicate", glyph = "⧉") {
+          LiuliDropdownEntry.Action("duplicate", "Duplicate", leadingIcon = { DropdownDuplicateIcon(it) }) {
             lastAction = "Ran Duplicate"
             ctx.onShowToast("Duplicate", LiuliToastKind.Info)
           },
-          LiuliDropdownEntry.Action("share", "Share", glyph = "↗") {
+          LiuliDropdownEntry.Action("share", "Share", leadingIcon = { DropdownShareIcon(it) }) {
             lastAction = "Ran Share"
             ctx.onShowToast("Share", LiuliToastKind.Success)
           },
           LiuliDropdownEntry.Separator,
-          LiuliDropdownEntry.Action("delete", "Delete", glyph = "⌫", destructive = true) {
+          LiuliDropdownEntry.Action("delete", "Delete", leadingIcon = { DropdownTrashIcon(it) }, destructive = true) {
             lastAction = "Ran Delete"
             ctx.onShowToast("Deleted", LiuliToastKind.Error)
           },
         ),
       ) { _, onToggle ->
         LiuliDropdownMenuTrigger(
-          label = "Actions",
+          label = "Options",
           size = LiuliButtonSize.Lg,
           onClick = onToggle,
         )
@@ -175,7 +183,6 @@ internal fun dropdownMenuCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
       subtitle = "Wrap the toolbar's More (•••) group with over = Center so the menu unfolds directly around it.",
     ) {
       var groupOpen by remember { mutableStateOf(false) }
-      val colors = LiuliTheme.colors
 
       LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Grid, minHeight = 196.dp) {
         Column(
@@ -194,9 +201,7 @@ internal fun dropdownMenuCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
               contentColor = Color.White,
             ) {
               LiuliButtonGroupItem(
-                icon = { tint ->
-                  BasicText("←", style = TextStyle(color = tint, fontSize = 16.sp, fontWeight = FontWeight.SemiBold))
-                },
+                icon = { tint -> DropdownBackArrowIcon(tint) },
                 contentDescription = "Back",
                 onClick = { ctx.onShowToast("Back", LiuliToastKind.Info) },
               )
@@ -229,26 +234,24 @@ internal fun dropdownMenuCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
               over = LiuliDropdownOver.Center,
               alignment = Alignment.TopEnd,
               entries = listOf(
-                LiuliDropdownEntry.Action("read", "Mark as read", glyph = "✉") {
+                LiuliDropdownEntry.Action("read", "Mark as read", leadingIcon = { DropdownMailIcon(it) }) {
                   ctx.onShowToast("Marked as read", LiuliToastKind.Info)
                 },
-                LiuliDropdownEntry.Action("label", "Add label", glyph = "⚑") {
+                LiuliDropdownEntry.Action("label", "Add label", leadingIcon = { DropdownTagIcon(it) }) {
                   ctx.onShowToast("Label added", LiuliToastKind.Info)
                 },
-                LiuliDropdownEntry.Action("mute", "Mute thread", glyph = "🔕") {
+                LiuliDropdownEntry.Action("mute", "Mute thread", leadingIcon = { DropdownMuteIcon(it) }) {
                   ctx.onShowToast("Thread muted", LiuliToastKind.Info)
                 },
                 LiuliDropdownEntry.Separator,
-                LiuliDropdownEntry.Action("delete", "Delete", glyph = "⌫", destructive = true) {
+                LiuliDropdownEntry.Action("delete", "Delete", leadingIcon = { DropdownTrashIcon(it) }, destructive = true) {
                   ctx.onShowToast("Thread deleted", LiuliToastKind.Error)
                 },
               ),
             ) { _, onToggle ->
               LiuliButtonGroup(size = LiuliButtonGroupSize.Md) {
                 LiuliButtonGroupItem(
-                  icon = { tint ->
-                    BasicText("•••", style = TextStyle(color = tint, fontSize = 14.sp, fontWeight = FontWeight.Bold))
-                  },
+                  icon = { tint -> DropdownEllipsisIcon(tint) },
                   contentDescription = "More",
                   onClick = onToggle,
                 )
@@ -260,3 +263,223 @@ internal fun dropdownMenuCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
     }
   },
 )
+
+@Composable
+private fun DropdownPencilIcon(tint: Color) {
+  Box(modifier = Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+      val sw = size.minDimension * 0.11f
+      val stroke = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+      val body = Path().apply {
+        moveTo(size.width * 0.68f, size.height * 0.16f)
+        lineTo(size.width * 0.84f, size.height * 0.32f)
+        lineTo(size.width * 0.34f, size.height * 0.82f)
+        lineTo(size.width * 0.14f, size.height * 0.86f)
+        lineTo(size.width * 0.18f, size.height * 0.66f)
+        close()
+      }
+      drawPath(body, tint, style = stroke)
+      drawLine(
+        color = tint,
+        start = Offset(size.width * 0.56f, size.height * 0.28f),
+        end = Offset(size.width * 0.72f, size.height * 0.44f),
+        strokeWidth = sw,
+        cap = StrokeCap.Round,
+      )
+    }
+  }
+}
+
+@Composable
+private fun DropdownDuplicateIcon(tint: Color) {
+  Box(modifier = Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+      val sw = size.minDimension * 0.11f
+      val stroke = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+      val r = CornerRadius(size.minDimension * 0.14f)
+      // Front card
+      drawRoundRect(
+        color = tint,
+        topLeft = Offset(size.width * 0.34f, size.height * 0.34f),
+        size = Size(size.width * 0.50f, size.height * 0.50f),
+        cornerRadius = r,
+        style = stroke,
+      )
+      // Back card top/left L-bracket
+      val back = Path().apply {
+        moveTo(size.width * 0.34f, size.height * 0.66f)
+        lineTo(size.width * 0.22f, size.height * 0.66f)
+        quadraticTo(size.width * 0.16f, size.height * 0.66f, size.width * 0.16f, size.height * 0.60f)
+        lineTo(size.width * 0.16f, size.height * 0.22f)
+        quadraticTo(size.width * 0.16f, size.height * 0.16f, size.width * 0.22f, size.height * 0.16f)
+        lineTo(size.width * 0.60f, size.height * 0.16f)
+        quadraticTo(size.width * 0.66f, size.height * 0.16f, size.width * 0.66f, size.height * 0.22f)
+        lineTo(size.width * 0.66f, size.height * 0.34f)
+      }
+      drawPath(back, tint, style = stroke)
+    }
+  }
+}
+
+@Composable
+private fun DropdownShareIcon(tint: Color) {
+  Box(modifier = Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+      val sw = size.minDimension * 0.11f
+      val stroke = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+      // Upward arrow
+      drawLine(
+        color = tint,
+        start = Offset(size.width * 0.50f, size.height * 0.62f),
+        end = Offset(size.width * 0.50f, size.height * 0.16f),
+        strokeWidth = sw,
+        cap = StrokeCap.Round,
+      )
+      val head = Path().apply {
+        moveTo(size.width * 0.32f, size.height * 0.34f)
+        lineTo(size.width * 0.50f, size.height * 0.16f)
+        lineTo(size.width * 0.68f, size.height * 0.34f)
+      }
+      drawPath(head, tint, style = stroke)
+      // Open tray
+      val tray = Path().apply {
+        moveTo(size.width * 0.20f, size.height * 0.52f)
+        lineTo(size.width * 0.20f, size.height * 0.78f)
+        quadraticTo(size.width * 0.20f, size.height * 0.84f, size.width * 0.26f, size.height * 0.84f)
+        lineTo(size.width * 0.74f, size.height * 0.84f)
+        quadraticTo(size.width * 0.80f, size.height * 0.84f, size.width * 0.80f, size.height * 0.78f)
+        lineTo(size.width * 0.80f, size.height * 0.52f)
+      }
+      drawPath(tray, tint, style = stroke)
+    }
+  }
+}
+
+@Composable
+private fun DropdownTrashIcon(tint: Color) {
+  Box(modifier = Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+      val sw = size.minDimension * 0.11f
+      val stroke = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+      // Lid
+      drawLine(
+        color = tint,
+        start = Offset(size.width * 0.18f, size.height * 0.28f),
+        end = Offset(size.width * 0.82f, size.height * 0.28f),
+        strokeWidth = sw,
+        cap = StrokeCap.Round,
+      )
+      val handle = Path().apply {
+        moveTo(size.width * 0.38f, size.height * 0.28f)
+        lineTo(size.width * 0.38f, size.height * 0.18f)
+        lineTo(size.width * 0.62f, size.height * 0.18f)
+        lineTo(size.width * 0.62f, size.height * 0.28f)
+      }
+      drawPath(handle, tint, style = stroke)
+      // Can body
+      val can = Path().apply {
+        moveTo(size.width * 0.26f, size.height * 0.28f)
+        lineTo(size.width * 0.30f, size.height * 0.80f)
+        quadraticTo(size.width * 0.31f, size.height * 0.86f, size.width * 0.37f, size.height * 0.86f)
+        lineTo(size.width * 0.63f, size.height * 0.86f)
+        quadraticTo(size.width * 0.69f, size.height * 0.86f, size.width * 0.70f, size.height * 0.80f)
+        lineTo(size.width * 0.74f, size.height * 0.28f)
+      }
+      drawPath(can, tint, style = stroke)
+      drawLine(tint, Offset(size.width * 0.43f, size.height * 0.44f), Offset(size.width * 0.43f, size.height * 0.70f), sw, StrokeCap.Round)
+      drawLine(tint, Offset(size.width * 0.57f, size.height * 0.44f), Offset(size.width * 0.57f, size.height * 0.70f), sw, StrokeCap.Round)
+    }
+  }
+}
+
+@Composable
+private fun DropdownBackArrowIcon(tint: Color) {
+  Box(modifier = Modifier.size(18.dp), contentAlignment = Alignment.Center) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+      val sw = size.minDimension * 0.11f
+      val stroke = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+      drawLine(tint, Offset(size.width * 0.78f, size.height * 0.50f), Offset(size.width * 0.24f, size.height * 0.50f), sw, StrokeCap.Round)
+      val head = Path().apply {
+        moveTo(size.width * 0.46f, size.height * 0.26f)
+        lineTo(size.width * 0.22f, size.height * 0.50f)
+        lineTo(size.width * 0.46f, size.height * 0.74f)
+      }
+      drawPath(head, tint, style = stroke)
+    }
+  }
+}
+
+@Composable
+private fun DropdownEllipsisIcon(tint: Color) {
+  Box(modifier = Modifier.size(18.dp), contentAlignment = Alignment.Center) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+      val r = size.minDimension * 0.085f
+      val cy = size.height * 0.50f
+      drawCircle(tint, radius = r, center = Offset(size.width * 0.22f, cy))
+      drawCircle(tint, radius = r, center = Offset(size.width * 0.50f, cy))
+      drawCircle(tint, radius = r, center = Offset(size.width * 0.78f, cy))
+    }
+  }
+}
+
+@Composable
+private fun DropdownMailIcon(tint: Color) {
+  Box(modifier = Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+      val sw = size.minDimension * 0.11f
+      val stroke = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+      drawRoundRect(
+        color = tint,
+        topLeft = Offset(size.width * 0.14f, size.height * 0.24f),
+        size = Size(size.width * 0.72f, size.height * 0.52f),
+        cornerRadius = CornerRadius(size.minDimension * 0.12f),
+        style = stroke,
+      )
+      val flap = Path().apply {
+        moveTo(size.width * 0.18f, size.height * 0.30f)
+        lineTo(size.width * 0.50f, size.height * 0.54f)
+        lineTo(size.width * 0.82f, size.height * 0.30f)
+      }
+      drawPath(flap, tint, style = stroke)
+    }
+  }
+}
+
+@Composable
+private fun DropdownTagIcon(tint: Color) {
+  Box(modifier = Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+      val sw = size.minDimension * 0.11f
+      val stroke = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+      val tag = Path().apply {
+        moveTo(size.width * 0.18f, size.height * 0.18f)
+        lineTo(size.width * 0.48f, size.height * 0.18f)
+        lineTo(size.width * 0.84f, size.height * 0.54f)
+        lineTo(size.width * 0.54f, size.height * 0.84f)
+        lineTo(size.width * 0.18f, size.height * 0.48f)
+        close()
+      }
+      drawPath(tag, tint, style = stroke)
+      drawCircle(tint, radius = size.minDimension * 0.065f, center = Offset(size.width * 0.34f, size.height * 0.34f))
+    }
+  }
+}
+
+@Composable
+private fun DropdownMuteIcon(tint: Color) {
+  Box(modifier = Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+      val sw = size.minDimension * 0.11f
+      val stroke = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+      val bell = Path().apply {
+        moveTo(size.width * 0.24f, size.height * 0.68f)
+        lineTo(size.width * 0.76f, size.height * 0.68f)
+        lineTo(size.width * 0.70f, size.height * 0.46f)
+        cubicTo(size.width * 0.70f, size.height * 0.24f, size.width * 0.30f, size.height * 0.24f, size.width * 0.30f, size.height * 0.46f)
+        close()
+      }
+      drawPath(bell, tint, style = stroke)
+      drawLine(tint, Offset(size.width * 0.18f, size.height * 0.18f), Offset(size.width * 0.82f, size.height * 0.82f), sw, StrokeCap.Round)
+    }
+  }
+}
