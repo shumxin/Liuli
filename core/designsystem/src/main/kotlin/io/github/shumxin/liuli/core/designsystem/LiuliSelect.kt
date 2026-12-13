@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -90,8 +91,11 @@ fun <T> LiuliSelect(
   val interactiveState = rememberLiuliInteractiveState()
 
   var expanded by remember { mutableStateOf(false) }
+  var popupProgress by remember { mutableFloatStateOf(0f) }
   var triggerWidthPx by remember { mutableIntStateOf(0) }
   var triggerHeightPx by remember { mutableIntStateOf(0) }
+  val neckTension = if (a11y.reduceMotion) 0f else resolvePopupNeckTension(popupProgress)
+  val recoilDipPx = with(density) { 4.dp.toPx() }
 
   val selectedOption = remember(options, value) {
     options.firstOrNull { it.value == value }
@@ -133,6 +137,11 @@ fun <T> LiuliSelect(
           .fillMaxWidth()
           .height(48.dp)
           .alpha(if (enabled) 1f else 0.40f)
+          .graphicsLayer {
+            translationY = neckTension * recoilDipPx
+            scaleX = 1f + neckTension * 0.025f
+            scaleY = 1f - neckTension * 0.04f
+          }
           .onSizeChanged {
             triggerWidthPx = it.width
             triggerHeightPx = it.height
@@ -174,7 +183,7 @@ fun <T> LiuliSelect(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             style = TextStyle(
-              color = if (selectedOption != null) colors.inkPrimary else colors.inkSecondary,
+              color = colors.inkPrimary,
               fontSize = 15.sp,
               fontWeight = FontWeight.Medium,
             ),
@@ -200,10 +209,11 @@ fun <T> LiuliSelect(
         cornerRadius = 24.dp,
         quick = quick,
         backdrop = backdrop,
+        onProgressChange = { popupProgress = it },
         modifier = Modifier.width(matchWidthDp),
       ) { openProgress ->
         val itemShape = remember { ContinuousRoundedCornerShape(concentricRadius(24.dp, 6.dp)) }
-        val selectedBg = if (colors.isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.07f)
+        val selectedBg = if (colors.isDark) Color.White.copy(alpha = 0.13f) else Color.Black.copy(alpha = 0.065f)
 
         Column(
           modifier = Modifier
@@ -256,7 +266,7 @@ fun <T> LiuliSelect(
               )
               if (isSelected) {
                 Box(modifier = Modifier.size(15.dp)) {
-                  SelectCheckIcon(tint = colors.accentBlue)
+                  SelectCheckIcon(tint = colors.inkPrimary)
                 }
               }
             }
