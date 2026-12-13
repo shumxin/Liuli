@@ -39,9 +39,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -60,8 +64,10 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -183,6 +189,11 @@ internal fun clampLensGoal(
     val maxX = boxes.values.maxOf { it.cx }
     TabOptionBox(cx = x.coerceIn(minX, maxX), cy = near.cy, width = near.width, height = near.height)
   }
+}
+
+internal fun tabsSmoothstep(edge0: Float, edge1: Float, x: Float): Float {
+  val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+  return t * t * (3f - 2f * t)
 }
 
 /**
@@ -464,21 +475,29 @@ fun <T> LiuliTabs(
     null
   }
 
+  val frost = (1f - pressClamped).coerceIn(0f, 1f)
+  val frontLabelAlpha = when {
+    !drawLens -> 0f
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU -> budScale.coerceIn(0f, 1f)
+    else -> tabsSmoothstep(0.04f, 0.40f, frost) * budScale.coerceIn(0f, 1f)
+  }
+
   // Outer Layout reports exact track bounds while allowing visual overflow for the swollen lens
   Layout(
     modifier = modifier.selectableGroup(),
     content = {
-      Box(
-        modifier = Modifier
-          .onSizeChanged { hostLayerSize = it }
-          .graphicsLayer {
-            clip = false
-            if (agslRenderEffect != null) {
-              renderEffect = agslRenderEffect
+      Box {
+        Box(
+          modifier = Modifier
+            .onSizeChanged { hostLayerSize = it }
+            .graphicsLayer {
+              clip = false
+              if (agslRenderEffect != null) {
+                renderEffect = agslRenderEffect
+              }
             }
-          }
-          .padding(start = padXDp, end = padXDp, top = padTopDp, bottom = padBottomDp),
-      ) {
+            .padding(start = padXDp, end = padXDp, top = padTopDp, bottom = padBottomDp),
+        ) {
         // Track container
         Box(
           modifier = Modifier
@@ -702,28 +721,137 @@ fun <T> LiuliTabs(
             val top = lensCenterY - padTopPx - swollenHalfH
             val lensSize = Size(swollenHalfW * 2f, swollenHalfH * 2f)
             val corner = CornerRadius(lensRadiusPx, lensRadiusPx)
-            val fillAlpha = ((1f - pressClamped) * 0.72f + 0.16f) * budScale.coerceIn(0f, 1f)
+            val fillAlpha = (tabsSmoothstep(0.06f, 0.92f, frost) * 0.84f + 0.16f) * budScale.coerceIn(0f, 1f)
             drawRoundRect(
               color = resolvedHighlightColor.copy(alpha = fillAlpha),
               topLeft = Offset(left, top),
               size = lensSize,
               cornerRadius = corner,
             )
-            drawRoundRect(
-              brush = Brush.linearGradient(
-                colors = listOf(
-                  Color.White.copy(alpha = 0.78f * budScale.coerceIn(0f, 1f)),
-                  Color.White.copy(alpha = 0.18f * budScale.coerceIn(0f, 1f)),
-                  Color.White.copy(alpha = 0.50f * budScale.coerceIn(0f, 1f)),
+            val rimAlpha = pressClamped * budScale.coerceIn(0f, 1f)
+            if (rimAlpha > 0.01f) {
+              drawRoundRect(
+                brush = Brush.linearGradient(
+                  colors = listOf(
+                    Color.White.copy(alpha = 0.78f * rimAlpha),
+                    Color.White.copy(alpha = 0.18f * rimAlpha),
+                    Color.White.copy(alpha = 0.50f * rimAlpha),
+                  ),
+                  start = Offset(left, top),
+                  end = Offset(left + lensSize.width, top + lensSize.height),
                 ),
-                start = Offset(left, top),
-                end = Offset(left + lensSize.width, top + lensSize.height),
-              ),
-              topLeft = Offset(left, top),
-              size = lensSize,
-              cornerRadius = corner,
-              style = Stroke(width = 1.5f),
-            )
+                topLeft = Offset(left, top),
+                size = lensSize,
+                cornerRadius = corner,
+                style = Stroke(width = 1.5f),
+              )
+            }
+          }
+        }
+        }
+
+        // Crisp foreground label overlay clipped strictly to the settling lens pill so text never
+        // washes out behind the solidifying highlight pill (matches glass-lens.tsx front layer).
+        if (frontLabelAlpha > 0.01f && hostLayerSize.width > 0 && hostLayerSize.height > 0) {
+          val lensClipShape = remember(lensCenterX, lensCenterY, swollenHalfW, swollenHalfH, lensRadiusPx) {
+            object : Shape {
+              override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+                return Outline.Rounded(
+                  RoundRect(
+                    left = lensCenterX - swollenHalfW,
+                    top = lensCenterY - swollenHalfH,
+                    right = lensCenterX + swollenHalfW,
+                    bottom = lensCenterY + swollenHalfH,
+                    cornerRadius = CornerRadius(lensRadiusPx, lensRadiusPx),
+                  )
+                )
+              }
+            }
+          }
+          val magScale = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            1f + 0.12f * pressClamped
+          } else {
+            1f
+          }
+          Box(
+            modifier = Modifier
+              .matchParentSize()
+              .graphicsLayer {
+                clip = true
+                shape = lensClipShape
+                alpha = frontLabelAlpha
+              },
+          ) {
+            Box(
+              modifier = Modifier
+                .matchParentSize()
+                .graphicsLayer {
+                  scaleX = magScale
+                  scaleY = magScale
+                  transformOrigin = TransformOrigin(
+                    pivotFractionX = (lensCenterX / hostLayerSize.width.coerceAtLeast(1)).coerceIn(0f, 1f),
+                    pivotFractionY = (lensCenterY / hostLayerSize.height.coerceAtLeast(1)).coerceIn(0f, 1f),
+                  )
+                }
+                .padding(start = padXDp, end = padXDp, top = padTopDp, bottom = padBottomDp)
+                .padding(4.dp),
+            ) {
+              val frontItem: @Composable (LiuliTabOption<T>, Modifier) -> Unit = { option, itemMod ->
+                Box(
+                  modifier = itemMod.height(size.itemHeight),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  Row(
+                    modifier = Modifier.padding(horizontal = size.horizontalPadding),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(size.iconGap),
+                  ) {
+                    if (option.icon != null) {
+                      Box(
+                        modifier = Modifier.size(size.iconSize),
+                        contentAlignment = Alignment.Center,
+                      ) {
+                        option.icon.invoke(resolvedSelectedColor)
+                      }
+                    }
+                    if (!option.label.isNullOrEmpty()) {
+                      BasicText(
+                        text = option.label,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = TextStyle(
+                          color = resolvedSelectedColor,
+                          fontSize = size.fontSize,
+                          fontWeight = FontWeight.SemiBold,
+                        ),
+                      )
+                    }
+                  }
+                }
+              }
+
+              if (isVertical) {
+                Column(
+                  modifier = Modifier.width(IntrinsicSize.Max),
+                  verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                  options.forEach { option ->
+                    frontItem(option, Modifier.fillMaxWidth())
+                  }
+                }
+              } else {
+                Row(
+                  modifier = if (equalWidth) Modifier.fillMaxWidth() else Modifier,
+                  horizontalArrangement = Arrangement.spacedBy(4.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  options.forEach { option ->
+                    val mod = if (equalWidth) Modifier.weight(1f) else Modifier
+                    frontItem(option, mod)
+                  }
+                }
+              }
+            }
           }
         }
       }

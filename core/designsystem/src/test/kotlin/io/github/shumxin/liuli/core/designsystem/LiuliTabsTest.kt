@@ -48,4 +48,12 @@ class LiuliTabsTest {
     assertEquals(40f, clampedLeft.cx, 1e-3f)
     assertEquals(220f, clampedRight.cx, 1e-3f)
   }
+
+  @Test
+  fun tabsSmoothstep_clampsAndRampsMonotonically() {
+    assertEquals(0f, tabsSmoothstep(0.04f, 0.40f, 0f), 1e-5f)
+    assertEquals(0.5f, tabsSmoothstep(0.04f, 0.40f, 0.22f), 1e-4f)
+    assertEquals(1f, tabsSmoothstep(0.04f, 0.40f, 0.40f), 1e-5f)
+    assertEquals(1f, tabsSmoothstep(0.04f, 0.40f, 1.0f), 1e-5f)
+  }
 }

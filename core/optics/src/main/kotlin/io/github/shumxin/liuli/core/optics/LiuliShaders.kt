@@ -818,7 +818,7 @@ object LiuliShaders {
         float sDist = sdRoundedRect(p - float2(0.0, shadowOffset), lensHalfSize * 0.96, r);
         float soft = max(lensHalfSize.y * 0.52, 6.0);
         float falloff = fastGauss(max(sDist, 0.0) / soft);
-        float shAlpha = (isDark > 0.5 ? 0.30 : 0.16) * mix(0.4, 1.0, pc) * strength * falloff;
+        float shAlpha = (isDark > 0.5 ? 0.30 : 0.16) * pc * strength * falloff;
         if (shAlpha <= 0.003) {
           return base;
         }
@@ -853,14 +853,17 @@ object LiuliShaders {
         refrSample = half4(cR.r, cG.g, cB.b, cG.a);
       }
 
-      // Composite refracted premultiplied content over luminous glass body
-      half3 bodyBase = (isDark > 0.5) ? half3(0.16, 0.18, 0.23) : half3(0.95, 0.96, 0.98);
+      // Composite refracted premultiplied content over luminous glass base
+      half3 bodyBase = (isDark > 0.5) ? half3(0.16, 0.18, 0.23) : half3(1.0, 1.0, 1.0);
       half3 glassRgb = refrSample.rgb + bodyBase * (half(1.0) - refrSample.a);
 
-      // Blend from resting frosted pill (frost = 1 - pc) to clear magnifying crystal (pc = 1)
-      float frost = (1.0 - pc) * 0.78;
-      half3 frostedPill = mix(highlightColor.rgb, glassRgb, half(0.28));
-      glassRgb = mix(glassRgb, frostedPill, half(frost));
+      // Smoothly solidify the lens body from clear refracting crystal (pc = 1) into the exact
+      // resting `highlightColor` pill (pc = 0 -> 100% highlightColor, zero grey-to-white snap).
+      // Crisp selected-color labels composite on top in the foreground overlay as frost rises.
+      float frost = clamp(1.0 - pc, 0.0, 1.0);
+      float ff = smoothstep(0.06, 0.92, frost);
+      float frostFill = ff * ff * (2.0 - ff);
+      glassRgb = mix(glassRgb, highlightColor.rgb, half(frostFill));
 
       // Subtle cool upper-dome top reflection
       float ny = p.y / max(lensHalfSize.y, 1.0);
@@ -893,17 +896,12 @@ object LiuliShaders {
       float key = max(dot(outN, float2(-0.7071, -0.7071)), 0.0);
       float fill = max(dot(outN, float2(0.7071, 0.7071)), 0.0);
       float rimLit = (0.28 + 0.72 * max(key, 0.62 * fill)) * max(rimLine, 0.46 * glowBand);
-      float rimGain = mix(0.22, (isDark > 0.5 ? 0.62 : 0.92), pc) + landingGlow * 0.35;
+      float rimGain = (isDark > 0.5 ? 0.62 : 0.92) * pc + landingGlow * 0.28;
       glassRgb = mix(glassRgb, half3(1.0), clamp(half(rimLit * rimGain), half(0.0), half(0.92)));
 
       // Warm bottom caustic highlight
       float caustic = clamp(outN.y, 0.0, 1.0) * glowBand * 0.10 * pc;
       glassRgb = clamp(glassRgb + half3(1.0, 0.97, 0.90) * half(caustic), half3(0.0), half3(1.0));
-
-      // Subtle landing interior lift
-      if (landingGlow > 0.005) {
-        glassRgb = mix(glassRgb, half3(1.0), half(landingGlow * (isDark > 0.5 ? 0.12 : 0.20)));
-      }
 
       half4 lensPremul = half4(glassRgb, half(1.0));
       return mix(base, lensPremul, mask);
