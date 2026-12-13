@@ -424,6 +424,13 @@ fun <T> LiuliTabs(
   val itemShape = ContinuousRoundedCornerShape.Capsule
   val touchSlopPx = with(density) { 4.dp.toPx() }
 
+  val pendingTravel = !a11y.reduceMotion &&
+    !lensActive &&
+    selectedIndex != lastSyncedIndex &&
+    optionBoxes[lastSyncedIndex] != null &&
+    optionBoxes[selectedIndex] != null
+  val displaySelectedIndex = if (pendingTravel) lastSyncedIndex else selectedIndex
+
   // Resting highlight fades smoothly only when glass buds apart on another option;
   // during normal travel/landing handoff it switches synchronously on the exact same frame as
   // `lensActive` (avoiding `animateFloatAsState`'s 1-frame coroutine lag & 140ms fade-in flicker).
@@ -596,22 +603,29 @@ fun <T> LiuliTabs(
                 dragPos = null
 
                 if (pointerUp) {
-                  if (moved && finalDrag != null) {
-                    val nearIdx = findNearestTabIndex(finalDrag.x, finalDrag.y, optionBoxes, isVertical)
-                    if (nearIdx != null && nearIdx != currentSelectedIndex && nearIdx in currentOptions.indices) {
-                      isApart = false
-                      currentOnValueChange(currentOptions[nearIdx].value)
-                    } else {
-                      isApart = false
-                    }
+                  val targetIdx = if (moved && finalDrag != null) {
+                    findNearestTabIndex(finalDrag.x, finalDrag.y, optionBoxes, isVertical)
                   } else {
-                    val releaseIdx = findNearestTabIndex(lastLocal.x, lastLocal.y, optionBoxes, isVertical) ?: hitIdx
-                    if (releaseIdx != currentSelectedIndex && releaseIdx in currentOptions.indices) {
-                      isApart = false
-                      currentOnValueChange(currentOptions[releaseIdx].value)
-                    } else if (isApart) {
-                      isLeaving = true
+                    findNearestTabIndex(lastLocal.x, lastLocal.y, optionBoxes, isVertical) ?: hitIdx
+                  }
+                  if (targetIdx != null && targetIdx != currentSelectedIndex && targetIdx in currentOptions.indices) {
+                    // Activate the traveling lens synchronously BEFORE `onValueChange` so the
+                    // destination tab never flashes its solid resting pill for 1 frame before
+                    // `LaunchedEffect(selectedIndex)` starts the slide.
+                    if (!currentReduceMotion && !lensActive) {
+                      optionBoxes[currentSelectedIndex]?.let { prevBox ->
+                        snapLensTo(prevBox)
+                        pressSpring.snapTo(0f)
+                        budSpring.snapTo(1f)
+                        lensActive = true
+                      }
                     }
+                    isApart = false
+                    currentOnValueChange(currentOptions[targetIdx].value)
+                  } else if (moved && finalDrag != null) {
+                    isApart = false
+                  } else if (isApart) {
+                    isLeaving = true
                   }
                 } else {
                   if (isApart) {
@@ -625,7 +639,8 @@ fun <T> LiuliTabs(
         ) {
           val itemContent: @Composable (Int, LiuliTabOption<T>, Modifier) -> Unit = { index, option, itemMod ->
             val isSelected = index == selectedIndex
-            val labelColor = if (isSelected && (!lensActive || pressClamped < 0.35f)) {
+            val showsRestingPill = index == displaySelectedIndex
+            val labelColor = if (showsRestingPill && (!lensActive || pressClamped < 0.35f)) {
               resolvedSelectedColor
             } else {
               resolvedUnselectedColor
@@ -653,7 +668,7 @@ fun <T> LiuliTabs(
               contentAlignment = Alignment.Center,
             ) {
               // Resting flat highlight pill (hides seamlessly while traveling glass lens is active)
-              if (isSelected && restingPillAlpha > 0.01f) {
+              if (showsRestingPill && restingPillAlpha > 0.01f) {
                 Box(
                   modifier = Modifier
                     .matchParentSize()
