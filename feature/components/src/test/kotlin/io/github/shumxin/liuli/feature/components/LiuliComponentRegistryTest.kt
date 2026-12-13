@@ -29,6 +29,7 @@ class LiuliComponentRegistryTest {
       "popover",
       "menu",
       "search",
+      "input",
     )
     alignedIds.forEachIndexed { idx, id ->
       assertEquals(id, all[idx].id)

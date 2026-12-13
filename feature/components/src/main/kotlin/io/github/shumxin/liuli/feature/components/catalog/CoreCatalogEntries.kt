@@ -41,10 +41,8 @@ import io.github.shumxin.liuli.core.designsystem.LiuliHairlineDivider
 import io.github.shumxin.liuli.core.designsystem.LiuliIconButton
 import io.github.shumxin.liuli.core.designsystem.LiuliInsetCard
 import io.github.shumxin.liuli.core.designsystem.LiuliProgressBar
-import io.github.shumxin.liuli.core.designsystem.LiuliSearchBar
 import io.github.shumxin.liuli.core.designsystem.LiuliSpinner
 import io.github.shumxin.liuli.core.designsystem.LiuliStepper
-import io.github.shumxin.liuli.core.designsystem.LiuliTextField
 import io.github.shumxin.liuli.core.designsystem.LiuliTheme
 import io.github.shumxin.liuli.core.designsystem.LiuliToastKind
 import io.github.shumxin.liuli.core.designsystem.LiuliWheelPicker
@@ -80,7 +78,7 @@ internal object LiuliComponentRegistry {
       popoverCatalogSpec(),
       menuCatalogSpec(),
       searchCatalogSpec(),
-      textInputsSpec(),
+      inputCatalogSpec(),
       barsAndFabSpec(),
       pickersAndProgressSpec(),
       dialogSpec(),
@@ -91,64 +89,6 @@ internal object LiuliComponentRegistry {
 
   fun findById(id: String): LiuliComponentSpec? = all.firstOrNull { it.id == id }
 }
-
-private fun textInputsSpec(): LiuliComponentSpec = LiuliComponentSpec(
-  id = "inputs",
-  indexLabel = "08",
-  verb = "TYPE",
-  name = "LiuliTextField & SearchBar",
-  category = LiuliComponentCategory.Selection,
-  summary = "胶囊玻璃搜索框与 Layer 3 哑光内凹表单输入框，兼顾玻璃通透感与输入文字对比度。",
-  aligned = false,
-  keywords = "input textfield search bar query validation form",
-  useFor = listOf("页面顶部搜索过滤（LiuliSearchBar）与表单短文本录入（LiuliTextField）。"),
-  avoidFor = listOf("在强透明折射背景上直接放高密度多行长文输入。"),
-  specNotes = listOf("Contrast" to "Layer 3 matte fill for TextField"),
-  preview = {
-    var query by remember { mutableStateOf("") }
-    LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Aurora, minHeight = 148.dp, cornerRadius = 22.dp) {
-      LiuliSearchBar(
-        query = query,
-        onQueryChange = { query = it },
-        placeholder = "Search components...",
-      )
-    }
-  },
-  detailContent = {
-    var stage by remember { mutableStateOf(LiuliStageBackdrop.Aurora) }
-    var query by remember { mutableStateOf("") }
-    var name by remember { mutableStateOf("Liuli Optics") }
-    var slug by remember { mutableStateOf("li") }
-
-    LiuliHeroStageCard(backdropKind = stage, onBackdropChange = { stage = it }) {
-      LiuliSearchBar(
-        query = query,
-        onQueryChange = { query = it },
-        placeholder = "Filter glass components...",
-      )
-    }
-
-    LiuliDetailSection(title = "Form TextField & Validation State") {
-      val isErr = slug.trim().length < 3
-      LiuliInsetCard(modifier = Modifier.fillMaxWidth()) {
-        LiuliTextField(
-          value = name,
-          onValueChange = { name = it },
-          placeholder = "Display name",
-          helperText = "Layer 3 matte inset field preserves contrast.",
-        )
-        Spacer(Modifier.height(12.dp))
-        LiuliTextField(
-          value = slug,
-          onValueChange = { slug = it },
-          placeholder = "Workspace slug",
-          isError = isErr,
-          helperText = if (isErr) "Must be at least 3 characters." else "Valid workspace identifier.",
-        )
-      }
-    }
-  },
-)
 
 private fun barsAndFabSpec(): LiuliComponentSpec = LiuliComponentSpec(
   id = "bars",
