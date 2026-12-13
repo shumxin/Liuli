@@ -1136,4 +1136,193 @@ object LiuliShaders {
       return half4(rgb * mask, mask);
     }
   """
+
+  /**
+   * Crystal glass cap shader dedicated to `LiuliCheckbox` (AGSL 1.0, API 33+, zero transcendentals).
+   *
+   * Faithfully ports `liquid-glass/controls/glass/runtime.ts` with `Checkbox.tsx`'s exact cap optics:
+   * - `edgeBand = bevel * 0.35` (`0.294 * lensHalf`) and `refract = mix(0.38, 0.58, press) * lensHalf`,
+   *   so the left checkmark tip stays clean and unshattered while the curved rim smoothly bends the
+   *   box edge & upper-right checkmark tip.
+   * - Soft 5-tap edge filtering + premultiplied-safe `0.042` spectral dispersion (zero `RGB > A` shards).
+   * - Clear crystal dome (`frost = 0`): vivid underlying accent fill, cool top reflection, 3-layer
+   *   inner bevel shading (sculpted glass marble depth), smooth studio Fresnel rim, warm caustic,
+   *   soft drop shadow, and zero-slope guard for diagonal corners.
+   */
+  const val LIULI_CHECKBOX_CAP_AGSL: String = """
+    uniform shader content;
+    uniform float2 resolution;
+    uniform float2 capCenter;
+    uniform float capHalf;
+    uniform float capRadius;
+    uniform float pressProgress;
+    uniform float isDark;
+
+    float sdRoundedSquare(float2 p, float halfS, float r) {
+      float cr = clamp(r, 0.0, halfS);
+      float2 q = abs(p) - float2(halfS - cr);
+      return length(max(q, float2(0.0))) + min(max(q.x, q.y), 0.0) - cr;
+    }
+
+    float2 gradSdRoundedSquare(float2 p, float halfS, float r) {
+      float cr = clamp(r, 0.0, halfS);
+      float2 w = abs(p) - float2(halfS - cr);
+      float2 s = float2(p.x < 0.0 ? -1.0 : 1.0, p.y < 0.0 ? -1.0 : 1.0);
+      float2 q = max(w, float2(0.0));
+      float l = length(q);
+      if (l > 1e-4) {
+        return s * (q / l);
+      }
+      // Guard flat diagonal where w.x == w.y so no stray dark pixel appears
+      if (abs(w.x - w.y) < 1e-3 && w.x < -1.0) {
+        return float2(0.0);
+      }
+      return s * ((w.x > w.y) ? float2(1.0, 0.0) : float2(0.0, 1.0));
+    }
+
+    float fastGauss(float x) {
+      float x2 = x * x;
+      return 1.0 / (1.0 + x2 + 0.5 * x2 * x2);
+    }
+
+    float srgbDim(float k) {
+      float c = clamp(k, 0.0, 1.0);
+      float s1 = sqrt(c);
+      float s2 = sqrt(s1);
+      return mix(s1, s2, 0.18);
+    }
+
+    half4 sampleClamped(float2 coord) {
+      float2 c = clamp(coord, float2(0.5), max(resolution - float2(0.5), float2(0.5)));
+      return content.eval(c);
+    }
+
+    half4 sampleSoft(float2 coord, float blurPx) {
+      half4 c0 = sampleClamped(coord);
+      if (blurPx <= 0.25) {
+        return c0;
+      }
+      half4 c1 = sampleClamped(coord + float2(blurPx, 0.0));
+      half4 c2 = sampleClamped(coord - float2(blurPx, 0.0));
+      half4 c3 = sampleClamped(coord + float2(0.0, blurPx));
+      half4 c4 = sampleClamped(coord - float2(0.0, blurPx));
+      return c0 * half(0.36) + (c1 + c2 + c3 + c4) * half(0.16);
+    }
+
+    half4 main(float2 fragCoord) {
+      half4 base = content.eval(fragCoord);
+      if (capHalf < 2.0) {
+        return base;
+      }
+
+      float2 p = fragCoord - capCenter;
+      float r = clamp(capRadius, 0.0, capHalf);
+      float dist = sdRoundedSquare(p, capHalf, r);
+      float pc = clamp(pressProgress, 0.0, 1.0);
+
+      // Soft downward drop shadow outside the crystal cap (runtime.ts shOff/shSoft/shOp)
+      if (dist > 0.75) {
+        float shOff = capHalf * mix(0.28, 0.40, pc);
+        float sDist = sdRoundedSquare(p - float2(0.0, shOff), capHalf * 0.94, r);
+        float soft = max(capHalf * mix(0.46, 0.58, pc), 4.5);
+        float falloff = fastGauss(max(sDist, 0.0) / soft);
+        float shAlpha = (isDark > 0.5 ? 0.26 : 0.13) * falloff;
+        if (shAlpha <= 0.003) {
+          return base;
+        }
+        half sa = half(clamp(shAlpha, 0.0, 0.45));
+        half3 darkened = base.rgb * (half(1.0) - sa);
+        half outA = base.a + sa * (half(1.0) - base.a);
+        return half4(darkened, outA);
+      }
+
+      half mask = half(clamp(0.5 - dist, 0.0, 1.0));
+      float depthIn = max(-dist, 0.0);
+      float bevel = max(capHalf * 0.84, 3.0);
+      float edgeBand = max(bevel * 0.35, 2.5);
+      float2 outN = gradSdRoundedSquare(p, capHalf, r);
+
+      // Exact runtime.ts edge refraction (rest = 0.38*capHalf -> min sampled r = 0.62*capHalf,
+      // keeping the left checkmark tip cleanly untouched while bending the rim & upper-right tip)
+      float edge = 1.0 - smoothstep(0.0, edgeBand, depthIn);
+      float edgeCurve = edge * sqrt(edge) * mix(1.0, edge, 0.14);
+      float refractMax = capHalf * mix(0.38, 0.58, pc);
+      float bend = edgeCurve * refractMax;
+      float2 refrCoord = fragCoord - outN * bend;
+
+      // Soft edge filtering + premultiplied-safe 0.042 spectral dispersion (zero RGB > A shards)
+      float blurPx = mix(0.15, 1.25, edge * edge);
+      float2 spread = outN * bend * 0.042;
+      half4 refrSample;
+      if (dot(spread, spread) < 0.08) {
+        refrSample = sampleSoft(refrCoord, blurPx);
+      } else {
+        half4 cR = sampleSoft(refrCoord + spread, blurPx);
+        half4 cG = sampleSoft(refrCoord, blurPx);
+        half4 cB = sampleSoft(refrCoord - spread, blurPx);
+        half outA = max(cG.a, max(cR.a, cB.a) * half(0.85));
+        refrSample = half4(min(cR.r, outA), min(cG.g, outA), min(cB.b, outA), outA);
+      }
+
+      // Clear crystal base over transparent overhang ring (preserves vivid blue inside the box)
+      half3 crystalTint = (isDark > 0.5) ? half3(0.88, 0.92, 0.98) : half3(1.0, 1.0, 1.0);
+      half veilA = half(isDark > 0.5 ? 0.10 : 0.18);
+      half invRefrA = half(1.0) - refrSample.a;
+      half3 rgb = refrSample.rgb + crystalTint * veilA * invRefrA;
+      half a = refrSample.a + veilA * invRefrA;
+
+      // Cool subtle upper-dome top reflection (runtime.ts line 303)
+      float ny = p.y / max(capHalf, 1.0);
+      float nx = p.x / max(capHalf, 1.0);
+      float topRefl = (1.0 - smoothstep(-0.05, 0.75, ny)) * (1.0 - nx * 0.12) * 0.16 + 0.015;
+      half3 topDim = half3(half(srgbDim(1.0 - topRefl)), half(srgbDim(1.0 - topRefl)), half(srgbDim(1.0 - topRefl * 0.72)));
+      rgb *= topDim;
+
+      // 3-layer multiplicative inner bevel shading (gives 3D glass marble / dome depth)
+      float up = clamp(-outN.y, 0.0, 1.0);
+      float right = clamp(outN.x, 0.0, 1.0);
+      float left = clamp(-outN.x, 0.0, 1.0);
+      float down = clamp(outN.y, 0.0, 1.0);
+      if (depthIn < bevel * 0.95) {
+        float shade = (isDark > 0.5 ? 0.095 : 0.085);
+        float innerBand = 1.0 - smoothstep(bevel * 0.024, bevel * 0.19, depthIn);
+        float k1 = srgbDim(1.0 - innerBand * (up + left * 0.60 + right * 0.30 + down * 0.15) * shade * 2.1);
+        float deepBand = 1.0 - smoothstep(bevel * 0.13, bevel * 0.73, depthIn);
+        float k2 = srgbDim(1.0 - deepBand * left * shade * 1.9);
+        float hx = (bevel * 0.45 - depthIn) / max(bevel * 0.26, 1.0);
+        float ring = fastGauss(hx);
+        float k3 = srgbDim(1.0 - ring * (right * 0.90 + up * 0.50 + left * 0.40 + down * 0.30) * shade * 1.4);
+        float kTotal = k1 * k2 * k3;
+        rgb *= half(kTotal);
+        // Subtle translucent shadow tint in overhang so bevel reads cleanly on light/dark cards
+        half bevelShadowA = half((1.0 - kTotal) * (isDark > 0.5 ? 0.35 : 0.55)) * (half(1.0) - a);
+        a = clamp(a + bevelShadowA, half(0.0), half(1.0));
+      }
+
+      // Smooth studio Fresnel rim highlight + delicate top-left gloss
+      float rimLine = clamp(1.0 - depthIn / 1.55, 0.0, 1.0);
+      rimLine *= rimLine;
+      float glowBand = clamp(1.0 - depthIn / max(2.4, bevel * 0.30), 0.0, 1.0);
+      glowBand *= glowBand;
+      float key = max(dot(outN, float2(-0.7071, -0.7071)), 0.0);
+      float fill = max(dot(outN, float2(0.7071, 0.7071)), 0.0);
+      float studioArc = right * right * fastGauss(p.y / max(capHalf * 0.55, 1.0)) * 0.80
+        + down * down * 0.22
+        + left * left * 0.42;
+      float rimDir = mix(studioArc, key * key * 0.88 + fill * fill * 0.58, 0.52);
+      float rimAmt = clamp(rimDir * max(rimLine, 0.40 * glowBand) * (isDark > 0.5 ? 0.62 : 0.78), 0.0, 0.82);
+      half rimH = half(rimAmt);
+      rgb = rgb * (half(1.0) - rimH * half(0.20)) + half3(1.0) * rimH;
+      a = clamp(a + rimH * (half(1.0) - a), half(0.0), half(1.0));
+
+      // Warm bottom caustic
+      float caustic = down * glowBand * 0.09;
+      rgb = clamp(rgb + half3(1.0, 0.94, 0.88) * half(caustic), half3(0.0), half3(1.0));
+      a = clamp(a + half(caustic * 0.6) * (half(1.0) - a), half(0.0), half(1.0));
+
+      // Guarantee valid premultiplied output (rgb <= a) at every pixel
+      half4 capPremul = half4(min(rgb, half3(a)), a);
+      return mix(base, capPremul, mask);
+    }
+  """
 }

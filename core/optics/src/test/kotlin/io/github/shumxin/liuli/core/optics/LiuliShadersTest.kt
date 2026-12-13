@@ -22,6 +22,7 @@ class LiuliShadersTest {
       LiuliShaders.LIULI_KAWASE_AGSL,
       LiuliShaders.LIULI_TABS_LENS_AGSL,
       LiuliShaders.LIULI_BADGE_GLASS_AGSL,
+      LiuliShaders.LIULI_CHECKBOX_CAP_AGSL,
     )
     allShaders.forEach { src ->
       assertFalse("Must not require ES3 #version 300 (API 34+)", src.contains("#version 300"))

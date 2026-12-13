@@ -60,7 +60,7 @@ import androidx.compose.ui.unit.sp
 import io.github.shumxin.liuli.core.motion.LiuliDampedSpring
 import io.github.shumxin.liuli.core.motion.LiuliEngineSprings
 import io.github.shumxin.liuli.core.motion.LiuliSpringParams
-import io.github.shumxin.liuli.core.optics.LiuliTabsLensEffect
+import io.github.shumxin.liuli.core.optics.LiuliCheckboxCapEffect
 import kotlin.math.abs
 
 /**
@@ -168,9 +168,6 @@ fun LiuliCheckbox(
   val capScale = CHECKBOX_CAP_OVERHANG * (1f + (clampedSwell - 1f) * pRaw)
   val capHalf = (boxPx * 0.5f) * capScale
   val capRadius = shape.cornerRadiusPx(boxPx) * capScale
-  // Checkbox cap is ALWAYS 100% clear crystal glass (`frost = 0` in Checkbox.tsx) with a sculpted
-  // resting rim bend that refracts the box & checkmark tip along the curved glass lip (`0.72 -> 1.0`).
-  val bendScale = 0.72f + 0.28f * pc
 
   val padXDp = (size.boxSize * 0.55f).coerceAtLeast(12.dp)
   val padTopDp = (size.boxSize * 0.55f).coerceAtLeast(12.dp)
@@ -186,28 +183,21 @@ fun LiuliCheckbox(
     paddedSize.height > 0 &&
     tick >= 0
   ) {
-    LiuliTabsLensEffect.create(
+    LiuliCheckboxCapEffect.create(
       widthPx = paddedSize.width.toFloat(),
       heightPx = paddedSize.height.toFloat(),
-      lensCenterX = padXPx + boxPx * 0.5f,
-      lensCenterY = padTopPx + boxPx * 0.5f,
-      lensHalfWidth = capHalf,
-      lensHalfHeight = capHalf,
-      lensRadius = capRadius,
-      pressProgress = 1f,
-      strength = 1f,
-      highlightColor = Color.White,
+      capCenterX = padXPx + boxPx * 0.5f,
+      capCenterY = padTopPx + boxPx * 0.5f,
+      capHalf = capHalf,
+      capRadius = capRadius,
+      pressProgress = pc,
       isDark = colors.isDark,
-      landingGlow = 0f,
-      magnify = 0f,
-      transparentLens = true,
-      bendScale = bendScale,
     )
   } else {
     null
   }
 
-  val wellColor = if (colors.isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.14f)
+  val wellColor = if (colors.isDark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.12f)
   val checkPath = remember { Path() }
   val drawnPath = remember { Path() }
   val pathMeasure = remember { PathMeasure() }
