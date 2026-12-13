@@ -18,6 +18,10 @@ class LiuliCardTest {
     assertEquals(3.dp, light.optics.blurRadius)
     assertEquals(1.5f, light.optics.saturation, 1e-4f)
     assertEquals(0f, light.optics.dispersion, 1e-4f)
+    assertEquals(0f, light.optics.topReflectionStrength, 1e-4f)
+    assertEquals(0f, light.optics.innerShade, 1e-4f)
+    assertEquals(0f, light.optics.rimIntensity, 1e-4f)
+    assertTrue(light.optics.radialBend)
     assertFalse(light.interactive)
 
     val dark = resolveLiuliCardStyle(material = LiuliButtonMaterial.Clear, isDark = true)

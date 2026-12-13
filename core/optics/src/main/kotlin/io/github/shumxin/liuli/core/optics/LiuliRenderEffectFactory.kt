@@ -230,6 +230,8 @@ internal object LiuliRenderEffectFactory {
         )
         shader.setFloatUniform("causticStrength", optics.causticStrength)
         shader.setFloatUniform("innerShade", optics.innerShade)
+        shader.setFloatUniform("topReflectionStrength", optics.topReflectionStrength.coerceIn(0f, 1.5f))
+        shader.setFloatUniform("radialBend", if (optics.radialBend) 1f else 0f)
         shader.setFloatUniform("pressProgress", pressProgress.coerceIn(0f, 1f))
         shader.setFloatUniform("touchOrigin", touchOrigin.x, touchOrigin.y)
         shader.setFloatUniform("glowProgress", glowProgress.coerceIn(0f, 1f))

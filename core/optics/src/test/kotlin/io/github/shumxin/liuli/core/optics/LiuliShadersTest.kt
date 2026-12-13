@@ -41,6 +41,8 @@ class LiuliShadersTest {
     assertTrue(src.contains("gradSdRoundedRect"))
     assertTrue(src.contains("sminPoly"))
     assertTrue(src.contains("applyTopReflection"))
+    assertTrue(src.contains("uniform float topReflectionStrength;"))
+    assertTrue(src.contains("uniform float radialBend;"))
     assertTrue(src.contains("applyInnerBevelShading"))
     assertTrue(src.contains("uniform float4 borderColor;"))
     assertTrue(src.contains("if (dist > 1.25)"))

@@ -42,12 +42,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.shumxin.liuli.core.backdrop.LiuliBackdropHost
@@ -94,15 +92,16 @@ internal fun cardCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
     "Pointer Motion" to "Static container (zero button swell)",
   ),
   preview = {
-    val previewBackdrop = rememberLiuliBackdropState()
     val colors = LiuliTheme.colors
+    val stageBg = if (colors.isDark) Color(0xFF10131C) else Color(0xFFEEEEF0)
+    val previewBackdrop = rememberLiuliBackdropState(backgroundColor = stageBg)
     LiuliBackdropHost(
       backdrop = previewBackdrop,
       modifier = Modifier
         .fillMaxWidth()
         .height(172.dp)
         .clip(ContinuousRoundedCornerShape(LiuliSpecimenPreviewCornerRadius))
-        .background(if (colors.isDark) Color(0xFF10131C) else Color(0xFFEEEEF0)),
+        .background(stageBg),
       content = {
         MovingColorPillRows(modifier = Modifier.fillMaxSize())
       },
@@ -124,64 +123,75 @@ internal fun cardCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
   },
 )
 
-private val MarqueeColors = listOf(
-  Color(0xFF0A84FF),
-  Color(0xFFFF6B3D),
-  Color(0xFF30D158),
-  Color(0xFFFF375F),
-  Color(0xFFFFD60A),
-  Color(0xFFBF5AF2),
+private val MarqueeGradients = listOf(
+  Color(0xFFC084FC) to Color(0xFF9333EA), // purple
+  Color(0xFF38BDF8) to Color(0xFF2563EB), // blue
+  Color(0xFFFB923C) to Color(0xFFEA580C), // orange
+  Color(0xFF4ADE80) to Color(0xFF16A34A), // green
+  Color(0xFFF472B6) to Color(0xFFE11D48), // rose
+  Color(0xFFFDE047) to Color(0xFFEAB308), // amber
 )
 
 @Composable
 private fun MovingColorPillRows(modifier: Modifier = Modifier) {
   val a11y = LiuliTheme.accessibility
-  val density = LocalDensity.current
-  val pillW = 88.dp
-  val pillGap = 12.dp
-  val cyclePx = with(density) { ((pillW + pillGap) * MarqueeColors.size).toPx() }
 
   val infinite = rememberInfiniteTransition(label = "cardBackdropMarquee")
   val shiftA by infinite.animateFloat(
     initialValue = 0f,
-    targetValue = -1f,
+    targetValue = 1f,
     animationSpec = infiniteRepeatable(tween(24000, easing = LinearEasing), RepeatMode.Restart),
     label = "rowA",
   )
   val shiftB by infinite.animateFloat(
-    initialValue = -1f,
-    targetValue = 0f,
+    initialValue = 0f,
+    targetValue = 1f,
     animationSpec = infiniteRepeatable(tween(28000, easing = LinearEasing), RepeatMode.Restart),
     label = "rowB",
   )
 
-  val phaseA = if (a11y.reduceMotion) 0f else shiftA
-  val phaseB = if (a11y.reduceMotion) 0f else shiftB
+  val phaseA = if (a11y.reduceMotion) 0.12f else shiftA
+  val phaseB = if (a11y.reduceMotion) 0.35f else shiftB
 
-  Column(
-    modifier = modifier,
-    verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-  ) {
-    PillMarqueeRow(offsetPx = (phaseA * cyclePx).roundToInt(), shift = 0, pillW = pillW, pillGap = pillGap)
-    PillMarqueeRow(offsetPx = (phaseB * cyclePx).roundToInt(), shift = 3, pillW = pillW, pillGap = pillGap)
-  }
-}
+  Canvas(modifier = modifier) {
+    val pillW = 86.dp.toPx()
+    val pillH = 44.dp.toPx()
+    val pillGap = 14.dp.toPx()
+    val rowGap = 14.dp.toPx()
+    val stride = pillW + pillGap
+    val count = MarqueeGradients.size
+    val cycle = stride * count
 
-@Composable
-private fun PillMarqueeRow(offsetPx: Int, shift: Int, pillW: Dp, pillGap: Dp) {
-  Row(
-    modifier = Modifier.offset { IntOffset(x = offsetPx, y = 0) },
-    horizontalArrangement = Arrangement.spacedBy(pillGap),
-  ) {
-    repeat(MarqueeColors.size * 2) { i ->
-      Box(
-        modifier = Modifier
-          .width(pillW)
-          .height(44.dp)
-          .clip(ContinuousRoundedCornerShape.Capsule)
-          .background(MarqueeColors[(i + shift) % MarqueeColors.size]),
-      )
+    val totalH = pillH * 2f + rowGap
+    val topRowY = (size.height - totalH) * 0.5f
+    val bottomRowY = topRowY + pillH + rowGap
+
+    fun drawRow(y: Float, offsetPx: Float, colorShift: Int) {
+      val normOffset = ((offsetPx % cycle) + cycle) % cycle
+      var x = normOffset - cycle
+      var idx = 0
+      val radius = CornerRadius(pillH * 0.5f, pillH * 0.5f)
+      while (x < size.width + stride) {
+        if (x + pillW > -stride) {
+          val (startCol, endCol) = MarqueeGradients[(idx + colorShift) % count]
+          drawRoundRect(
+            brush = Brush.horizontalGradient(
+              colors = listOf(startCol, endCol),
+              startX = x,
+              endX = x + pillW,
+            ),
+            topLeft = Offset(x, y),
+            size = Size(pillW, pillH),
+            cornerRadius = radius,
+          )
+        }
+        x += stride
+        idx++
+      }
     }
+
+    drawRow(y = topRowY, offsetPx = -phaseA * cycle, colorShift = 0)
+    drawRow(y = bottomRowY, offsetPx = phaseB * cycle, colorShift = 3)
   }
 }
 
@@ -250,7 +260,7 @@ private fun CardDetailShowcase() {
   val colors = LiuliTheme.colors
 
   var material by remember { mutableStateOf(LiuliButtonMaterial.Clear) }
-  var tint by remember { mutableFloatStateOf(if (colors.isDark) 0.62f else 0.85f) }
+  var tint by remember(colors.isDark) { mutableFloatStateOf(if (colors.isDark) 0.62f else 0.85f) }
   var blurDp by remember { mutableFloatStateOf(3f) }
   var cornerDp by remember { mutableStateOf(28.dp) }
   var swatchIdx by remember { mutableIntStateOf(0) }
@@ -266,7 +276,8 @@ private fun CardDetailShowcase() {
   }
 
   // 1. Live Motion Hero Stage: Moving colour pills refracted through Weather + Today cards
-  val heroBackdrop = rememberLiuliBackdropState()
+  val stageBg = if (colors.isDark) Color(0xFF10131C) else Color(0xFFEEEEF0)
+  val heroBackdrop = rememberLiuliBackdropState(backgroundColor = stageBg)
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     BasicText(
       text = "LIVE STAGE",
@@ -283,7 +294,7 @@ private fun CardDetailShowcase() {
         .fillMaxWidth()
         .height(256.dp)
         .clip(ContinuousRoundedCornerShape(28.dp))
-        .background(if (colors.isDark) Color(0xFF10131C) else Color(0xFFEEEEF0)),
+        .background(stageBg),
       content = {
         MovingColorPillRows(modifier = Modifier.fillMaxSize())
       },
@@ -292,11 +303,11 @@ private fun CardDetailShowcase() {
           modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 14.dp),
-          horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+          horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
           verticalAlignment = Alignment.CenterVertically,
         ) {
           WeatherWidgetCard(
-            modifier = Modifier.size(width = 146.dp, height = 166.dp),
+            modifier = Modifier.size(width = 144.dp, height = 166.dp),
             material = material,
             tint = tint,
             blur = blurDp.dp,

@@ -39,6 +39,8 @@ object LiuliShaders {
     uniform float mirrorStrength;
     uniform float causticStrength;
     uniform float innerShade;
+    uniform float topReflectionStrength;
+    uniform float radialBend;
     uniform float pressProgress;
     uniform float2 touchOrigin;
     uniform float glowProgress;
@@ -105,7 +107,12 @@ object LiuliShaders {
 
     half4 sampleClamped(float2 coord) {
       float2 c = clamp(coord, float2(0.5), max(contentSize - float2(0.5), float2(0.5)));
-      return content.eval(c);
+      half4 s = content.eval(c);
+      if (s.a < half(0.995)) {
+        half3 fallbackBg = (isDark > 0.5) ? half3(0.063, 0.075, 0.110) : half3(0.933, 0.933, 0.941);
+        return half4(s.rgb + fallbackBg * (half(1.0) - s.a), half(1.0));
+      }
+      return s;
     }
 
     // Zero-transcendental sRGB-space darkening matching linear k^(1/2.2) within <0.2%
@@ -135,10 +142,14 @@ object LiuliShaders {
 
     // Top reflection darkening calibrated to liquid-glass engine.ts (uTopRefl = 0.30, uTopBase = 0.02):
     // cool subtle upper-left tinting giving clear & white glass its thick crystal dome depth.
+    // Disabled (`topReflectionStrength = 0`) on frosted cards matching glass-card.tsx `light: 0`.
     half3 applyTopReflection(half3 rgb, float2 p, float2 halfSize) {
+      if (topReflectionStrength <= 0.005) {
+        return rgb;
+      }
       float ny = p.y / max(halfSize.y, 1.0);
       float nx = p.x / max(halfSize.x, 1.0);
-      float top = (1.0 - smoothstep(-0.05, 0.75, ny)) * (1.0 - nx * 0.12) * 0.18 + 0.02;
+      float top = ((1.0 - smoothstep(-0.05, 0.75, ny)) * (1.0 - nx * 0.12) * 0.18 + 0.02) * topReflectionStrength;
       half dRG = half(srgbDim(1.0 - top));
       half dB = half(srgbDim(1.0 - top * 0.72));
       return rgb * half3(dRG, dRG, dB);
@@ -256,7 +267,9 @@ object LiuliShaders {
       float bevelFull = mix(50.4, 62.0, pressProgress) * unit;
       float isPill = step(minHalf - 1.5, cornerRadius);
       float bevel = (isPill > 0.5) ? bevelFull : min(bevelFull, max(cornerRadius * 1.2, 4.0));
-      float band = max(min(bevelFull * 0.35, minHalf * 0.48), 2.0);
+      float band = (radialBend > 0.5)
+        ? max(minHalf * 0.34, 4.0)
+        : max(min(bevelFull * 0.35, minHalf * 0.48), 2.0);
       float depthIn = max(-dist, 0.0);
 
       // Height profile matching liquid-glass: t = (depthIn/bevel)^(1/1.4) ≈ mix(s, sqrt(s), 0.42)
@@ -290,17 +303,32 @@ object LiuliShaders {
       float fieldR = clamp(max(cornerRadius, band), 0.0, minHalf);
       float2 outNormal = evalBodyGrad(p, halfSize, fieldR, dist);
 
-      float bendDepth = (isPill > 0.5)
-        ? depthIn
-        : max(-sdRoundedRect(p, halfSize, fieldR), 0.0);
-      float bendEdge = 1.0 - smoothstep(0.0, band, bendDepth);
-      // Approximates bendEdge^1.6 within <0.004 with zero transcendentals
-      float edgeCurve = bendEdge * sqrt(bendEdge) * mix(1.0, bendEdge, 0.14);
+      float pull;
+      float2 baseCoord;
+      if (radialBend > 0.5) {
+        // Exact glass-card.tsx radial rim refraction: (1 - depthIn / (0.7 * minHalf))^12 (zero pow),
+        // pulling gently toward the card center so the crystal bend hugs the outer lip with zero break.
+        float radialSpan = max(minHalf * 0.70, 2.0);
+        float ratio = clamp(1.0 - depthIn / radialSpan, 0.0, 1.0);
+        float r2 = ratio * ratio;
+        float r4 = r2 * r2;
+        float r12 = r4 * r4 * r4;
+        float2 radDir = p / max(length(p), 1e-4);
+        pull = r12 * min(max(resolution.x, resolution.y) * 0.065, minHalf * 0.22) * refractionStrength;
+        baseCoord = magCoord - radDir * pull;
+      } else {
+        float bendDepth = (isPill > 0.5)
+          ? depthIn
+          : max(-sdRoundedRect(p, halfSize, fieldR), 0.0);
+        float bendEdge = 1.0 - smoothstep(0.0, band, bendDepth);
+        // Approximates bendEdge^1.6 within <0.004 with zero transcendentals
+        float edgeCurve = bendEdge * sqrt(bendEdge) * mix(1.0, bendEdge, 0.14);
 
-      // Liquid-glass refraction pull: lerp(44, 37, press) design units at the rim
-      float refractPx = mix(44.0, 37.0, pressProgress) * unit * refractionStrength;
-      float pull = edgeCurve * refractPx;
-      float2 baseCoord = magCoord - outNormal * pull;
+        // Liquid-glass refraction pull: lerp(44, 37, press) design units at the rim
+        float refractPx = mix(44.0, 37.0, pressProgress) * unit * refractionStrength;
+        pull = edgeCurve * refractPx;
+        baseCoord = magCoord - outNormal * pull;
+      }
 
       // Chromatic dispersion with early-exit when spread < 0.5px
       float2 spread = outNormal * pull * (dispersion * 0.35);

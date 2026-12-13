@@ -156,6 +156,16 @@ data class LiuliOpticsSpec(
    */
   val innerShade: Float = 0.10f,
   /**
+   * Cool upper-dome reflection darkening multiplier (`1f` for buttons/bars, `0f` for frosted cards
+   * matching `glass-card.tsx`'s `light: 0`).
+   */
+  val topReflectionStrength: Float = 1f,
+  /**
+   * When true, uses `glass-card.tsx`'s radial high-order edge refraction (`(1 - d / (0.7*half))^12`
+   * pulling gently toward the card center) instead of the wider button bevel pull.
+   */
+  val radialBend: Boolean = false,
+  /**
    * Subtle center lens magnification (`0f` = crisp undistorted center for buttons and controls).
    */
   val magnify: Float = 0f,
