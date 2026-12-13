@@ -47,6 +47,8 @@ import io.github.shumxin.liuli.core.designsystem.LiuliButtonGroupSeparator
 import io.github.shumxin.liuli.core.designsystem.LiuliButtonGroupSize
 import io.github.shumxin.liuli.core.designsystem.LiuliButtonGroupText
 import io.github.shumxin.liuli.core.designsystem.LiuliButtonMaterial
+import io.github.shumxin.liuli.core.designsystem.LiuliDropdownEntry
+import io.github.shumxin.liuli.core.designsystem.LiuliDropdownMenu
 import io.github.shumxin.liuli.core.designsystem.LiuliTheme
 import io.github.shumxin.liuli.core.designsystem.LiuliToastKind
 import io.github.shumxin.liuli.core.optics.ContinuousRoundedCornerShape
@@ -92,34 +94,139 @@ internal fun buttonGroupCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
       minHeight = 148.dp,
       cornerRadius = LiuliSpecimenPreviewCornerRadius,
     ) {
-      Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        LiuliButtonGroup(size = LiuliButtonGroupSize.Md) {
-          LiuliButtonGroupItem(
-            icon = { GroupBackIcon(it) },
-            reveal = "Back",
-            onClick = { ctx.onShowToast("Back", LiuliToastKind.Info) },
-          )
-        }
-        LiuliButtonGroup(size = LiuliButtonGroupSize.Md) {
-          LiuliButtonGroupItem(text = "Archive", onClick = { ctx.onShowToast("Archived", LiuliToastKind.Success) })
-          LiuliButtonGroupItem(text = "Report", onClick = { ctx.onShowToast("Reported", LiuliToastKind.Warning) })
-          LiuliButtonGroupSeparator()
-          LiuliButtonGroupItem(
-            icon = { GroupMoreIcon(it) },
-            contentDescription = "More",
-            onClick = { ctx.onShowToast("More options", LiuliToastKind.Info) },
-          )
-        }
-      }
+      ButtonGroupPreviewToolbar(
+        ctx = ctx,
+        size = LiuliButtonGroupSize.Md,
+      )
     }
   },
   detailContent = { ctx ->
     ButtonGroupDetailShowcase(ctx)
   },
 )
+
+@Composable
+private fun ButtonGroupPreviewToolbar(
+  ctx: LiuliDetailContext,
+  size: LiuliButtonGroupSize,
+  primaryMaterial: LiuliButtonMaterial = LiuliButtonMaterial.Tinted,
+  primaryColor: Color = Color.White,
+  orientation: LiuliButtonGroupOrientation = LiuliButtonGroupOrientation.Horizontal,
+  enabled: Boolean = true,
+) {
+  val colors = LiuliTheme.colors
+  var moreOpen by remember { mutableStateOf(false) }
+
+  val moreEntries = remember(ctx) {
+    listOf(
+      LiuliDropdownEntry.Action(
+        id = "read",
+        label = "Mark as read",
+        glyph = "✓",
+        onSelect = { ctx.onShowToast("Marked as read", LiuliToastKind.Info) },
+      ),
+      LiuliDropdownEntry.Action(
+        id = "label",
+        label = "Add label",
+        glyph = "#",
+        onSelect = { ctx.onShowToast("Label picker opened", LiuliToastKind.Info) },
+      ),
+      LiuliDropdownEntry.Action(
+        id = "mute",
+        label = "Mute thread",
+        glyph = "⊘",
+        onSelect = { ctx.onShowToast("Thread muted", LiuliToastKind.Warning) },
+      ),
+      LiuliDropdownEntry.Separator,
+      LiuliDropdownEntry.Action(
+        id = "delete",
+        label = "Delete",
+        glyph = "✕",
+        destructive = true,
+        onSelect = { ctx.onShowToast("Message deleted", LiuliToastKind.Error) },
+      ),
+    )
+  }
+
+  Row(
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    if (orientation == LiuliButtonGroupOrientation.Horizontal) {
+      // 1. Dark obsidian Back pill (taps to expand "Back" inside the dark glass body)
+      LiuliButtonGroup(
+        size = size,
+        material = LiuliButtonMaterial.Tinted,
+        containerColor = if (colors.isDark) Color.White else Color(0xFF171717),
+        enabled = enabled,
+      ) {
+        LiuliButtonGroupItem(
+          icon = { GroupBackIcon(it) },
+          reveal = "Back",
+          onClick = { ctx.onShowToast("Navigated back", LiuliToastKind.Info) },
+        )
+      }
+    }
+
+    // 2. Shared Archive + Report pill with crisp leading icons
+    LiuliButtonGroup(
+      orientation = orientation,
+      size = size,
+      material = primaryMaterial,
+      containerColor = primaryColor,
+      enabled = enabled,
+    ) {
+      LiuliButtonGroupItem(
+        text = "Archive",
+        icon = { GroupArchiveIcon(it) },
+        onClick = { ctx.onShowToast("Message archived", LiuliToastKind.Success) },
+      )
+      LiuliButtonGroupItem(
+        text = "Report",
+        icon = { GroupFlagIcon(it) },
+        onClick = { ctx.onShowToast("Reported spam", LiuliToastKind.Warning) },
+      )
+    }
+
+    if (orientation == LiuliButtonGroupOrientation.Horizontal) {
+      // 3. Clear glass Snooze icon (refracts the grid behind it, taps to expand "Snooze")
+      LiuliButtonGroup(
+        size = size,
+        material = LiuliButtonMaterial.Clear,
+        tint = 0.6f,
+        enabled = enabled,
+      ) {
+        LiuliButtonGroupItem(
+          icon = { GroupClockIcon(it) },
+          reveal = "Snooze",
+          onClick = { ctx.onShowToast("Snoozed until tomorrow", LiuliToastKind.Info) },
+        )
+      }
+
+      // 4. White tinted More (...) circle triggering a real LiuliDropdownMenu
+      LiuliDropdownMenu(
+        expanded = moreOpen,
+        onExpandedChange = { moreOpen = it },
+        entries = moreEntries,
+        alignment = Alignment.TopEnd,
+        trigger = { _, onToggle ->
+          LiuliButtonGroup(
+            size = size,
+            material = LiuliButtonMaterial.Tinted,
+            containerColor = Color.White,
+            enabled = enabled,
+          ) {
+            LiuliButtonGroupItem(
+              icon = { GroupMoreIcon(it) },
+              contentDescription = "More actions",
+              onClick = onToggle,
+            )
+          }
+        },
+      )
+    }
+  }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -129,7 +236,7 @@ private fun ButtonGroupDetailShowcase(ctx: LiuliDetailContext) {
   var heroBackdrop by remember { mutableStateOf(LiuliStageBackdrop.Grid) }
   var material by remember { mutableStateOf(LiuliButtonMaterial.Tinted) }
   var orientation by remember { mutableStateOf(LiuliButtonGroupOrientation.Horizontal) }
-  var size by remember { mutableStateOf(LiuliButtonGroupSize.Lg) }
+  var size by remember { mutableStateOf(LiuliButtonGroupSize.Md) }
   var swatchIdx by remember { mutableIntStateOf(0) }
   var enabled by remember { mutableStateOf(true) }
 
@@ -143,53 +250,20 @@ private fun ButtonGroupDetailShowcase(ctx: LiuliDetailContext) {
     )
   }
 
-  // 1. Hero Stage: Nested toolbar with tap-to-reveal Back icon + Archive / Report / More
+  // 1. Hero Stage: Full 4-control reference toolbar (Back + Archive/Report + Clear Snooze + More menu)
   LiuliHeroStageCard(
     backdropKind = heroBackdrop,
     onBackdropChange = { heroBackdrop = it },
-    caption = "Tap the left icon to expand its reveal word smoothly inside the glass body",
+    caption = "Obsidian Back · Shared Archive & Report · Clear Snooze · More menu",
   ) {
-    Row(
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      if (orientation == LiuliButtonGroupOrientation.Horizontal) {
-        LiuliButtonGroup(
-          size = size,
-          material = material,
-          containerColor = swatches[swatchIdx].second,
-          enabled = enabled,
-        ) {
-          LiuliButtonGroupItem(
-            icon = { GroupBackIcon(it) },
-            reveal = "Back",
-            onClick = { ctx.onShowToast("Navigated back", LiuliToastKind.Info) },
-          )
-        }
-      }
-      LiuliButtonGroup(
-        orientation = orientation,
-        size = size,
-        material = material,
-        containerColor = swatches[swatchIdx].second,
-        enabled = enabled,
-      ) {
-        LiuliButtonGroupItem(
-          text = "Archive",
-          onClick = { ctx.onShowToast("Message archived", LiuliToastKind.Success) },
-        )
-        LiuliButtonGroupItem(
-          text = "Report",
-          onClick = { ctx.onShowToast("Reported spam", LiuliToastKind.Warning) },
-        )
-        LiuliButtonGroupSeparator()
-        LiuliButtonGroupItem(
-          icon = { GroupMoreIcon(it) },
-          contentDescription = "More actions",
-          onClick = { ctx.onShowToast("Overflow actions", LiuliToastKind.Info) },
-        )
-      }
-    }
+    ButtonGroupPreviewToolbar(
+      ctx = ctx,
+      size = size,
+      primaryMaterial = material,
+      primaryColor = swatches[swatchIdx].second,
+      orientation = orientation,
+      enabled = enabled,
+    )
   }
 
   // 2. Interactive Playground
@@ -497,5 +571,45 @@ private fun GroupLocateIcon(tint: Color) {
     drawLine(tint, Offset(size.width * 0.50f, size.height * 0.78f), Offset(size.width * 0.50f, size.height * 0.90f), sw, StrokeCap.Round)
     drawLine(tint, Offset(size.width * 0.10f, size.height * 0.50f), Offset(size.width * 0.22f, size.height * 0.50f), sw, StrokeCap.Round)
     drawLine(tint, Offset(size.width * 0.78f, size.height * 0.50f), Offset(size.width * 0.90f, size.height * 0.50f), sw, StrokeCap.Round)
+  }
+}
+
+@Composable
+private fun GroupArchiveIcon(tint: Color) {
+  Canvas(modifier = Modifier.fillMaxSize()) {
+    val sw = size.minDimension * 0.11f
+    val cr = CornerRadius(size.minDimension * 0.10f)
+    // Lid
+    drawRoundRect(tint, Offset(size.width * 0.14f, size.height * 0.18f), Size(size.width * 0.72f, size.height * 0.22f), cr, style = Stroke(sw))
+    // Box body
+    drawRoundRect(tint, Offset(size.width * 0.20f, size.height * 0.40f), Size(size.width * 0.60f, size.height * 0.42f), cr, style = Stroke(sw))
+    // Handle slot
+    drawLine(tint, Offset(size.width * 0.40f, size.height * 0.56f), Offset(size.width * 0.60f, size.height * 0.56f), sw, StrokeCap.Round)
+  }
+}
+
+@Composable
+private fun GroupFlagIcon(tint: Color) {
+  Canvas(modifier = Modifier.fillMaxSize()) {
+    val sw = size.minDimension * 0.11f
+    val path = Path().apply {
+      moveTo(size.width * 0.24f, size.height * 0.84f)
+      lineTo(size.width * 0.24f, size.height * 0.18f)
+      lineTo(size.width * 0.78f, size.height * 0.18f)
+      lineTo(size.width * 0.66f, size.height * 0.38f)
+      lineTo(size.width * 0.78f, size.height * 0.56f)
+      lineTo(size.width * 0.24f, size.height * 0.56f)
+    }
+    drawPath(path, tint, style = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+  }
+}
+
+@Composable
+private fun GroupClockIcon(tint: Color) {
+  Canvas(modifier = Modifier.fillMaxSize()) {
+    val sw = size.minDimension * 0.11f
+    drawCircle(tint, radius = size.minDimension * 0.36f, style = Stroke(sw))
+    drawLine(tint, Offset(size.width * 0.50f, size.height * 0.30f), Offset(size.width * 0.50f, size.height * 0.52f), sw, StrokeCap.Round)
+    drawLine(tint, Offset(size.width * 0.50f, size.height * 0.52f), Offset(size.width * 0.66f, size.height * 0.60f), sw, StrokeCap.Round)
   }
 }

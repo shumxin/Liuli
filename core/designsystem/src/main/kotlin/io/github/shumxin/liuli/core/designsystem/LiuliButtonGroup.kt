@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.shumxin.liuli.core.backdrop.LiuliBackdropState
+import io.github.shumxin.liuli.core.motion.LiuliInteractiveState
 import io.github.shumxin.liuli.core.motion.liuliInteractiveFeedback
 import io.github.shumxin.liuli.core.motion.rememberLiuliInteractiveState
 import io.github.shumxin.liuli.core.optics.ContinuousRoundedCornerShape
@@ -86,10 +87,10 @@ enum class LiuliButtonGroupSize(
   Md(
     itemHeight = 32.dp,
     bodyPadding = 4.dp,
-    itemHorizontalPadding = 14.dp,
-    iconSize = 16.dp,
-    iconGap = 8.dp,
-    fontSize = 14.sp,
+    itemHorizontalPadding = 11.dp,
+    iconSize = 15.dp,
+    iconGap = 6.dp,
+    fontSize = 13.5.sp,
     separatorLength = 16.dp,
     verticalOuterCorner = 20.dp,
   ),
@@ -116,6 +117,7 @@ internal data class LiuliButtonGroupConfig(
   val vertical: Boolean = false,
   val contentColor: Color = Color(0xFF171717),
   val enabled: Boolean = true,
+  val interactiveState: LiuliInteractiveState? = null,
 )
 
 private val LocalLiuliButtonGroupConfig = compositionLocalOf { LiuliButtonGroupConfig() }
@@ -184,12 +186,13 @@ fun LiuliButtonGroup(
     else ContinuousRoundedCornerShape.Capsule
   }
 
-  val config = remember(size, isVertical, resolvedInk, enabled) {
+  val config = remember(size, isVertical, resolvedInk, enabled, interactiveState) {
     LiuliButtonGroupConfig(
       size = size,
       vertical = isVertical,
       contentColor = resolvedInk,
       enabled = enabled,
+      interactiveState = interactiveState,
     )
   }
 
@@ -294,6 +297,7 @@ fun LiuliButtonGroupItem(
         enabled = effectiveEnabled,
         role = Role.Button,
         onClick = {
+          cfg.interactiveState?.pulse()
           if (reveal != null) {
             hideJob?.cancel()
             revealed = true
