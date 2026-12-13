@@ -1,12 +1,12 @@
 package io.github.shumxin.liuli.feature.components.catalog
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -17,7 +17,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -91,7 +93,6 @@ private fun ActionButtonIndexPreview() {
   }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ActionButtonDetailContent(
   ctx: LiuliDetailContext,
@@ -185,14 +186,14 @@ private fun ActionButtonDetailContent(
   // 3. Variants & States Gallery
   LiuliDetailSection(
     title = "Auto Reset & Error Recovery",
-    subtitle = "Left: custom icon + resetAfterMillis splits off after 2.4s. Right: rejected suspend action splits back immediately.",
+    subtitle = "Top: custom plus icon + resetAfterMillis splits off after 2.4s. Bottom: rejected suspend action splits back immediately.",
   ) {
     LiuliSpecimenStage(
       backdropKind = LiuliStageBackdrop.Plain,
-      minHeight = 148.dp,
+      minHeight = 160.dp,
     ) {
-      FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+      Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp),
       ) {
         LiuliActionButton(
@@ -204,7 +205,27 @@ private fun ActionButtonDetailContent(
           size = LiuliActionButtonSize.Lg,
           accentColor = Color(0xFF2563EB),
           icon = { tintCol ->
-            BasicText("+", style = TextStyle(color = tintCol, fontSize = 18.sp, fontWeight = FontWeight.Bold))
+            Canvas(modifier = Modifier.fillMaxSize()) {
+              val s = this.size.minDimension / 24f
+              val strokePx = 2.2f * s
+              val cx = this.size.width * 0.5f
+              val cy = this.size.height * 0.5f
+              val arm = 7f * s
+              drawLine(
+                color = tintCol,
+                start = Offset(cx - arm, cy),
+                end = Offset(cx + arm, cy),
+                strokeWidth = strokePx,
+                cap = StrokeCap.Round,
+              )
+              drawLine(
+                color = tintCol,
+                start = Offset(cx, cy - arm),
+                end = Offset(cx, cy + arm),
+                strokeWidth = strokePx,
+                cap = StrokeCap.Round,
+              )
+            }
           },
           onAction = { delay(900L) },
         )
