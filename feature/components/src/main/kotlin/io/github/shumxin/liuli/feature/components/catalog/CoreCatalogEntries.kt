@@ -77,6 +77,7 @@ internal object LiuliComponentRegistry {
       sliderCatalogSpec(),
       switchCatalogSpec(),
       checkboxCatalogSpec(),
+      selectCatalogSpec(),
       textInputsSpec(),
       barsAndFabSpec(),
       pickersAndProgressSpec(),
