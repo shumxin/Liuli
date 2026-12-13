@@ -201,8 +201,8 @@ fun LiuliDropdownMenu(
           scaleY = s
         } else {
           translationY = neckTension * recoilDipPx
-          scaleX = 1f + neckTension * 0.025f
-          scaleY = 1f - neckTension * 0.04f
+          scaleX = 1f - neckTension * 0.012f
+          scaleY = 1f + neckTension * 0.022f
         }
       },
     ) {

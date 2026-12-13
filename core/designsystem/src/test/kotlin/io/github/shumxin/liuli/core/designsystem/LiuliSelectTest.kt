@@ -1,5 +1,6 @@
 package io.github.shumxin.liuli.core.designsystem
 
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -24,6 +25,34 @@ class LiuliSelectTest {
     assertTrue(resolvePopupNeckTension(0.38f) > 0.90f)
     assertEquals(0f, resolvePopupNeckTension(0.80f), 1e-4f)
     assertEquals(0f, resolvePopupNeckTension(1f), 1e-4f)
+  }
+
+  @Test
+  fun stretchGeometry_startsEmbeddedInsideTriggerAndRelaxesCornersOnSnap() {
+    val startY = resolveStretchPanelTranslationYPx(
+      openProgress = 0f,
+      bridge = 1f,
+      embedStartPx = 90f,
+      neckPullPx = 24f,
+    )
+    val bridgedY = resolveStretchPanelTranslationYPx(
+      openProgress = 0.40f,
+      bridge = 0.8f,
+      embedStartPx = 90f,
+      neckPullPx = 24f,
+    )
+    val settledY = resolveStretchPanelTranslationYPx(
+      openProgress = 1f,
+      bridge = 0f,
+      embedStartPx = 90f,
+      neckPullPx = 24f,
+    )
+    assertEquals(-90f, startY, 1e-3f)
+    assertTrue("Panel leans upward toward trigger while bridge holds", bridgedY < -10f && bridgedY > startY)
+    assertEquals(0f, settledY, 1e-3f)
+
+    assertTrue("Corners stay rounder under surface tension", resolveStretchCornerRadius(1f, 24.dp) > 36.dp)
+    assertEquals(24.dp, resolveStretchCornerRadius(0f, 24.dp))
   }
 
   @Test

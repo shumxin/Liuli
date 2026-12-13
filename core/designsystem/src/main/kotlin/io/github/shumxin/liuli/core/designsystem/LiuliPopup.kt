@@ -124,6 +124,41 @@ internal fun resolvePopupNeckTension(openProgress: Float): Float {
 }
 
 /**
+ * Pure stretch panel vertical offset aligned with `liquid-glass/glass-popup.tsx` `GOOEY`:
+ * - Starts embedded inside the trigger capsule (`-(gapPx + embedPx)`) at `progress = 0` so the
+ *   glass visibly melts out of the trigger button instead of appearing detached below it.
+ * - Crosses the gap smoothly over `0..0.32` while leaning up toward the trigger (`-neckPullPx * bridge`)
+ *   for as long as the liquid neck holds, then settles at `0f` with zero bounce.
+ */
+internal fun resolveStretchPanelTranslationYPx(
+  openProgress: Float,
+  bridge: Float,
+  embedStartPx: Float,
+  neckPullPx: Float,
+): Float {
+  val t = openProgress.coerceIn(0f, 1f)
+  val b = bridge.coerceIn(0f, 1f)
+  val u = (t / 0.34f).coerceIn(0f, 1f)
+  val smoothU = u * u * (3f - 2f * u)
+  val targetLean = -neckPullPx * b
+  return -embedStartPx + (targetLean + embedStartPx) * smoothU
+}
+
+/**
+ * Pure stretch surface-tension corner radius aligned with `glass-popup.tsx` line 621:
+ * while the liquid neck is still attached (`bridge > 0`), corners stay rounder (`1.75x`) and relax
+ * cleanly to [targetCornerRadius] as the neck snaps.
+ */
+internal fun resolveStretchCornerRadius(
+  bridge: Float,
+  targetCornerRadius: Dp,
+): Dp {
+  val b = bridge.coerceIn(0f, 1f)
+  val tenseRadius = (targetCornerRadius * 1.75f).coerceAtMost(42.dp)
+  return targetCornerRadius + (tenseRadius - targetCornerRadius) * b
+}
+
+/**
  * Pure morph carry offset aligned with `liquid-glass/glass-popup.tsx` `MORPH.drop`:
  * - When `morphFromBottom == true` (`way = -1`), returns positive `+Y` so the unfolding panel is
  *   carried below its target while `lead` outruns `drop`, then rises UP into place from below.
@@ -194,6 +229,8 @@ fun LiuliPopupHost(
   var mounted by remember { mutableStateOf(expanded) }
   var popupAttached by remember { mutableStateOf(false) }
   val progress = remember { Animatable(if (expanded) 1f else 0f) }
+  val stretchBridge = remember { Animatable(0f) }
+  val stretchItems = remember { Animatable(if (expanded) 1f else 0f) }
   val morphCross = remember { Animatable(if (expanded) 1f else 0f) }
   val morphDrop = remember { Animatable(if (expanded) 1f else 0f) }
   val morphContent = remember { Animatable(if (expanded) 1f else 0f) }
@@ -203,6 +240,8 @@ fun LiuliPopupHost(
   LaunchedEffect(expanded, opening, a11y.reduceMotion, quick) {
     if (expanded && !mounted) {
       progress.snapTo(0f)
+      stretchBridge.snapTo(if (opening == LiuliPopupOpening.Stretch && !a11y.reduceMotion) 1f else 0f)
+      stretchItems.snapTo(0f)
       morphCross.snapTo(0f)
       morphDrop.snapTo(0f)
       morphContent.snapTo(0f)
@@ -232,12 +271,52 @@ fun LiuliPopupHost(
       withFrameNanos { }
       if (a11y.reduceMotion) {
         progress.snapTo(1f)
+        stretchBridge.snapTo(0f)
+        stretchItems.snapTo(1f)
         morphCross.snapTo(1f)
         morphDrop.snapTo(1f)
         morphContent.snapTo(1f)
         morphThrow.snapTo(0f)
         onProgressChange?.invoke(1f)
         onMorphThrowChange?.invoke(0f)
+      } else if (opening == LiuliPopupOpening.Stretch) {
+        // Authentic liquid-glass GOOEY Stretch choreography (engine.ts: openSpeed=11, openDamping=1,
+        // detachAt=0.10, snapSpeed=5.6): ZERO bounce, viscous honey-like glass flow out of the trigger,
+        // liquid neck holding then gracefully thinning & snapping, followed by staggered item arrival.
+        coroutineScope {
+          launch {
+            progress.animateTo(
+              targetValue = 1f,
+              animationSpec = if (quick) {
+                tween(durationMillis = 250, easing = PopupOpenEase)
+              } else {
+                spring(dampingRatio = 1.0f, stiffness = 132f)
+              },
+            ) {
+              onProgressChange?.invoke(value)
+            }
+          }
+          launch {
+            // Neck stays fused briefly while the glass emerges (detachAt ≈ 0.10), then thins smoothly (snapSpeed = 5.6)
+            delay(if (quick) 38L else 72L)
+            stretchBridge.animateTo(
+              targetValue = 0f,
+              animationSpec = if (quick) {
+                tween(durationMillis = 165, easing = PopupOpenEase)
+              } else {
+                spring(dampingRatio = 1.0f, stiffness = 34f)
+              },
+            )
+          }
+          launch {
+            // Options cascade in once the glass body stretches out past the neck
+            delay(if (quick) 70L else 145L)
+            stretchItems.animateTo(
+              targetValue = 1f,
+              animationSpec = tween(durationMillis = if (quick) 180 else 280, easing = PopupOpenEase),
+            )
+          }
+        }
       } else if (opening == LiuliPopupOpening.Morph) {
         // Authentic liquid-glass MORPH choreography:
         // 1. Brief throw delay (60ms default / 20ms quick) while the trigger kicks away
@@ -298,29 +377,39 @@ fun LiuliPopupHost(
           onProgressChange?.invoke(value)
         }
       } else {
-        val damping = when (opening) {
-          LiuliPopupOpening.Stretch -> 0.64f
-          LiuliPopupOpening.Morph -> 0.66f
-          LiuliPopupOpening.Grow -> 0.68f
-        }
-        val stiffness = when (opening) {
-          LiuliPopupOpening.Stretch -> 310f
-          LiuliPopupOpening.Morph -> 320f
-          LiuliPopupOpening.Grow -> 350f
-        }
-        progress.animateTo(1f, spring(dampingRatio = damping, stiffness = stiffness)) {
+        progress.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 340f)) {
           onProgressChange?.invoke(value)
         }
       }
     } else {
       if (a11y.reduceMotion) {
         progress.snapTo(0f)
+        stretchBridge.snapTo(0f)
+        stretchItems.snapTo(0f)
         morphCross.snapTo(0f)
         morphDrop.snapTo(0f)
         morphContent.snapTo(0f)
         morphThrow.snapTo(0f)
         onProgressChange?.invoke(0f)
         onMorphThrowChange?.invoke(0f)
+      } else if (opening == LiuliPopupOpening.Stretch) {
+        // GOOEY rewind close: items fade out first (LIST_OUT = 70ms), liquid bridge briefly reforms,
+        // and the glass body glides smoothly back up into the trigger with zero bounce.
+        val closeMs = if (quick) 185 else 240
+        coroutineScope {
+          launch {
+            stretchItems.animateTo(0f, tween(durationMillis = 75, easing = PopupCloseEase))
+          }
+          launch {
+            stretchBridge.animateTo(0.85f, tween(durationMillis = closeMs / 2, easing = PopupOpenEase))
+            stretchBridge.animateTo(0f, tween(durationMillis = closeMs / 2, easing = PopupCloseEase))
+          }
+          launch {
+            progress.animateTo(0f, tween(durationMillis = closeMs, easing = PopupCloseEase)) {
+              onProgressChange?.invoke(value)
+            }
+          }
+        }
       } else if (opening == LiuliPopupOpening.Morph) {
         // Calmer soft close (closeSoft = 1): content fades first (115ms), glass folds calmly with no bounce
         val closeMs = if (quick) 190 else 260
@@ -358,23 +447,38 @@ fun LiuliPopupHost(
   if (!mounted) return
 
   val t = progress.value.coerceIn(0f, 1.12f)
+  val tClamped = progress.value.coerceIn(0f, 1f)
+  val bridgeT = stretchBridge.value.coerceIn(0f, 1f)
   val crossT = morphCross.value.coerceIn(0f, 1.16f)
   val calmT = morphContent.value.coerceIn(0f, 1f)
-  val alphaVal = if (opening == LiuliPopupOpening.Morph) {
-    (progress.value / 0.16f).coerceIn(0f, 1f)
-  } else {
-    (progress.value / 0.35f).coerceIn(0f, 1f)
+  val alphaVal = when (opening) {
+    // Stretch emerges as solid liquid glass immediately from inside the trigger rim
+    LiuliPopupOpening.Stretch -> (progress.value / 0.08f).coerceIn(0f, 1f)
+    LiuliPopupOpening.Morph -> (progress.value / 0.16f).coerceIn(0f, 1f)
+    LiuliPopupOpening.Grow -> (progress.value / 0.25f).coerceIn(0f, 1f)
   }
-  val settledProgress = if (opening == LiuliPopupOpening.Morph) {
-    calmT
-  } else {
-    progress.value.coerceIn(0f, 1f)
+  val settledProgress = when (opening) {
+    LiuliPopupOpening.Stretch -> stretchItems.value.coerceIn(0f, 1f)
+    LiuliPopupOpening.Morph -> calmT
+    LiuliPopupOpening.Grow -> tClamped
   }
-  val stretchShiftPx = with(density) { 26.dp.toPx() }
+  val stretchEmbedStartPx = with(density) { 36.dp.toPx() }
+  val stretchNeckPullPx = with(density) { 10.dp.toPx() }
+  val stretchPanelTopOffsetPx = if (opening == LiuliPopupOpening.Stretch && !a11y.reduceMotion) {
+    resolveStretchPanelTranslationYPx(
+      openProgress = tClamped,
+      bridge = bridgeT,
+      embedStartPx = stretchEmbedStartPx,
+      neckPullPx = stretchNeckPullPx,
+    )
+  } else {
+    0f
+  }
   val morphDropPx = with(density) { 56.dp.toPx() }
   val morphThrowStartPx = with(density) { 14.dp.toPx() }
-  val neckTension = if (opening == LiuliPopupOpening.Stretch && !a11y.reduceMotion) {
-    resolvePopupNeckTension(progress.value.coerceIn(0f, 1f))
+  val stretchBridgeVis = if (opening == LiuliPopupOpening.Stretch && !a11y.reduceMotion) {
+    val emerge = ((tClamped - 0.02f) / 0.16f).coerceIn(0f, 1f)
+    (bridgeT * emerge).coerceIn(0f, 1f)
   } else {
     0f
   }
@@ -384,17 +488,31 @@ fun LiuliPopupHost(
       reduceTransparency = a11y.reduceTransparency,
     )
   }
-  val activeCornerRadius = if (opening == LiuliPopupOpening.Morph && !a11y.reduceMotion) {
-    resolveMorphCornerRadius(calmProgress = calmT, targetCornerRadius = cornerRadius)
-  } else {
-    cornerRadius
+  val activeCornerRadius = when {
+    a11y.reduceMotion -> cornerRadius
+    opening == LiuliPopupOpening.Stretch -> resolveStretchCornerRadius(bridge = bridgeT, targetCornerRadius = cornerRadius)
+    opening == LiuliPopupOpening.Morph -> resolveMorphCornerRadius(calmProgress = calmT, targetCornerRadius = cornerRadius)
+    else -> cornerRadius
   }
 
-  // Morph needs generous vertical bleed headroom so the 56dp vertical arrival sweep never clips
-  val bleedXDp = if (opening == LiuliPopupOpening.Morph) 26.dp else 20.dp
-  val bleedYDp = if (opening == LiuliPopupOpening.Morph) 68.dp else 20.dp
+  // Stretch needs generous top bleed (64dp) so the emerging panel starts INSIDE the trigger capsule
+  // and its metaball liquid neck bridges across the 12dp gap without clipping.
+  val bleedXDp = when (opening) {
+    LiuliPopupOpening.Morph -> 26.dp
+    else -> 20.dp
+  }
+  val bleedTopDp = when (opening) {
+    LiuliPopupOpening.Stretch -> 64.dp
+    LiuliPopupOpening.Morph -> 68.dp
+    LiuliPopupOpening.Grow -> 20.dp
+  }
+  val bleedBottomDp = when (opening) {
+    LiuliPopupOpening.Morph -> 68.dp
+    else -> 24.dp
+  }
   val bleedXPx = with(density) { bleedXDp.roundToPx() }
-  val bleedYPx = with(density) { bleedYDp.roundToPx() }
+  val bleedTopPx = with(density) { bleedTopDp.roundToPx() }
+  val bleedBottomPx = with(density) { bleedBottomDp.roundToPx() }
 
   val popupBody: @Composable () -> Unit = {
     DisposableEffect(Unit) {
@@ -419,19 +537,19 @@ fun LiuliPopupHost(
             indication = null,
             onClick = onDismissRequest,
           )
-          .padding(horizontal = bleedXDp, vertical = bleedYDp),
+          .padding(start = bleedXDp, end = bleedXDp, top = bleedTopDp, bottom = bleedBottomDp),
       ) {
-        // Liquid glass neck bridging the 12dp gap between trigger and panel while stretching out
-        if (neckTension > 0.02f) {
-          val neckColor = if (colors.isDark) {
-            Color(0xFF0B0D12).copy(alpha = 0.52f * neckTension)
+        // Viscous metaball hourglass neck fusing the trigger's bottom rim into the emerging panel
+        if (stretchBridgeVis > 0.02f) {
+          val neckFill = if (colors.isDark) {
+            Color(0xFF0E1117).copy(alpha = 0.66f * stretchBridgeVis)
           } else {
-            Color.White.copy(alpha = 0.72f * neckTension)
+            Color.White.copy(alpha = 0.78f * stretchBridgeVis)
           }
-          val neckRimColor = if (colors.isDark) {
-            Color.White.copy(alpha = 0.22f * neckTension)
+          val neckRim = if (colors.isDark) {
+            Color.White.copy(alpha = 0.24f * stretchBridgeVis)
           } else {
-            Color.Black.copy(alpha = 0.06f * neckTension)
+            Color.Black.copy(alpha = 0.07f * stretchBridgeVis)
           }
           Canvas(
             modifier = Modifier
@@ -439,19 +557,85 @@ fun LiuliPopupHost(
               .graphicsLayer { clip = false },
           ) {
             val w = size.width
-            val neckH = 16.dp.toPx() * neckTension
-            val halfTop = w * (0.28f - 0.14f * (1f - neckTension))
-            val halfWaist = halfTop * (0.38f + 0.25f * neckTension)
             val cx = w * 0.5f
+            val yAnchor = -12.dp.toPx() - 2.dp.toPx() * bridgeT
+            val yPanel = stretchPanelTopOffsetPx + 14.dp.toPx()
+            val span = (yPanel - yAnchor).coerceAtLeast(8.dp.toPx())
+            val yMid = (yAnchor + yPanel) * 0.5f
+            // Wide fused melt at start -> graceful concave pinch as bridge thins before snapping
+            val halfAnchor = w * (0.16f + 0.22f * stretchBridgeVis)
+            val halfPanel = w * (0.18f + 0.24f * stretchBridgeVis)
+            val halfWaist = w * (0.04f + 0.24f * stretchBridgeVis * stretchBridgeVis)
             val path = Path().apply {
-              moveTo(cx - halfTop, -neckH)
-              cubicTo(cx - halfWaist, -neckH * 0.45f, cx - halfWaist, -neckH * 0.15f, cx - halfTop * 1.15f, 4.dp.toPx())
-              lineTo(cx + halfTop * 1.15f, 4.dp.toPx())
-              cubicTo(cx + halfWaist, -neckH * 0.15f, cx + halfWaist, -neckH * 0.45f, cx + halfTop, -neckH)
+              moveTo(cx - halfAnchor, yAnchor)
+              cubicTo(
+                cx - halfAnchor * 0.85f, yAnchor + span * 0.34f,
+                cx - halfWaist, yMid - span * 0.14f,
+                cx - halfWaist, yMid,
+              )
+              cubicTo(
+                cx - halfWaist, yMid + span * 0.14f,
+                cx - halfPanel * 0.88f, yPanel - span * 0.30f,
+                cx - halfPanel, yPanel,
+              )
+              lineTo(cx + halfPanel, yPanel)
+              cubicTo(
+                cx + halfPanel * 0.88f, yPanel - span * 0.30f,
+                cx + halfWaist, yMid + span * 0.14f,
+                cx + halfWaist, yMid,
+              )
+              cubicTo(
+                cx + halfWaist, yMid - span * 0.14f,
+                cx + halfAnchor * 0.85f, yAnchor + span * 0.34f,
+                cx + halfAnchor, yAnchor,
+              )
               close()
             }
-            drawPath(path, color = neckColor)
-            drawPath(path, color = neckRimColor, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1f))
+            val neckBrush = androidx.compose.ui.graphics.Brush.verticalGradient(
+              0.0f to neckFill.copy(alpha = 0f),
+              0.24f to neckFill,
+              1.0f to neckFill,
+              startY = yAnchor,
+              endY = yPanel,
+            )
+            drawPath(path, brush = neckBrush)
+            // Subtle curved side rim lines on the left & right concave edges of the liquid waist
+            val leftRim = Path().apply {
+              moveTo(cx - halfAnchor, yAnchor)
+              cubicTo(
+                cx - halfAnchor * 0.85f, yAnchor + span * 0.34f,
+                cx - halfWaist, yMid - span * 0.14f,
+                cx - halfWaist, yMid,
+              )
+              cubicTo(
+                cx - halfWaist, yMid + span * 0.14f,
+                cx - halfPanel * 0.88f, yPanel - span * 0.30f,
+                cx - halfPanel, yPanel,
+              )
+            }
+            val rightRim = Path().apply {
+              moveTo(cx + halfAnchor, yAnchor)
+              cubicTo(
+                cx + halfAnchor * 0.85f, yAnchor + span * 0.34f,
+                cx + halfWaist, yMid - span * 0.14f,
+                cx + halfWaist, yMid,
+              )
+              cubicTo(
+                cx + halfWaist, yMid + span * 0.14f,
+                cx + halfPanel * 0.88f, yPanel - span * 0.30f,
+                cx + halfPanel, yPanel,
+              )
+            }
+            val rimBrush = androidx.compose.ui.graphics.Brush.verticalGradient(
+              0.0f to neckRim.copy(alpha = 0f),
+              0.28f to neckRim,
+              1.0f to neckRim,
+              startY = yAnchor,
+              endY = yPanel,
+            )
+            val rimStroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.2f)
+            drawPath(leftRim, brush = rimBrush, style = rimStroke)
+            drawPath(rightRim, brush = rimBrush, style = rimStroke)
           }
         }
 
@@ -461,9 +645,10 @@ fun LiuliPopupHost(
               this.transformOrigin = transformOrigin
               when (opening) {
                 LiuliPopupOpening.Stretch -> {
-                  scaleX = (0.86f + 0.14f * t).coerceIn(0.70f, 1.06f)
-                  scaleY = (0.20f + 0.80f * t).coerceIn(0.15f, 1.08f)
-                  translationY = (1f - t) * -stretchShiftPx
+                  // Smooth viscous emergence from inside the trigger capsule -> full panel with ZERO bounce
+                  scaleX = (0.64f + 0.36f * tClamped).coerceIn(0.60f, 1.0f)
+                  scaleY = (0.14f + 0.86f * tClamped).coerceIn(0.12f, 1.0f)
+                  translationY = stretchPanelTopOffsetPx
                 }
                 LiuliPopupOpening.Morph -> {
                   // Cross axis (width) carries the elastic 0.58-damped overshoot; lead axis (height) settles crisply
@@ -503,7 +688,7 @@ fun LiuliPopupHost(
   }
 
   if (popupPositionProvider != null) {
-    val paddedProvider = remember(popupPositionProvider, bleedXPx, bleedYPx) {
+    val paddedProvider = remember(popupPositionProvider, bleedXPx, bleedTopPx, bleedBottomPx) {
       object : PopupPositionProvider {
         override fun calculatePosition(
           anchorBounds: IntRect,
@@ -513,7 +698,7 @@ fun LiuliPopupHost(
         ): IntOffset {
           val logicalContentSize = IntSize(
             width = (popupContentSize.width - bleedXPx * 2).coerceAtLeast(0),
-            height = (popupContentSize.height - bleedYPx * 2).coerceAtLeast(0),
+            height = (popupContentSize.height - bleedTopPx - bleedBottomPx).coerceAtLeast(0),
           )
           val base = popupPositionProvider.calculatePosition(
             anchorBounds = anchorBounds,
@@ -521,7 +706,7 @@ fun LiuliPopupHost(
             layoutDirection = layoutDirection,
             popupContentSize = logicalContentSize,
           )
-          return IntOffset(base.x - bleedXPx, base.y - bleedYPx)
+          return IntOffset(base.x - bleedXPx, base.y - bleedTopPx)
         }
       }
     }
@@ -538,8 +723,8 @@ fun LiuliPopupHost(
       else -> 0
     }
     val bleedShiftY = when (alignment) {
-      Alignment.TopStart, Alignment.TopCenter, Alignment.TopEnd -> -bleedYPx
-      Alignment.BottomStart, Alignment.BottomCenter, Alignment.BottomEnd -> bleedYPx
+      Alignment.TopStart, Alignment.TopCenter, Alignment.TopEnd -> -bleedTopPx
+      Alignment.BottomStart, Alignment.BottomCenter, Alignment.BottomEnd -> bleedBottomPx
       else -> 0
     }
     Popup(

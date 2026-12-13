@@ -50,7 +50,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.shumxin.liuli.core.backdrop.LiuliBackdropState
@@ -93,16 +92,15 @@ fun <T> LiuliSelect(
   var expanded by remember { mutableStateOf(false) }
   var popupProgress by remember { mutableFloatStateOf(0f) }
   var triggerWidthPx by remember { mutableIntStateOf(0) }
-  var triggerHeightPx by remember { mutableIntStateOf(0) }
   val neckTension = if (a11y.reduceMotion) 0f else resolvePopupNeckTension(popupProgress)
-  val recoilDipPx = with(density) { 4.dp.toPx() }
+  val sagPx = with(density) { 4.5.dp.toPx() }
 
   val selectedOption = remember(options, value) {
     options.firstOrNull { it.value == value }
   }
   val chevronRotation by animateFloatAsState(
     targetValue = if (expanded) 180f else 0f,
-    animationSpec = tween(if (a11y.reduceMotion) 0 else if (quick) 180 else 240),
+    animationSpec = tween(if (a11y.reduceMotion) 0 else if (quick) 180 else 280),
     label = "selectChevron",
   )
 
@@ -114,6 +112,15 @@ fun <T> LiuliSelect(
   )
 
   val gapPx = with(density) { 12.dp.roundToPx() }
+  val marginPx = with(density) { 8.dp.roundToPx() }
+  val positionProvider = remember(gapPx, marginPx) {
+    LiuliAnchoredPopupPositionProvider(
+      placement = LiuliPopupPlacement.Below,
+      horizontalAlignment = Alignment.Start,
+      gapPx = gapPx,
+      marginPx = marginPx,
+    )
+  }
   val matchWidthDp = with(density) { triggerWidthPx.toDp() }.coerceAtLeast(180.dp)
 
   Column(
@@ -138,19 +145,19 @@ fun <T> LiuliSelect(
           .height(48.dp)
           .alpha(if (enabled) 1f else 0.40f)
           .graphicsLayer {
-            translationY = neckTension * recoilDipPx
-            scaleX = 1f + neckTension * 0.025f
-            scaleY = 1f - neckTension * 0.04f
+            // Calm viscous downward sag & subtle elongation toward the pulling glass neck (GOOEY)
+            translationY = neckTension * sagPx
+            scaleX = 1f - neckTension * 0.012f
+            scaleY = 1f + neckTension * 0.022f
           }
           .onSizeChanged {
             triggerWidthPx = it.width
-            triggerHeightPx = it.height
           }
           .liuliInteractiveFeedback(
             state = interactiveState,
             enabled = enabled,
             accessibility = a11y,
-            pressScale = 1.04f,
+            pressScale = 1.02f,
             enableDragSquish = false,
           )
           .clickable(
@@ -203,8 +210,7 @@ fun <T> LiuliSelect(
         expanded = expanded,
         onDismissRequest = { expanded = false },
         opening = LiuliPopupOpening.Stretch,
-        alignment = Alignment.TopStart,
-        offset = IntOffset(x = 0, y = triggerHeightPx + gapPx),
+        popupPositionProvider = positionProvider,
         transformOrigin = TransformOrigin(0.5f, 0f),
         cornerRadius = 24.dp,
         quick = quick,
@@ -214,6 +220,7 @@ fun <T> LiuliSelect(
       ) { openProgress ->
         val itemShape = remember { ContinuousRoundedCornerShape(concentricRadius(24.dp, 6.dp)) }
         val selectedBg = if (colors.isDark) Color.White.copy(alpha = 0.13f) else Color.Black.copy(alpha = 0.065f)
+        val itemRisePx = with(density) { 6.dp.toPx() }
 
         Column(
           modifier = Modifier
@@ -232,7 +239,8 @@ fun <T> LiuliSelect(
                 .height(40.dp)
                 .graphicsLayer {
                   alpha = itemProgress * (if (option.disabled) 0.40f else 1f)
-                  translationY = (1f - itemProgress) * -6f
+                  // Options gently rise upward (+6dp -> 0) into place matching glass-popup.tsx
+                  translationY = (1f - itemProgress) * itemRisePx
                 }
                 .clip(itemShape)
                 .background(if (isSelected) selectedBg else Color.Transparent)
