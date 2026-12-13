@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import io.github.shumxin.liuli.core.motion.LiuliDampedSpring
 import io.github.shumxin.liuli.core.motion.LiuliEngineSprings
 import io.github.shumxin.liuli.core.motion.LiuliSpringParams
@@ -68,27 +69,39 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Track & glass lens size scale aligned with Liquid Glass RangeSlider
- * (`TRACK = 32`, `REST = 132×68`, `LENS = 245×120` design units).
+ * Track & glass lens size scale calibrated to Liquid Glass `RangeSlider` golden ratios
+ * (`TRACK = 32`, `REST = 132×68`, `LENS = 245×120`) scaled for mobile `dp` viewports so
+ * `Md` (`9dp` track) matches the reference's `3.75%` track / `15.5%` rest / `28.7%` held lens
+ * proportions on phone screens.
  */
 enum class LiuliSliderSize(
   val trackHeight: Dp,
 ) {
-  Sm(trackHeight = 8.dp),
-  Md(trackHeight = 12.dp),
-  Lg(trackHeight = 18.dp),
-  Xl(trackHeight = 26.dp);
+  Sm(trackHeight = 6.dp),
+  Md(trackHeight = 9.dp),
+  Lg(trackHeight = 13.dp),
+  Xl(trackHeight = 18.dp);
 
   val unitRatio: Float get() = trackHeight.value / 32f
   val restThumbWidth: Dp get() = (132f * unitRatio).dp
   val restThumbHeight: Dp get() = (68f * unitRatio).dp
   val heldLensWidth: Dp get() = (245f * unitRatio).dp
   val heldLensHeight: Dp get() = (120f * unitRatio).dp
-  val iconSize: Dp get() = max(14f, trackHeight.value + 4f).dp
+  val iconSize: Dp get() = max(15f, trackHeight.value + 7f).dp
 }
 
 internal const val SLIDER_MIN_LENS_SCALE = 68f / 120f
 private val SliderFollowSpring = LiuliSpringParams(omega = 30f, zeta = 1.0f)
+
+/**
+ * Computes the thumb center inset from each track end matching `RangeSlider.tsx`
+ * (`inset = lens.hx * (1 - 0.44 * pc)`): flush with the track ends at rest and extending only
+ * `44%` of the swollen half-width when held so flanking start/end icons remain clear.
+ */
+internal fun resolveSliderInsetPx(lensHalfWidthPx: Float, pressProgress: Float): Float {
+  val pc = pressProgress.coerceIn(0f, 1f)
+  return lensHalfWidthPx * (1f - 0.44f * pc)
+}
 
 internal fun quantizeSliderValue(
   fraction: Float,
@@ -183,7 +196,7 @@ fun LiuliSlider(
         val mPress = pressSpring.step(if (isPressed) 1f else 0f, LiuliEngineSprings.Press, dt)
 
         val speedPx = valueSpring.velocity * max(trackWidthPx, 1f)
-        val desiredStretch = (speedPx * 4.5e-5f).coerceIn(-0.08f, 0.08f)
+        val desiredStretch = (speedPx * 3e-5f).coerceIn(-0.04f, 0.04f)
         velocityStretch += (desiredStretch - velocityStretch) * min(1f, dt * 18f)
 
         frameTick++
@@ -195,34 +208,42 @@ fun LiuliSlider(
 
   val tick = frameTick
   val pc = pressSpring.value.coerceIn(0f, 1f)
-  val pRaw = pressSpring.value.coerceIn(-0.10f, 1.12f)
+  val pRaw = pressSpring.value.coerceIn(-0.10f, 1.08f)
   val displayFraction = valueSpring.value.coerceIn(0f, 1f)
 
   val restWPx = with(density) { size.restThumbWidth.toPx() }
   val restHPx = with(density) { size.restThumbHeight.toPx() }
-  val heldWPx = with(density) { size.heldLensWidth.toPx() } * clampedLensScale
-  val heldHPx = with(density) { size.heldLensHeight.toPx() } * clampedLensScale
-  val trackHPx = with(density) { size.trackHeight.toPx() }
+  val rawHeldWPx = with(density) { size.heldLensWidth.toPx() } * clampedLensScale
+  val rawHeldHPx = with(density) { size.heldLensHeight.toPx() } * clampedLensScale
+  // Prevent ultra-large sizes on narrow mobile containers from engulfing over half the track
+  val fitCap = if (trackWidthPx > 1f && rawHeldWPx > trackWidthPx * 0.44f) {
+    (trackWidthPx * 0.44f / rawHeldWPx).coerceIn(0.60f, 1f)
+  } else {
+    1f
+  }
+  val heldWPx = rawHeldWPx * fitCap
+  val heldHPx = rawHeldHPx * fitCap
 
   val curW = (restWPx + (heldWPx - restWPx) * pRaw) * (1f + abs(velocityStretch))
   val curH = (restHPx + (heldHPx - restHPx) * pRaw) * (1f - abs(velocityStretch) * 0.45f)
   val halfW = max(curW * 0.5f, 4f)
   val halfH = max(curH * 0.5f, 4f)
 
-  val areaHeightDp = (size.restThumbHeight + 8.dp).coerceAtLeast(32.dp)
+  val areaHeightDp = (size.restThumbHeight + 10.dp).coerceAtLeast(30.dp)
   val areaHPx = with(density) { areaHeightDp.toPx() }
 
-  // Inset narrows slightly as the wide lens opens so the glass can reach both track ends
-  val insetPx = (restWPx * 0.5f) * (1f - 0.36f * pc)
+  // Exact RangeSlider.tsx inset: uses live swollen halfW so left/right overhang is symmetric and gentle
+  val insetPx = resolveSliderInsetPx(lensHalfWidthPx = halfW, pressProgress = pc)
   val clampedCenterX = if (trackWidthPx > insetPx * 2f) {
     (displayFraction * trackWidthPx).coerceIn(insetPx, trackWidthPx - insetPx)
   } else {
     trackWidthPx * 0.5f
   }
 
-  val padXDp = 24.dp
-  val padTopDp = 18.dp
-  val padBottomDp = 24.dp
+  // Dynamic render-effect bleed room scaled to the active lens size so shadow & swollen rim never clip
+  val padXDp = (size.heldLensWidth * 0.58f).coerceAtLeast(24.dp)
+  val padTopDp = (size.heldLensHeight * 0.65f).coerceAtLeast(18.dp)
+  val padBottomDp = (size.heldLensHeight * 0.95f).coerceAtLeast(24.dp)
   val padXPx = with(density) { padXDp.roundToPx() }
   val padTopPx = with(density) { padTopDp.roundToPx() }
   val padBottomPx = with(density) { padBottomDp.roundToPx() }
@@ -250,6 +271,8 @@ fun LiuliSlider(
       highlightColor = Color.White,
       isDark = colors.isDark,
       landingGlow = 0f,
+      magnify = 0f,
+      transparentLens = true,
     )
   } else {
     null
@@ -261,7 +284,7 @@ fun LiuliSlider(
     modifier = modifier
       .fillMaxWidth()
       .alpha(if (enabled) 1f else 0.45f),
-    verticalArrangement = Arrangement.spacedBy(8.dp),
+    verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
     if (!label.isNullOrEmpty() || showValue) {
       Row(
@@ -297,10 +320,15 @@ fun LiuliSlider(
     Row(
       modifier = Modifier.fillMaxWidth(),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
+      horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
       if (startIcon != null) {
-        Box(modifier = Modifier.size(size.iconSize), contentAlignment = Alignment.Center) {
+        Box(
+          modifier = Modifier
+            .zIndex(1f)
+            .size(size.iconSize),
+          contentAlignment = Alignment.Center,
+        ) {
           startIcon(iconInk)
         }
       }
@@ -460,7 +488,12 @@ fun LiuliSlider(
       }
 
       if (endIcon != null) {
-        Box(modifier = Modifier.size(size.iconSize), contentAlignment = Alignment.Center) {
+        Box(
+          modifier = Modifier
+            .zIndex(1f)
+            .size(size.iconSize),
+          contentAlignment = Alignment.Center,
+        ) {
           endIcon(iconInk)
         }
       }

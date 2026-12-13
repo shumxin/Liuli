@@ -62,8 +62,8 @@ internal fun sliderCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
     "防误触单次动作确认（请用 LiuliSlideToConfirm）。",
   ),
   specNotes = listOf(
-    "Track Heights" to "Sm 8 · Md 12 · Lg 18 · Xl 26 dp",
-    "Rest / Held Lens" to "132×68 → 245×120 design units",
+    "Track Heights" to "Sm 6 · Md 9 · Lg 13 · Xl 18 dp",
+    "Rest / Held Lens" to "132×68 → 245×120 golden ratios",
     "Rest Frost" to "1.0 white pill · 0.0 clear glass",
     "Value Readout" to "Rolling LiuliCounter drum",
   ),
@@ -201,7 +201,7 @@ private fun SliderDetailShowcase() {
   // 4. Size Scale
   LiuliDetailSection(
     title = "Size Scale",
-    subtitle = "Sm (8dp), Md (12dp), and Lg (18dp) tracks with proportionally scaled glass lenses.",
+    subtitle = "Sm (6dp), Md (9dp), and Lg (13dp) tracks with proportionally scaled glass lenses.",
   ) {
     var smVal by remember { mutableFloatStateOf(35f) }
     var mdVal by remember { mutableFloatStateOf(55f) }
@@ -212,9 +212,9 @@ private fun SliderDetailShowcase() {
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(20.dp),
       ) {
-        LiuliSlider(value = smVal, onValueChange = { smVal = it }, valueRange = 0f..100f, step = 1f, size = LiuliSliderSize.Sm, label = "Sm (8dp)", showValue = true)
-        LiuliSlider(value = mdVal, onValueChange = { mdVal = it }, valueRange = 0f..100f, step = 1f, size = LiuliSliderSize.Md, label = "Md (12dp)", showValue = true)
-        LiuliSlider(value = lgVal, onValueChange = { lgVal = it }, valueRange = 0f..100f, step = 1f, size = LiuliSliderSize.Lg, label = "Lg (18dp)", showValue = true)
+        LiuliSlider(value = smVal, onValueChange = { smVal = it }, valueRange = 0f..100f, step = 1f, size = LiuliSliderSize.Sm, label = "Sm (6dp)", showValue = true)
+        LiuliSlider(value = mdVal, onValueChange = { mdVal = it }, valueRange = 0f..100f, step = 1f, size = LiuliSliderSize.Md, label = "Md (9dp)", showValue = true)
+        LiuliSlider(value = lgVal, onValueChange = { lgVal = it }, valueRange = 0f..100f, step = 1f, size = LiuliSliderSize.Lg, label = "Lg (13dp)", showValue = true)
       }
     }
   }

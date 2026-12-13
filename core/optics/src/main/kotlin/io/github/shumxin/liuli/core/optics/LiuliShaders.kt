@@ -793,6 +793,8 @@ object LiuliShaders {
     uniform float4 highlightColor;
     uniform float isDark;
     uniform float landingGlow;
+    uniform float magnify;
+    uniform float transparentLens;
 
     float sdRoundedRect(float2 p, float2 b, float r) {
       float cr = clamp(r, 0.0, min(b.x, b.y));
@@ -863,8 +865,8 @@ object LiuliShaders {
       float bevel = max(min(lensHalfSize.x, lensHalfSize.y) * 0.88, 4.0);
       float2 outN = gradSdRoundedRect(p, lensHalfSize, r);
 
-      // Magnify (+12%) & spherical bezel refraction (exact glass-lens.tsx feel)
-      float magScale = 1.0 / (1.0 + 0.12 * pc);
+      // Magnify (default +12% on Tabs, 0% on Slider) & spherical bezel refraction
+      float magScale = 1.0 / (1.0 + max(magnify, 0.0) * pc);
       float2 magCoord = lensCenter + p * magScale;
       float u = clamp(depthIn / bevel, 0.0, 1.0);
       float bend = (1.0 - sqrt(max((2.0 - u) * u, 0.0))) * bevel * 0.46 * pc;
@@ -881,16 +883,63 @@ object LiuliShaders {
         refrSample = half4(cR.r, cG.g, cB.b, cG.a);
       }
 
-      // Composite refracted premultiplied content over luminous glass base
-      half3 bodyBase = (isDark > 0.5) ? half3(0.16, 0.18, 0.23) : half3(1.0, 1.0, 1.0);
-      half3 glassRgb = refrSample.rgb + bodyBase * (half(1.0) - refrSample.a);
-
       // Smoothly solidify the lens body from clear refracting crystal (pc = 1) into the exact
       // resting `highlightColor` pill (pc = 0 -> 100% highlightColor, zero grey-to-white snap).
-      // Crisp selected-color labels composite on top in the foreground overlay as frost rises.
       float frost = clamp(1.0 - pc, 0.0, 1.0);
       float ff = smoothstep(0.06, 0.92, frost);
       float frostFill = ff * ff * (2.0 - ff);
+
+      // Studio Fresnel rim specular + warm bottom caustic
+      float rimLine = clamp(1.0 - depthIn / 1.5, 0.0, 1.0);
+      rimLine *= rimLine;
+      float glowBand = clamp(1.0 - depthIn / max(2.5, bevel * 0.30), 0.0, 1.0);
+      glowBand *= glowBand;
+      float key = max(dot(outN, float2(-0.7071, -0.7071)), 0.0);
+      float fill = max(dot(outN, float2(0.7071, 0.7071)), 0.0);
+      float rimLit = (0.28 + 0.72 * max(key, 0.62 * fill)) * max(rimLine, 0.46 * glowBand);
+      float rimGain = (isDark > 0.5 ? 0.66 : 0.92) * pc + landingGlow * 0.28;
+      float rimAmt = clamp(rimLit * rimGain, 0.0, 0.92);
+      float caustic = clamp(outN.y, 0.0, 1.0) * glowBand * 0.10 * pc;
+
+      if (transparentLens > 0.5) {
+        // Crystal-clear floating lens (e.g. LiuliSlider): stays transparent where only page background
+        // lies behind the lens, refracting the track/fill cleanly while rendering crisp Fresnel rim & bevel.
+        half3 sheenTint = (isDark > 0.5) ? half3(0.78, 0.84, 0.96) : half3(1.0, 1.0, 1.0);
+        half sheenA = half((isDark > 0.5 ? 0.09 : 0.16) * pc);
+        float edgeBevel = clamp(1.0 - depthIn / max(bevel * 0.42, 2.0), 0.0, 1.0);
+        half bevelShadeA = half(edgeBevel * edgeBevel * (isDark > 0.5 ? 0.18 : 0.09) * pc);
+        half3 bevelDark = (isDark > 0.5) ? half3(0.04, 0.05, 0.08) : half3(0.28, 0.30, 0.36);
+
+        // Premultiplied clear-glass composition over refracted track content
+        half3 clearPremul = refrSample.rgb;
+        half clearA = refrSample.a;
+
+        // Subtle glass sheen + curved edge depth where transparent
+        half invA = half(1.0) - clearA;
+        clearPremul += sheenTint * sheenA * invA;
+        clearA = clearA + sheenA * invA;
+
+        half invA2 = half(1.0) - clearA;
+        clearPremul = mix(clearPremul, bevelDark * clearA, bevelShadeA * half(0.45)) + bevelDark * bevelShadeA * invA2;
+        clearA = clamp(clearA + bevelShadeA * invA2, half(0.0), half(1.0));
+
+        // Crisp bright studio Fresnel rim & bottom caustic (visible over both track and transparent backdrop)
+        half rimH = half(rimAmt);
+        clearPremul = clearPremul * (half(1.0) - rimH * half(0.35)) + half3(1.0) * rimH;
+        clearA = clamp(clearA + rimH * (half(1.0) - clearA), half(0.0), half(1.0));
+        clearPremul = clamp(clearPremul + half3(1.0, 0.97, 0.90) * half(caustic), half3(0.0), half3(1.0));
+        clearA = clamp(clearA + half(caustic) * (half(1.0) - clearA), half(0.0), half(1.0));
+
+        // Blend smoothly into opaque frosted resting pill as frostFill -> 1
+        half4 frostedPremul = half4(highlightColor.rgb, half(1.0));
+        half4 clearOut = half4(clamp(clearPremul, half3(0.0), half3(1.0)), clearA);
+        half4 lensPremul = mix(clearOut, frostedPremul, half(frostFill));
+        return mix(base, lensPremul, mask);
+      }
+
+      // Composite refracted premultiplied content over luminous glass base
+      half3 bodyBase = (isDark > 0.5) ? half3(0.16, 0.18, 0.23) : half3(1.0, 1.0, 1.0);
+      half3 glassRgb = refrSample.rgb + bodyBase * (half(1.0) - refrSample.a);
       glassRgb = mix(glassRgb, highlightColor.rgb, half(frostFill));
 
       // Subtle cool upper-dome top reflection
@@ -916,19 +965,7 @@ object LiuliShaders {
         glassRgb *= half(k1 * k2 * k3);
       }
 
-      // Crisp studio Fresnel rim specular + warm bottom caustic + landing light pulse
-      float rimLine = clamp(1.0 - depthIn / 1.5, 0.0, 1.0);
-      rimLine *= rimLine;
-      float glowBand = clamp(1.0 - depthIn / max(2.5, bevel * 0.30), 0.0, 1.0);
-      glowBand *= glowBand;
-      float key = max(dot(outN, float2(-0.7071, -0.7071)), 0.0);
-      float fill = max(dot(outN, float2(0.7071, 0.7071)), 0.0);
-      float rimLit = (0.28 + 0.72 * max(key, 0.62 * fill)) * max(rimLine, 0.46 * glowBand);
-      float rimGain = (isDark > 0.5 ? 0.62 : 0.92) * pc + landingGlow * 0.28;
-      glassRgb = mix(glassRgb, half3(1.0), clamp(half(rimLit * rimGain), half(0.0), half(0.92)));
-
-      // Warm bottom caustic highlight
-      float caustic = clamp(outN.y, 0.0, 1.0) * glowBand * 0.10 * pc;
+      glassRgb = mix(glassRgb, half3(1.0), half(rimAmt));
       glassRgb = clamp(glassRgb + half3(1.0, 0.97, 0.90) * half(caustic), half3(0.0), half3(1.0));
 
       half4 lensPremul = half4(glassRgb, half(1.0));
