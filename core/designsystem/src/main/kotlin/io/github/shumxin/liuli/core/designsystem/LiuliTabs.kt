@@ -424,16 +424,19 @@ fun <T> LiuliTabs(
   val itemShape = ContinuousRoundedCornerShape.Capsule
   val touchSlopPx = with(density) { 4.dp.toPx() }
 
-  // Resting highlight fades out when glass buds apart on another option, and hides while lens draws
-  val restingPillAlpha by animateFloatAsState(
-    targetValue = when {
-      lensActive && !isApart -> 0f
-      isApart && !isLeaving -> 0f
-      else -> 1f
-    },
-    animationSpec = if (a11y.reduceMotion || (lensActive && !isApart)) snap() else tween(140),
-    label = "tabsRestingPillAlpha",
+  // Resting highlight fades smoothly only when glass buds apart on another option;
+  // during normal travel/landing handoff it switches synchronously on the exact same frame as
+  // `lensActive` (avoiding `animateFloatAsState`'s 1-frame coroutine lag & 140ms fade-in flicker).
+  val apartPillAlpha by animateFloatAsState(
+    targetValue = if (isApart && !isLeaving) 0f else 1f,
+    animationSpec = if (a11y.reduceMotion) snap() else tween(140),
+    label = "tabsApartPillAlpha",
   )
+  val restingPillAlpha = when {
+    isApart -> apartPillAlpha
+    lensActive -> 0f
+    else -> 1f
+  }
 
   var hostLayerSize by remember { mutableStateOf(IntSize.Zero) }
 
@@ -492,9 +495,7 @@ fun <T> LiuliTabs(
             .onSizeChanged { hostLayerSize = it }
             .graphicsLayer {
               clip = false
-              if (agslRenderEffect != null) {
-                renderEffect = agslRenderEffect
-              }
+              renderEffect = agslRenderEffect
             }
             .padding(start = padXDp, end = padXDp, top = padTopDp, bottom = padBottomDp),
         ) {
