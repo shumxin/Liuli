@@ -274,9 +274,11 @@ fun <T> LiuliTabs(
   var dragPos by remember { mutableStateOf<Offset?>(null) }
   var wasTraveling by remember { mutableStateOf(false) }
   var landingGlow by remember { mutableFloatStateOf(0f) }
-  var simTrigger by remember { mutableIntStateOf(0) }
   var frameTick by remember { mutableIntStateOf(0) }
   var lastSyncedIndex by remember { mutableIntStateOf(selectedIndex) }
+  // Tracks the newly chosen tab synchronously on pointer release so the VSync physics loop
+  // never pulls back toward the previous tab during the 1 frame before `selectedIndex` recomposes.
+  var optimisticIndex by remember { mutableStateOf<Int?>(null) }
   var trackPaddingPx by remember { mutableFloatStateOf(with(density) { 4.dp.toPx() }) }
   trackPaddingPx = with(density) { 4.dp.toPx() }
 
@@ -287,12 +289,9 @@ fun <T> LiuliTabs(
     mh.snapTo(box.height)
   }
 
-  fun wakeSim() {
-    simTrigger++
-  }
-
   // Trigger lens travel whenever `selectedIndex` changes programmatically or via tap
   LaunchedEffect(selectedIndex, optionBoxes.size, a11y.reduceMotion) {
+    optimisticIndex = null
     val targetBox = optionBoxes[selectedIndex]
     if (targetBox == null) {
       lastSyncedIndex = selectedIndex
@@ -312,7 +311,6 @@ fun <T> LiuliTabs(
           budSpring.snapTo(1f)
           lensActive = true
         }
-        wakeSim()
       } else {
         snapLensTo(targetBox)
         lensActive = false
@@ -323,13 +321,14 @@ fun <T> LiuliTabs(
     }
   }
 
-  // 60/120fps physics loop — runs strictly while lens is active and stops completely at rest
-  LaunchedEffect(lensActive, simTrigger, a11y.reduceMotion) {
+  // 60/120fps physics loop — runs continuously while `lensActive` is true (never restarted on drag moves!)
+  LaunchedEffect(lensActive, a11y.reduceMotion) {
     if (!lensActive) return@LaunchedEffect
     if (a11y.reduceMotion) {
       lensActive = false
       isApart = false
       isLeaving = false
+      optimisticIndex = null
       pressSpring.snapTo(0f)
       budSpring.snapTo(1f)
       landingGlow = 0f
@@ -342,9 +341,11 @@ fun <T> LiuliTabs(
         val dt = if (lastNanos == 0L) 1f / 60f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
         lastNanos = now
 
-        val targetBox = optionBoxes[currentSelectedIndex]
+        val effectiveIndex = optimisticIndex ?: currentSelectedIndex
+        val targetBox = optionBoxes[effectiveIndex]
         if (targetBox == null) {
           lensActive = false
+          optimisticIndex = null
           return@withFrameNanos false
         }
 
@@ -389,6 +390,7 @@ fun <T> LiuliTabs(
           lensActive = false
           isApart = false
           isLeaving = false
+          optimisticIndex = null
           pressSpring.snapTo(0f)
           budSpring.snapTo(1f)
           landingGlow = 0f
@@ -398,6 +400,7 @@ fun <T> LiuliTabs(
         val moving = m1 || m2 || m3 || m4 || m5 || m6 || landingGlow > 0.004f
         if (!moving && !isPressed && !isApart) {
           snapLensTo(targetBox)
+          optimisticIndex = null
           lensActive = false
           return@withFrameNanos false
         }
@@ -535,9 +538,9 @@ fun <T> LiuliTabs(
                   isLeaving = false
                   lensActive = true
                   dragPos = pos
-                  wakeSim()
                 }
 
+                optimisticIndex = null
                 if (isLeaving) {
                   lensActive = false
                   isApart = false
@@ -554,7 +557,6 @@ fun <T> LiuliTabs(
                         budSpring.snapTo(1f)
                         lensActive = true
                       }
-                      wakeSim()
                     }
                   } else {
                     holdJob = scope.launch {
@@ -589,11 +591,9 @@ fun <T> LiuliTabs(
                     }
                     dragPos = pos
                     change.consume()
-                    wakeSim()
                   } else if (moved) {
                     dragPos = pos
                     change.consume()
-                    wakeSim()
                   }
                 }
 
@@ -602,6 +602,13 @@ fun <T> LiuliTabs(
                 val finalDrag = dragPos
                 dragPos = null
 
+                // Damp high-frequency drag velocity before handing off to the gentler Slide spring
+                // so dragging into the leftmost/rightmost edge never bounces violently off the wall.
+                if (moved && finalDrag != null) {
+                  mx.velocity *= 0.2f
+                  my.velocity *= 0.2f
+                }
+
                 if (pointerUp) {
                   val targetIdx = if (moved && finalDrag != null) {
                     findNearestTabIndex(finalDrag.x, finalDrag.y, optionBoxes, isVertical)
@@ -609,9 +616,9 @@ fun <T> LiuliTabs(
                     findNearestTabIndex(lastLocal.x, lastLocal.y, optionBoxes, isVertical) ?: hitIdx
                   }
                   if (targetIdx != null && targetIdx != currentSelectedIndex && targetIdx in currentOptions.indices) {
-                    // Activate the traveling lens synchronously BEFORE `onValueChange` so the
-                    // destination tab never flashes its solid resting pill for 1 frame before
-                    // `LaunchedEffect(selectedIndex)` starts the slide.
+                    // Lock the optimistic target AND activate the traveling lens synchronously BEFORE
+                    // `onValueChange` so: (1) the destination tab never flashes its resting pill, and
+                    // (2) the physics loop never pulls backward toward the old tab for 1 frame on release!
                     if (!currentReduceMotion && !lensActive) {
                       optionBoxes[currentSelectedIndex]?.let { prevBox ->
                         snapLensTo(prevBox)
@@ -620,6 +627,7 @@ fun <T> LiuliTabs(
                         lensActive = true
                       }
                     }
+                    optimisticIndex = targetIdx
                     isApart = false
                     currentOnValueChange(currentOptions[targetIdx].value)
                   } else if (moved && finalDrag != null) {
@@ -632,7 +640,6 @@ fun <T> LiuliTabs(
                     isLeaving = true
                   }
                 }
-                wakeSim()
               }
             }
             .padding(4.dp),
