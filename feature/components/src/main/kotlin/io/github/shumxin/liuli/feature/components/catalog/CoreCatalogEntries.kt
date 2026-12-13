@@ -33,8 +33,6 @@ import io.github.shumxin.liuli.core.designsystem.LiuliBottomSheet
 import io.github.shumxin.liuli.core.designsystem.LiuliButton
 import io.github.shumxin.liuli.core.designsystem.LiuliButtonMaterial
 import io.github.shumxin.liuli.core.designsystem.LiuliButtonSize
-import io.github.shumxin.liuli.core.designsystem.LiuliChoiceDialog
-import io.github.shumxin.liuli.core.designsystem.LiuliConfirmDialog
 import io.github.shumxin.liuli.core.designsystem.LiuliFab
 import io.github.shumxin.liuli.core.designsystem.LiuliFloatingToolbar
 import io.github.shumxin.liuli.core.designsystem.LiuliHairlineDivider
@@ -79,9 +77,9 @@ internal object LiuliComponentRegistry {
       menuCatalogSpec(),
       searchCatalogSpec(),
       inputCatalogSpec(),
+      dialogCatalogSpec(),
       barsAndFabSpec(),
       pickersAndProgressSpec(),
-      dialogSpec(),
       bottomSheetSpec(),
       toastSpec(),
     )
@@ -252,95 +250,6 @@ private fun pickersAndProgressSpec(): LiuliComponentSpec = LiuliComponentSpec(
           LiuliSpinner(size = 24.dp, accentColor = colors.accentViolet)
         }
       }
-    }
-  },
-)
-
-private fun dialogSpec(): LiuliComponentSpec = LiuliComponentSpec(
-  id = "dialog",
-  indexLabel = "11",
-  verb = "RISE",
-  name = "LiuliDialog",
-  category = LiuliComponentCategory.Overlays,
-  summary = "跨窗口实时折射背景的玻璃确认弹窗与单选列表弹窗，支持破坏性确认样式。",
-  aligned = false,
-  keywords = "dialog alert confirm modal popup overlay",
-  useFor = listOf("不可撤销操作前的显式确认、短表单或单选确认。"),
-  avoidFor = listOf("可撤回的常规操作通知（改用 LiuliToast）。"),
-  specNotes = listOf("Window Backdrop" to "Cross-window live coordinate mapping"),
-  preview = { ctx ->
-    var show by remember { mutableStateOf(false) }
-    LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Aurora, minHeight = 148.dp, cornerRadius = 22.dp) {
-      LiuliButton(
-        text = "Open Dialog",
-        material = LiuliButtonMaterial.Clear,
-        size = LiuliButtonSize.Md,
-        tint = 0.25f,
-        contentColor = Color.White,
-        onClick = { show = true },
-      )
-    }
-    if (show) {
-      LiuliConfirmDialog(
-        title = "Discard changes?",
-        message = "Your unsaved edits to this optical preset will be lost.",
-        confirmText = "Discard",
-        dismissText = "Cancel",
-        destructive = true,
-        onConfirm = { ctx.onShowToast("Changes discarded", LiuliToastKind.Warning) },
-        onDismissRequest = { show = false },
-      )
-    }
-  },
-  detailContent = { ctx ->
-    var stage by remember { mutableStateOf(LiuliStageBackdrop.Aurora) }
-    var showConfirm by remember { mutableStateOf(false) }
-    var showChoice by remember { mutableStateOf(false) }
-    var selectedOpt by remember { mutableIntStateOf(1) }
-    val options = remember { listOf("Quality (7-tap)", "Balanced (3-tap)", "Performance", "Minimal") }
-
-    LiuliHeroStageCard(backdropKind = stage, onBackdropChange = { stage = it }) {
-      Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        LiuliButton(
-          text = "Confirm Dialog",
-          material = LiuliButtonMaterial.Tinted,
-          size = LiuliButtonSize.Lg,
-          accentColor = Color(0xFF2563EB),
-          onClick = { showConfirm = true },
-        )
-        LiuliButton(
-          text = "Choice Dialog",
-          material = LiuliButtonMaterial.Clear,
-          size = LiuliButtonSize.Lg,
-          tint = 0.3f,
-          contentColor = if (stage == LiuliStageBackdrop.Aurora) Color.White else Color.Unspecified,
-          onClick = { showChoice = true },
-        )
-      }
-    }
-
-    if (showConfirm) {
-      LiuliConfirmDialog(
-        title = "Reset optical calibration?",
-        message = "Restores bevel depth, dispersion, and shadow tokens to defaults.",
-        confirmText = "Reset",
-        dismissText = "Cancel",
-        destructive = true,
-        onConfirm = { ctx.onShowToast("Optics reset", LiuliToastKind.Info) },
-        onDismissRequest = { showConfirm = false },
-      )
-    }
-    if (showChoice) {
-      LiuliChoiceDialog(
-        title = "Render Quality Preset",
-        options = options,
-        selectedIndex = selectedOpt,
-        onSelect = {
-          selectedOpt = it
-          ctx.onShowToast("Selected ${options[it]}", LiuliToastKind.Success)
-        },
-        onDismissRequest = { showChoice = false },
-      )
     }
   },
 )
