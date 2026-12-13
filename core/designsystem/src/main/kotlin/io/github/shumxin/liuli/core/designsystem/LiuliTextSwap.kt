@@ -2,6 +2,7 @@ package io.github.shumxin.liuli.core.designsystem
 
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -61,7 +62,9 @@ fun LiuliTextSwap(
         scaleIn(initialScale = 0.94f, animationSpec = tween(durationMillis = totalMs, easing = FastOutSlowInEasing))
       val exit = fadeOut(tween(durationMillis = exitMs, easing = FastOutSlowInEasing)) +
         scaleOut(targetScale = 0.96f, animationSpec = tween(durationMillis = exitMs, easing = FastOutSlowInEasing))
-      enter togetherWith exit
+      (enter togetherWith exit) using SizeTransform(clip = false) { _, _ ->
+        tween(durationMillis = if (quick) 300 else 360, easing = FastOutSlowInEasing)
+      }
     },
     label = "liuliTextSwap",
   ) { label ->

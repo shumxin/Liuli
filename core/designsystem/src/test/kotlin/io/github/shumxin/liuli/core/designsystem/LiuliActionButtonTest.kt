@@ -53,4 +53,21 @@ class LiuliActionButtonTest {
     assertEquals(w * 0.5f, dropletRight, 1e-3f)
     assertEquals(h * 0.25f, dropletLeft - bodyRight, 1e-3f)
   }
+
+  @Test
+  fun dropletGeometry_staysPinnedToLiveWidthAcrossShrinkingMergeFrames() {
+    val h = 132f
+    val samples = listOf(
+      880f to 0.90f,
+      740f to 0.65f,
+      600f to 0.40f,
+      460f to 0.18f,
+    )
+    for ((w, t) in samples) {
+      val g = computeActionDropletGeometry(w, h, apartProgress = t, closing = true)
+      assertTrue(g.isActive)
+      assertEquals(-w * 0.5f, g.bodyOffsetX - g.bodyHalfWidth, 1e-3f)
+      assertEquals(w * 0.5f, g.dropletX + g.dropletRadius, 1e-3f)
+    }
+  }
 }

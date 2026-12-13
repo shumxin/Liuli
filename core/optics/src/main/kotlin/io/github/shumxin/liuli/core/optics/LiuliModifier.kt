@@ -89,6 +89,7 @@ fun Modifier.liuliSurface(
   neighbors: List<LiuliNeighbor> = emptyList(),
   cohesionRadiusPx: Float = 0f,
   droplet: LiuliDropletGeometry = LiuliDropletGeometry.None,
+  dropletProvider: ((Size) -> LiuliDropletGeometry)? = null,
   performanceMode: LiuliPerformanceMode? = null,
   accessibility: LiuliAccessibility? = null,
 ): Modifier = composed {
@@ -130,6 +131,7 @@ fun Modifier.liuliSurface(
     neighbors = neighbors,
     cohesionRadiusPx = cohesionRadiusPx,
     droplet = droplet,
+    dropletProvider = dropletProvider,
   )
 }
 
@@ -146,6 +148,7 @@ private data class LiuliSurfaceElement(
   val neighbors: List<LiuliNeighbor>,
   val cohesionRadiusPx: Float,
   val droplet: LiuliDropletGeometry,
+  val dropletProvider: ((Size) -> LiuliDropletGeometry)?,
 ) : ModifierNodeElement<LiuliSurfaceNode>() {
 
   override fun create(): LiuliSurfaceNode = LiuliSurfaceNode(this)
@@ -260,6 +263,8 @@ private class LiuliSurfaceNode(
     }
 
     val radiusPx = params.shape.resolveRadiusPx(size, this)
+    // Resolve droplet geometry in the draw phase from live `size` so width animations never lag by 1 frame.
+    val activeDroplet = params.dropletProvider?.invoke(size) ?: params.droplet
 
     // 1. Lightweight single-pass soft outer shadow drawn outside the glass silhouette
     // Dynamically deepens & softens on press (matches liquid-glass glass-layer.tsx)
@@ -269,7 +274,7 @@ private class LiuliSurfaceNode(
         elevationPx = params.style.shadowElevation.toPx(),
         isDark = params.isDark,
         pressProgress = params.interactiveState?.pressProgress ?: 0f,
-        droplet = params.droplet,
+        droplet = activeDroplet,
       )
     }
 
@@ -297,12 +302,16 @@ private class LiuliSurfaceNode(
           sourceLayer = sourceLayer,
           relativeOffset = relativeOffset,
           radiusPx = radiusPx,
+          activeDroplet = activeDroplet,
         )
       }
 
       params.tier == LiuliRenderTier.FullAgsl &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
-        drawStandaloneAgslTier(radiusPx = radiusPx)
+        drawStandaloneAgslTier(
+          radiusPx = radiusPx,
+          activeDroplet = activeDroplet,
+        )
       }
 
       params.tier == LiuliRenderTier.BlurFallback &&
@@ -340,6 +349,7 @@ private class LiuliSurfaceNode(
     sourceLayer: GraphicsLayer,
     relativeOffset: Offset,
     radiusPx: Float,
+    activeDroplet: LiuliDropletGeometry,
   ): Boolean {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
     val layer = glassLayer ?: return false
@@ -394,7 +404,7 @@ private class LiuliSurfaceNode(
       glowYBucket = (glowOrigin.y * 50f).roundToInt(),
       neighbors = params.neighbors,
       cohesionRadiusPx = params.cohesionRadiusPx,
-      droplet = params.droplet,
+      droplet = activeDroplet,
     )
 
     if (cachedAgslKey != effectKey || cachedAgslEffect == null) {
@@ -421,7 +431,7 @@ private class LiuliSurfaceNode(
         glowOrigin = glowOrigin,
         neighbors = params.neighbors,
         cohesionKPx = params.cohesionRadiusPx * scale,
-        droplet = params.droplet,
+        droplet = activeDroplet,
         inputScale = scale,
       ) ?: return false
       cachedAgslKey = effectKey
@@ -458,9 +468,11 @@ private class LiuliSurfaceNode(
       }
     }
 
-    // Clip tightly to visible surface bounds so HWUI/Skia skips shading invisible padding pixels,
-    // and use 1:1 topLeft identity positioning to stay on the zero-resample GPU fast path!
-    clipRect(0f, 0f, size.width, size.height) {
+    // Clip tightly to visible surface bounds (plus safe AA / gooey-bridge bleed) so HWUI/Skia skips
+    // invisible padding pixels while never slicing anti-aliased semicircular arcs or smin bridges!
+    val bleed = (if (activeDroplet.isActive) ceil(activeDroplet.bridgeK * 0.30f + 2f) else 2f)
+      .coerceAtMost(padInt.toFloat())
+    clipRect(-bleed, -bleed, size.width + bleed, size.height + bleed) {
       if (isIdentityScale) {
         layer.topLeft = IntOffset(-padInt, -padInt)
         drawLayer(layer)
@@ -485,6 +497,7 @@ private class LiuliSurfaceNode(
    */
   private fun ContentDrawScope.drawStandaloneAgslTier(
     radiusPx: Float,
+    activeDroplet: LiuliDropletGeometry,
   ): Boolean {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
     val shader = (standaloneShader as? RuntimeShader)
@@ -558,7 +571,7 @@ private class LiuliSurfaceNode(
     shader.setFloatUniform("glowRadius", glowRadius.coerceIn(0.25f, 6f))
     shader.setFloatUniform("glowOrigin", glowOrigin.x, glowOrigin.y)
     shader.setFloatUniform("highContrast", if (params.accessibility.highContrast) 1f else 0f)
-    val d = params.droplet
+    val d = activeDroplet
     if (d.isActive) {
       shader.setFloatUniform("bodyOffsetX", d.bodyOffsetX)
       shader.setFloatUniform("bodyHalfWidth", d.bodyHalfWidth)
@@ -569,7 +582,13 @@ private class LiuliSurfaceNode(
       shader.setFloatUniform("droplet", 0f, 0f, 0f)
     }
 
-    drawRect(brush = brush)
+    // Add small bleed margin around [0..size] so AA edge fringe and gooey sminPoly bridges never clip flat.
+    val bleed = if (d.isActive) ceil(d.bridgeK * 0.30f + 2f) else 2f
+    drawRect(
+      brush = brush,
+      topLeft = Offset(-bleed, -bleed),
+      size = Size(size.width + bleed * 2f, size.height + bleed * 2f),
+    )
     return true
   }
 

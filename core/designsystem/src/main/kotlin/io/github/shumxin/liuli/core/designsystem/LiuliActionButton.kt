@@ -1,7 +1,6 @@
 package io.github.shumxin.liuli.core.designsystem
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
@@ -48,16 +47,14 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -216,7 +213,6 @@ fun LiuliActionButton(
   var actionState by remember { mutableStateOf(LiuliActionState.Idle) }
   var failed by remember { mutableStateOf(false) }
   var runNonce by remember { mutableIntStateOf(0) }
-  var hostSize by remember { mutableStateOf(IntSize.Zero) }
 
   // Reset from any state when `resetKey` changes (keeps composable mounted so droplet splits smoothly)
   var lastResetKey by remember { mutableStateOf(resetKey) }
@@ -300,20 +296,12 @@ fun LiuliActionButton(
     label = "actionIconShift",
   )
 
-  val dropletGeometry = computeActionDropletGeometry(
-    widthPx = hostSize.width.toFloat(),
-    heightPx = hostSize.height.toFloat(),
-    apartProgress = apartAnim.value,
-    closing = isClosing,
-  )
-
   val isInteractive = enabled && actionState == LiuliActionState.Idle
 
   LiuliSurface(
     modifier = modifier
       .height(size.height)
       .graphicsLayer { alpha = if (enabled) 1f else 0.40f }
-      .onSizeChanged { hostSize = it }
       .semantics {
         contentDescription = activeLabel
         if (actionState != LiuliActionState.Idle || failed) {
@@ -358,15 +346,18 @@ fun LiuliActionButton(
     style = style.copy(interactive = isInteractive),
     backdrop = backdrop,
     interactiveState = interactiveState,
-    droplet = dropletGeometry,
+    dropletProvider = { drawSize ->
+      computeActionDropletGeometry(
+        widthPx = drawSize.width,
+        heightPx = drawSize.height,
+        apartProgress = apartAnim.value,
+        closing = isClosing,
+      )
+    },
     contentAlignment = Alignment.CenterStart,
   ) {
     Box(
-      modifier = Modifier
-        .height(size.height)
-        .animateContentSize(
-          animationSpec = if (a11y.reduceMotion) tween(0) else tween(durationMillis = 300, easing = ActionEase),
-        ),
+      modifier = Modifier.height(size.height),
       contentAlignment = Alignment.CenterStart,
     ) {
       Row(

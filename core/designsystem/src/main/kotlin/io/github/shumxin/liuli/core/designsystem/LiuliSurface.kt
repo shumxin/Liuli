@@ -17,6 +17,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -48,6 +49,7 @@ fun LiuliSurface(
   neighbors: List<LiuliNeighbor> = emptyList(),
   cohesionRadiusPx: Float = 0f,
   droplet: LiuliDropletGeometry = LiuliDropletGeometry.None,
+  dropletProvider: ((Size) -> LiuliDropletGeometry)? = null,
   contentAlignment: Alignment = Alignment.TopStart,
   content: @Composable BoxScope.() -> Unit,
 ) {
@@ -60,6 +62,7 @@ fun LiuliSurface(
       neighbors = neighbors,
       cohesionRadiusPx = cohesionRadiusPx,
       droplet = droplet,
+      dropletProvider = dropletProvider,
     ),
     contentAlignment = contentAlignment,
   ) {
