@@ -341,7 +341,7 @@ fun <T> LiuliTabs(
         val dragging = curDrag != null
         val goal = when {
           dragging -> {
-            val nearIdx = findNearestTabIndex(curDrag!!.x, curDrag.y, optionBoxes, isVertical)
+            val nearIdx = findNearestTabIndex(curDrag.x, curDrag.y, optionBoxes, isVertical)
             val nearBox = nearIdx?.let { optionBoxes[it] } ?: targetBox
             clampLensGoal(curDrag.x, curDrag.y, optionBoxes, nearBox, isVertical)
           }

@@ -206,7 +206,7 @@ private fun ComponentSpecimenCard(
   onOpenDetail: () -> Unit,
 ) {
   val colors = LiuliTheme.colors
-  val cardShape = remember { ContinuousRoundedCornerShape(28.dp) }
+  val cardShape = remember { ContinuousRoundedCornerShape(LiuliSpecimenCardCornerRadius) }
   val cardBg = if (colors.isDark) Color(0xFF151822) else Color.White
 
   Column(
@@ -220,7 +220,11 @@ private fun ComponentSpecimenCard(
     Box(
       modifier = Modifier
         .fillMaxWidth()
-        .padding(start = 8.dp, top = 8.dp, end = 8.dp),
+        .padding(
+          start = LiuliSpecimenCardPreviewPadding,
+          top = LiuliSpecimenCardPreviewPadding,
+          end = LiuliSpecimenCardPreviewPadding,
+        ),
     ) {
       spec.preview(detailContext)
     }

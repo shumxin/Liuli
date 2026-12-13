@@ -29,6 +29,7 @@ import io.github.shumxin.liuli.feature.components.LiuliHeroStageCard
 import io.github.shumxin.liuli.feature.components.LiuliPlaygroundCard
 import io.github.shumxin.liuli.feature.components.LiuliPlaygroundOptionRow
 import io.github.shumxin.liuli.feature.components.LiuliPlaygroundSwitchRow
+import io.github.shumxin.liuli.feature.components.LiuliSpecimenPreviewCornerRadius
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenStage
 import io.github.shumxin.liuli.feature.components.LiuliStageBackdrop
 
@@ -111,7 +112,7 @@ internal fun carouselCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
     "Interaction" to "Swipe, tap neighbor to center, Play/Pause, Previous/Next",
   ),
   preview = {
-    LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Plain, minHeight = 196.dp, cornerRadius = 22.dp) {
+    LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Plain, minHeight = 196.dp, cornerRadius = LiuliSpecimenPreviewCornerRadius) {
       LiuliCarousel(
         pageCount = CarouselSlides.size,
         initialPage = 1,

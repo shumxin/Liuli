@@ -26,6 +26,7 @@ import io.github.shumxin.liuli.feature.components.LiuliDetailSection
 import io.github.shumxin.liuli.feature.components.LiuliHeroStageCard
 import io.github.shumxin.liuli.feature.components.LiuliPlaygroundCard
 import io.github.shumxin.liuli.feature.components.LiuliPlaygroundOptionRow
+import io.github.shumxin.liuli.feature.components.LiuliSpecimenPreviewCornerRadius
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenStage
 import io.github.shumxin.liuli.feature.components.LiuliStageBackdrop
 
@@ -55,7 +56,7 @@ internal fun dateReelCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
   ),
   preview = {
     var picked by remember { mutableStateOf(LiuliDateTime(2026, 12, 14, 9, 0)) }
-    LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Plain, minHeight = 196.dp, cornerRadius = 22.dp) {
+    LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Plain, minHeight = 196.dp, cornerRadius = LiuliSpecimenPreviewCornerRadius) {
       LiuliDateReel(
         value = picked,
         onValueChange = { picked = it },

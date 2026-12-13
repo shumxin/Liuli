@@ -50,6 +50,7 @@ import io.github.shumxin.liuli.feature.components.LiuliDetailSection
 import io.github.shumxin.liuli.feature.components.LiuliHeroStageCard
 import io.github.shumxin.liuli.feature.components.LiuliPlaygroundCard
 import io.github.shumxin.liuli.feature.components.LiuliPlaygroundSwitchRow
+import io.github.shumxin.liuli.feature.components.LiuliSpecimenPreviewCornerRadius
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenStage
 import io.github.shumxin.liuli.feature.components.LiuliStageBackdrop
 import kotlin.math.roundToInt
@@ -106,7 +107,7 @@ private fun barsAndFabSpec(): LiuliComponentSpec = LiuliComponentSpec(
   specNotes = listOf("Toolbar Actions" to "Icon glyphs with consistent height"),
   preview = { ctx ->
     val colors = LiuliTheme.colors
-    LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Aurora, minHeight = 148.dp, cornerRadius = 22.dp) {
+    LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Aurora, minHeight = 148.dp, cornerRadius = LiuliSpecimenPreviewCornerRadius) {
       Row(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -205,7 +206,7 @@ private fun pickersAndProgressSpec(): LiuliComponentSpec = LiuliComponentSpec(
   preview = {
     val colors = LiuliTheme.colors
     var progress by remember { mutableIntStateOf(65) }
-    LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Plain, minHeight = 148.dp, cornerRadius = 22.dp) {
+    LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Plain, minHeight = 148.dp, cornerRadius = LiuliSpecimenPreviewCornerRadius) {
       Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -272,7 +273,7 @@ private fun bottomSheetSpec(): LiuliComponentSpec = LiuliComponentSpec(
   specNotes = listOf("Dismiss Gesture" to "Drag down + backdrop tap"),
   preview = { ctx ->
     var open by remember { mutableStateOf(false) }
-    LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Aurora, minHeight = 148.dp, cornerRadius = 22.dp) {
+    LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Aurora, minHeight = 148.dp, cornerRadius = LiuliSpecimenPreviewCornerRadius) {
       LiuliButton(
         text = "Show Sheet",
         material = LiuliButtonMaterial.Clear,

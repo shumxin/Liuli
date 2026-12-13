@@ -44,8 +44,19 @@ import io.github.shumxin.liuli.core.designsystem.LiuliHairlineDivider
 import io.github.shumxin.liuli.core.designsystem.LiuliInsetCard
 import io.github.shumxin.liuli.core.designsystem.LiuliSwitch
 import io.github.shumxin.liuli.core.designsystem.LiuliTheme
+import io.github.shumxin.liuli.core.model.concentricRadius
 import io.github.shumxin.liuli.core.optics.ContinuousRoundedCornerShape
 import kotlin.math.hypot
+
+/** Outer corner radius of `ComponentSpecimenCard` in `ComponentsRoute`. */
+internal val LiuliSpecimenCardCornerRadius: Dp = 28.dp
+
+/** Inset padding around the mini preview stage inside `ComponentSpecimenCard`. */
+internal val LiuliSpecimenCardPreviewPadding: Dp = 8.dp
+
+/** Exact concentric inner corner radius for specimen preview stages (`28dp - 8dp = 20dp`). */
+internal val LiuliSpecimenPreviewCornerRadius: Dp =
+  concentricRadius(LiuliSpecimenCardCornerRadius, LiuliSpecimenCardPreviewPadding)
 
 /**
  * Quiet neutral specimen stage with a dedicated sibling [LocalLiuliBackdropState] and pluggable

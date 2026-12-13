@@ -46,6 +46,7 @@ import io.github.shumxin.liuli.feature.components.LiuliDetailSection
 import io.github.shumxin.liuli.feature.components.LiuliHeroStageCard
 import io.github.shumxin.liuli.feature.components.LiuliPlaygroundCard
 import io.github.shumxin.liuli.feature.components.LiuliPlaygroundOptionRow
+import io.github.shumxin.liuli.feature.components.LiuliSpecimenPreviewCornerRadius
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenStage
 import io.github.shumxin.liuli.feature.components.LiuliStageBackdrop
 import kotlinx.coroutines.delay
@@ -86,9 +87,13 @@ internal fun sweepCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
       modifier = Modifier
         .fillMaxWidth()
         .height(160.dp)
-        .clip(ContinuousRoundedCornerShape(22.dp)),
+        .clip(ContinuousRoundedCornerShape(LiuliSpecimenPreviewCornerRadius)),
     ) {
-      LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Grid, minHeight = 160.dp, cornerRadius = 22.dp) {
+      LiuliSpecimenStage(
+        backdropKind = LiuliStageBackdrop.Grid,
+        minHeight = 160.dp,
+        cornerRadius = LiuliSpecimenPreviewCornerRadius,
+      ) {
         LiuliButton(
           text = if (turned) "Play it back" else "Play Sweep",
           material = LiuliButtonMaterial.Clear,

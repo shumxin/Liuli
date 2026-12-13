@@ -56,6 +56,7 @@ import io.github.shumxin.liuli.core.designsystem.LiuliButtonMaterial
 import io.github.shumxin.liuli.core.designsystem.LiuliCard
 import io.github.shumxin.liuli.core.designsystem.LiuliSlider
 import io.github.shumxin.liuli.core.designsystem.LiuliTheme
+import io.github.shumxin.liuli.core.model.concentricRadius
 import io.github.shumxin.liuli.core.optics.ContinuousRoundedCornerShape
 import io.github.shumxin.liuli.feature.components.LiuliColorSwatchRow
 import io.github.shumxin.liuli.feature.components.LiuliComponentCategory
@@ -63,8 +64,9 @@ import io.github.shumxin.liuli.feature.components.LiuliComponentSpec
 import io.github.shumxin.liuli.feature.components.LiuliDetailSection
 import io.github.shumxin.liuli.feature.components.LiuliPlaygroundCard
 import io.github.shumxin.liuli.feature.components.LiuliPlaygroundOptionRow
-import io.github.shumxin.liuli.feature.components.LiuliStageBackdrop
+import io.github.shumxin.liuli.feature.components.LiuliSpecimenPreviewCornerRadius
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenStage
+import io.github.shumxin.liuli.feature.components.LiuliStageBackdrop
 import kotlin.math.roundToInt
 
 internal fun cardCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
@@ -99,7 +101,7 @@ internal fun cardCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
       modifier = Modifier
         .fillMaxWidth()
         .height(172.dp)
-        .clip(ContinuousRoundedCornerShape(22.dp))
+        .clip(ContinuousRoundedCornerShape(LiuliSpecimenPreviewCornerRadius))
         .background(if (colors.isDark) Color(0xFF10131C) else Color(0xFFEEEEF0)),
       content = {
         MovingColorPillRows(modifier = Modifier.fillMaxSize())
@@ -413,12 +415,14 @@ private fun CardDetailShowcase() {
       )
     }
 
+    val wallpaperPadding = 14.dp
+    val wallpaperOuterCorner = 42.dp
     LiuliBackdropHost(
       backdrop = wallpaperBackdrop,
       modifier = Modifier
         .fillMaxWidth()
         .height(376.dp)
-        .clip(ContinuousRoundedCornerShape(28.dp)),
+        .clip(ContinuousRoundedCornerShape(wallpaperOuterCorner)),
       content = {
         Box(
           modifier = Modifier
@@ -454,7 +458,7 @@ private fun CardDetailShowcase() {
         Column(
           modifier = Modifier
             .fillMaxSize()
-            .padding(18.dp),
+            .padding(wallpaperPadding),
           verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
         ) {
           Row(
@@ -528,7 +532,7 @@ private fun CardDetailShowcase() {
               Box(
                 modifier = Modifier
                   .size(82.dp)
-                  .clip(ContinuousRoundedCornerShape(16.dp))
+                  .clip(ContinuousRoundedCornerShape(concentricRadius(28.dp, 14.dp)))
                   .background(
                     Brush.linearGradient(listOf(Color(0xFFFF375F), Color(0xFF5E5CE6))),
                   ),

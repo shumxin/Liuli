@@ -25,6 +25,6 @@ class LiuliDropdownMenuTest {
     assertEquals(176.dp, LiuliDropdownMenuDefaults.MinWidth)
     assertEquals(24.dp, LiuliDropdownMenuDefaults.CornerRadius)
     assertEquals(40.dp, LiuliDropdownMenuDefaults.ItemHeight)
-    assertEquals(16.dp, LiuliDropdownMenuDefaults.ItemCornerRadius)
+    assertEquals(18.dp, LiuliDropdownMenuDefaults.ItemCornerRadius)
   }
 }

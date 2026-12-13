@@ -62,10 +62,11 @@ import androidx.compose.ui.unit.sp
 import io.github.shumxin.liuli.core.backdrop.LiuliBackdropState
 import io.github.shumxin.liuli.core.backdrop.LocalLiuliBackdropState
 import io.github.shumxin.liuli.core.backdrop.LocalLiuliWindowBackdropState
+import io.github.shumxin.liuli.core.model.concentricRadius
 import io.github.shumxin.liuli.core.optics.ContinuousRoundedCornerShape
+import java.text.Normalizer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.text.Normalizer
 
 /**
  * A single searchable result inside a [LiuliSearchLayer].
@@ -592,7 +593,7 @@ fun LiuliSearch(
                     Row(
                       modifier = Modifier
                         .fillMaxWidth()
-                        .clip(ContinuousRoundedCornerShape(16.dp))
+                        .clip(ContinuousRoundedCornerShape(concentricRadius(LiuliSearchDefaults.CornerRadius, 6.dp)))
                         .background(if (pressed && !row.item.disabled) pillHighlight else Color.Transparent)
                         .clickable(
                           enabled = !row.item.disabled,

@@ -24,6 +24,7 @@ import io.github.shumxin.liuli.feature.components.LiuliComponentSpec
 import io.github.shumxin.liuli.feature.components.LiuliHeroStageCard
 import io.github.shumxin.liuli.feature.components.LiuliPlaygroundCard
 import io.github.shumxin.liuli.feature.components.LiuliPlaygroundOptionRow
+import io.github.shumxin.liuli.feature.components.LiuliSpecimenPreviewCornerRadius
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenStage
 import io.github.shumxin.liuli.feature.components.LiuliStageBackdrop
 import kotlinx.coroutines.delay
@@ -111,7 +112,7 @@ internal fun searchCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
   preview = { ctx ->
     val layers = remember { sampleSearchLayers() }
     var opened by remember { mutableStateOf<String?>(null) }
-    LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Grid, minHeight = 160.dp, cornerRadius = 22.dp) {
+    LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Grid, minHeight = 160.dp, cornerRadius = LiuliSpecimenPreviewCornerRadius) {
       LiuliSearch(
         layers = layers,
         placeholder = opened?.let { "Opened $it" } ?: "Search apps, files, people…",

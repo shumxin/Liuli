@@ -15,6 +15,7 @@ import io.github.shumxin.liuli.feature.components.LiuliHeroStageCard
 import io.github.shumxin.liuli.feature.components.LiuliPlaygroundCard
 import io.github.shumxin.liuli.feature.components.LiuliPlaygroundOptionRow
 import io.github.shumxin.liuli.feature.components.LiuliPlaygroundSwitchRow
+import io.github.shumxin.liuli.feature.components.LiuliSpecimenPreviewCornerRadius
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenStage
 import io.github.shumxin.liuli.feature.components.LiuliStageBackdrop
 
@@ -49,7 +50,7 @@ internal fun accordionCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
         LiuliAccordionEntry("motion", "Springs", "Closed-form damped springs keep glass and labels in sync."),
       )
     }
-    LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Grid, minHeight = 176.dp, cornerRadius = 22.dp) {
+    LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Grid, minHeight = 176.dp, cornerRadius = LiuliSpecimenPreviewCornerRadius) {
       LiuliAccordion(
         entries = items,
         openValues = open,

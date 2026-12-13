@@ -35,6 +35,7 @@ import io.github.shumxin.liuli.feature.components.LiuliHeroStageCard
 import io.github.shumxin.liuli.feature.components.LiuliPlaygroundCard
 import io.github.shumxin.liuli.feature.components.LiuliPlaygroundOptionRow
 import io.github.shumxin.liuli.feature.components.LiuliPlaygroundSwitchRow
+import io.github.shumxin.liuli.feature.components.LiuliSpecimenPreviewCornerRadius
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenStage
 import io.github.shumxin.liuli.feature.components.LiuliStageBackdrop
 
@@ -63,7 +64,7 @@ internal fun inputCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
   ),
   preview = {
     var text by remember { mutableStateOf("hollis@example.com") }
-    LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Grid, minHeight = 160.dp, cornerRadius = 22.dp) {
+    LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Grid, minHeight = 160.dp, cornerRadius = LiuliSpecimenPreviewCornerRadius) {
       LiuliInput(
         value = text,
         onValueChange = { text = it },

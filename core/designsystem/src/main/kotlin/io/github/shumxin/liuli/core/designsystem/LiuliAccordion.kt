@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -54,6 +53,7 @@ import io.github.shumxin.liuli.core.backdrop.LiuliBackdropState
 import io.github.shumxin.liuli.core.backdrop.LocalLiuliBackdropState
 import io.github.shumxin.liuli.core.backdrop.LocalLiuliWindowBackdropState
 import io.github.shumxin.liuli.core.optics.ContinuousRoundedCornerShape
+import io.github.shumxin.liuli.core.optics.UnevenContinuousRoundedCornerShape
 
 /**
  * Two visual forms for [LiuliAccordion]:
@@ -438,7 +438,7 @@ private fun TilesAccordion(
 
       if (topGap > 0.dp) Spacer(Modifier.height(topGap))
 
-      val shape = RoundedCornerShape(
+      val shape = UnevenContinuousRoundedCornerShape(
         topStart = topRadius,
         topEnd = topRadius,
         bottomEnd = bottomRadius,

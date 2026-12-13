@@ -60,6 +60,7 @@ import io.github.shumxin.liuli.feature.components.LiuliHeroStageCard
 import io.github.shumxin.liuli.feature.components.LiuliPlaygroundCard
 import io.github.shumxin.liuli.feature.components.LiuliPlaygroundOptionRow
 import io.github.shumxin.liuli.feature.components.LiuliPlaygroundSwitchRow
+import io.github.shumxin.liuli.feature.components.LiuliSpecimenPreviewCornerRadius
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenStage
 import io.github.shumxin.liuli.feature.components.LiuliStageBackdrop
 import kotlin.math.roundToInt
@@ -91,13 +92,13 @@ internal fun badgeCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
     val colors = LiuliTheme.colors
     val cardInteraction = remember { MutableInteractionSource() }
     val cardPressed by cardInteraction.collectIsPressedAsState()
-    val cardShape = remember { ContinuousRoundedCornerShape(22.dp) }
+    val cardShape = remember { ContinuousRoundedCornerShape(16.dp) }
     val cardBorder = if (colors.isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.14f)
 
     LiuliSpecimenStage(
       backdropKind = LiuliStageBackdrop.Plain,
       minHeight = 148.dp,
-      cornerRadius = 22.dp,
+      cornerRadius = LiuliSpecimenPreviewCornerRadius,
     ) {
       Box(
         modifier = Modifier

@@ -39,6 +39,7 @@ import io.github.shumxin.liuli.feature.components.LiuliHeroStageCard
 import io.github.shumxin.liuli.feature.components.LiuliPlaygroundCard
 import io.github.shumxin.liuli.feature.components.LiuliPlaygroundOptionRow
 import io.github.shumxin.liuli.feature.components.LiuliPlaygroundSwitchRow
+import io.github.shumxin.liuli.feature.components.LiuliSpecimenPreviewCornerRadius
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenStage
 import io.github.shumxin.liuli.feature.components.LiuliStageBackdrop
 import kotlinx.coroutines.delay
@@ -71,7 +72,7 @@ internal fun slideToConfirmCatalogSpec(): LiuliComponentSpec = LiuliComponentSpe
     LiuliSpecimenStage(
       backdropKind = LiuliStageBackdrop.Plain,
       minHeight = 148.dp,
-      cornerRadius = 22.dp,
+      cornerRadius = LiuliSpecimenPreviewCornerRadius,
     ) {
       LiuliSlideToConfirm(
         text = "Slide to send $240",

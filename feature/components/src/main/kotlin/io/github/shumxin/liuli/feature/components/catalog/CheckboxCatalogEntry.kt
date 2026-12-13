@@ -34,6 +34,7 @@ import io.github.shumxin.liuli.feature.components.LiuliHeroStageCard
 import io.github.shumxin.liuli.feature.components.LiuliPlaygroundCard
 import io.github.shumxin.liuli.feature.components.LiuliPlaygroundOptionRow
 import io.github.shumxin.liuli.feature.components.LiuliPlaygroundSwitchRow
+import io.github.shumxin.liuli.feature.components.LiuliSpecimenPreviewCornerRadius
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenStage
 import io.github.shumxin.liuli.feature.components.LiuliStageBackdrop
 import kotlin.math.roundToInt
@@ -67,7 +68,7 @@ internal fun checkboxCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
     LiuliSpecimenStage(
       backdropKind = LiuliStageBackdrop.Plain,
       minHeight = 148.dp,
-      cornerRadius = 22.dp,
+      cornerRadius = LiuliSpecimenPreviewCornerRadius,
     ) {
       Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         LiuliCheckbox(

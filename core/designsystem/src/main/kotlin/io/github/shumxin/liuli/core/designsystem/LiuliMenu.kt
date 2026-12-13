@@ -54,6 +54,7 @@ import androidx.compose.ui.window.PopupPositionProvider
 import io.github.shumxin.liuli.core.backdrop.LiuliBackdropState
 import io.github.shumxin.liuli.core.backdrop.LocalLiuliBackdropState
 import io.github.shumxin.liuli.core.backdrop.LocalLiuliWindowBackdropState
+import io.github.shumxin.liuli.core.model.concentricRadius
 import io.github.shumxin.liuli.core.optics.ContinuousRoundedCornerShape
 import kotlin.math.roundToInt
 
@@ -76,7 +77,7 @@ object LiuliMenuDefaults {
   val CornerRadius: Dp = 24.dp
   val ContainerPadding: Dp = 6.dp
   val RowHeight: Dp = 40.dp
-  val RowCornerRadius: Dp = 16.dp
+  val RowCornerRadius: Dp = concentricRadius(CornerRadius, ContainerPadding)
   val RowHorizontalPadding: Dp = 14.dp
   val SideOffset: Dp = 8.dp
   val SubSideOffset: Dp = 10.dp

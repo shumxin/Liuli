@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import io.github.shumxin.liuli.core.backdrop.LiuliBackdropState
 import io.github.shumxin.liuli.core.backdrop.LocalLiuliBackdropState
 import io.github.shumxin.liuli.core.backdrop.LocalLiuliWindowBackdropState
+import io.github.shumxin.liuli.core.model.concentricRadius
 import io.github.shumxin.liuli.core.optics.ContinuousRoundedCornerShape
 import kotlin.math.roundToInt
 
@@ -93,7 +94,7 @@ object LiuliDropdownMenuDefaults {
   val CornerRadius: Dp = 24.dp
   val ContainerPadding: Dp = 6.dp
   val ItemHeight: Dp = 40.dp
-  val ItemCornerRadius: Dp = 16.dp
+  val ItemCornerRadius: Dp = concentricRadius(CornerRadius, ContainerPadding)
   val ItemHorizontalPadding: Dp = 14.dp
   val ItemGap: Dp = 10.dp
   val StretchSideOffset: Dp = 12.dp

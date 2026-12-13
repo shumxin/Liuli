@@ -26,6 +26,7 @@ import io.github.shumxin.liuli.feature.components.LiuliComponentCategory
 import io.github.shumxin.liuli.feature.components.LiuliComponentSpec
 import io.github.shumxin.liuli.feature.components.LiuliDetailSection
 import io.github.shumxin.liuli.feature.components.LiuliHeroStageCard
+import io.github.shumxin.liuli.feature.components.LiuliSpecimenPreviewCornerRadius
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenStage
 import io.github.shumxin.liuli.feature.components.LiuliStageBackdrop
 import kotlinx.coroutines.delay
@@ -70,7 +71,7 @@ internal fun toastCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
         )
       }
     }
-    LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Grid, minHeight = 160.dp, cornerRadius = 22.dp) {
+    LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Grid, minHeight = 160.dp, cornerRadius = LiuliSpecimenPreviewCornerRadius) {
       LiuliToaster(hostState = localToast)
     }
   },

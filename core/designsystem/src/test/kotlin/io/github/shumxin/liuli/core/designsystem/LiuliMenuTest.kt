@@ -2,6 +2,7 @@ package io.github.shumxin.liuli.core.designsystem
 
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -32,5 +33,14 @@ class LiuliMenuTest {
     val nearBottom = IntRect(left = 480, top = 2150, right = 600, bottom = 2270)
     val pos = LiuliMenuDefaults.calculatePosition(nearBottom, window, popup, LiuliMenuSide.Bottom, 16, 24)
     assertTrue("Expected menu to flip above anchor, got y=${pos.y}", pos.y < nearBottom.top)
+  }
+
+  @Test
+  fun rowCornerRadius_isConcentricWithContainerPadding() {
+    assertEquals(
+      LiuliMenuDefaults.CornerRadius - LiuliMenuDefaults.ContainerPadding,
+      LiuliMenuDefaults.RowCornerRadius,
+    )
+    assertEquals(18.dp, LiuliMenuDefaults.RowCornerRadius)
   }
 }

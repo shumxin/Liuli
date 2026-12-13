@@ -28,6 +28,7 @@ import io.github.shumxin.liuli.feature.components.LiuliComponentCategory
 import io.github.shumxin.liuli.feature.components.LiuliComponentSpec
 import io.github.shumxin.liuli.feature.components.LiuliDetailSection
 import io.github.shumxin.liuli.feature.components.LiuliHeroStageCard
+import io.github.shumxin.liuli.feature.components.LiuliSpecimenPreviewCornerRadius
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenStage
 import io.github.shumxin.liuli.feature.components.LiuliStageBackdrop
 
@@ -57,7 +58,7 @@ internal fun dialogCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
   preview = { ctx ->
     var show by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("Spring launch") }
-    LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Grid, minHeight = 160.dp, cornerRadius = 22.dp) {
+    LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Grid, minHeight = 160.dp, cornerRadius = LiuliSpecimenPreviewCornerRadius) {
       LiuliButton(
         text = "✎  $name",
         material = LiuliButtonMaterial.Clear,

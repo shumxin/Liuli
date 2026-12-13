@@ -50,6 +50,7 @@ import io.github.shumxin.liuli.feature.components.LiuliHeroStageCard
 import io.github.shumxin.liuli.feature.components.LiuliPlaygroundCard
 import io.github.shumxin.liuli.feature.components.LiuliPlaygroundOptionRow
 import io.github.shumxin.liuli.feature.components.LiuliPlaygroundSwitchRow
+import io.github.shumxin.liuli.feature.components.LiuliSpecimenPreviewCornerRadius
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenStage
 import io.github.shumxin.liuli.feature.components.LiuliStageBackdrop
 
@@ -89,7 +90,7 @@ internal fun tabsCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
     LiuliSpecimenStage(
       backdropKind = LiuliStageBackdrop.Plain,
       minHeight = 148.dp,
-      cornerRadius = 22.dp,
+      cornerRadius = LiuliSpecimenPreviewCornerRadius,
     ) {
       LiuliTabs(
         options = previewOptions,

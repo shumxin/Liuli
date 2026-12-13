@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.shumxin.liuli.core.backdrop.LiuliBackdropState
+import io.github.shumxin.liuli.core.model.concentricRadius
 import io.github.shumxin.liuli.core.motion.liuliInteractiveFeedback
 import io.github.shumxin.liuli.core.motion.rememberLiuliInteractiveState
 import io.github.shumxin.liuli.core.optics.ContinuousRoundedCornerShape
@@ -201,7 +202,7 @@ fun <T> LiuliSelect(
         backdrop = backdrop,
         modifier = Modifier.width(matchWidthDp),
       ) { openProgress ->
-        val itemShape = remember { ContinuousRoundedCornerShape(16.dp) }
+        val itemShape = remember { ContinuousRoundedCornerShape(concentricRadius(24.dp, 6.dp)) }
         val selectedBg = if (colors.isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.07f)
 
         Column(
