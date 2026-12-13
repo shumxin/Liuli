@@ -38,6 +38,9 @@ internal object LiuliRenderEffectFactory {
   @Volatile
   private var sharedKawaseShader: Any? = null
 
+  @Volatile
+  private var sharedStretchShader: Any? = null
+
   private const val KAWASE_THRESHOLD_PX = 42f
 
   @RequiresApi(Build.VERSION_CODES.S)
@@ -275,6 +278,90 @@ internal object LiuliRenderEffectFactory {
           shader.setFloatUniform("bodyHalfWidth", 0f)
           shader.setFloatUniform("droplet", 0f, 0f, 0f)
         }
+
+        val agslEffect = AndroidRenderEffect.createRuntimeShaderEffect(shader, "content")
+        val blurEffect = buildBlurStage(blurRadiusPx, contentWidthPx, contentHeightPx)
+        val finalEffect = if (blurEffect != null) {
+          AndroidRenderEffect.createChainEffect(agslEffect, blurEffect)
+        } else {
+          agslEffect
+        }
+        finalEffect.asComposeRenderEffect()
+      }.getOrNull()
+    }
+  }
+
+  @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+  fun obtainSharedStretchShader(): RuntimeShader? {
+    if (agslCompileFailed) return null
+    (sharedStretchShader as? RuntimeShader)?.let { return it }
+    return synchronized(lock) {
+      if (agslCompileFailed) return@synchronized null
+      (sharedStretchShader as? RuntimeShader)?.let { return@synchronized it }
+      runCatching {
+        RuntimeShader(LiuliShaders.LIULI_STRETCH_POPUP_AGSL).also { sharedStretchShader = it }
+      }.onFailure {
+        agslCompileFailed = true
+      }.getOrNull()
+    }
+  }
+
+  @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+  fun buildStretchPopupEffect(
+    contentWidthPx: Float,
+    contentHeightPx: Float,
+    resolutionWidthPx: Float,
+    resolutionHeightPx: Float,
+    layerOffsetPx: Float,
+    blurRadiusPx: Float,
+    triggerCx: Float,
+    triggerCy: Float,
+    triggerHx: Float,
+    triggerHy: Float,
+    triggerRadius: Float,
+    panelCx: Float,
+    panelCy: Float,
+    panelHx: Float,
+    panelHy: Float,
+    panelRadius: Float,
+    neckSoftness: Float,
+    neckWidth: Float,
+    panelActive: Float,
+    cardMix: Float,
+    isDark: Boolean,
+    shadowStrength: Float,
+    pressGlow: Float,
+    inputScale: Float,
+  ): RenderEffect? {
+    val shader = obtainSharedStretchShader() ?: return null
+    return synchronized(lock) {
+      runCatching {
+        shader.setFloatUniform("contentSize", contentWidthPx, contentHeightPx)
+        shader.setFloatUniform("resolution", resolutionWidthPx, resolutionHeightPx)
+        shader.setFloatUniform("layerOffset", layerOffsetPx, layerOffsetPx)
+        shader.setFloatUniform(
+          "triggerRect",
+          triggerCx * inputScale,
+          triggerCy * inputScale,
+          triggerHx * inputScale,
+          triggerHy * inputScale,
+        )
+        shader.setFloatUniform("triggerRadius", triggerRadius * inputScale)
+        shader.setFloatUniform(
+          "panelRect",
+          panelCx * inputScale,
+          panelCy * inputScale,
+          panelHx * inputScale,
+          panelHy * inputScale,
+        )
+        shader.setFloatUniform("panelRadius", panelRadius * inputScale)
+        shader.setFloatUniform("neckSoftness", neckSoftness * inputScale)
+        shader.setFloatUniform("neckWidth", neckWidth * inputScale)
+        shader.setFloatUniform("panelActive", panelActive.coerceIn(0f, 1f))
+        shader.setFloatUniform("cardMix", cardMix.coerceIn(0f, 1f))
+        shader.setFloatUniform("isDark", if (isDark) 1f else 0f)
+        shader.setFloatUniform("shadowStrength", shadowStrength.coerceIn(0f, 1f))
+        shader.setFloatUniform("pressGlow", pressGlow.coerceIn(0f, 1f))
 
         val agslEffect = AndroidRenderEffect.createRuntimeShaderEffect(shader, "content")
         val blurEffect = buildBlurStage(blurRadiusPx, contentWidthPx, contentHeightPx)

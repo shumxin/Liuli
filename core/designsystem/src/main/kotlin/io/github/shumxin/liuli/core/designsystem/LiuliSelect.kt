@@ -23,7 +23,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,7 +35,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
@@ -68,9 +66,10 @@ data class LiuliSelectOption<T>(
 /**
  * Liquid Glass Select (`https://liquidglass.onemorethink.dev/docs/select`).
  *
- * Its trigger wears Clear [LiuliButton] glass (`48dp` capsule, `256dp` default width). Opening
- * stretches a frosted [LiuliCard] option list out from the trigger across a `12dp` gap with
- * staggered item arrival; closing plays the exact reverse motion.
+ * Trigger and option list form **one unified body of Liquid Glass** (`LiuliStretchPopup`):
+ * opening pours the panel out from inside the `48dp` capsule trigger while a glistening glass neck
+ * gathers, thins into a thread, and snaps cleanly apart; closing plays the exact opening frames
+ * backwards so the list re-attaches via the liquid neck and melts back into the trigger.
  */
 @Composable
 fun <T> LiuliSelect(
@@ -90,10 +89,9 @@ fun <T> LiuliSelect(
   val interactiveState = rememberLiuliInteractiveState()
 
   var expanded by remember { mutableStateOf(false) }
-  var popupProgress by remember { mutableFloatStateOf(0f) }
+  var popupVisible by remember { mutableStateOf(false) }
   var triggerWidthPx by remember { mutableIntStateOf(0) }
-  val neckTension = if (a11y.reduceMotion) 0f else resolvePopupNeckTension(popupProgress)
-  val sagPx = with(density) { 4.5.dp.toPx() }
+  var triggerHeightPx by remember { mutableIntStateOf(0) }
 
   val selectedOption = remember(options, value) {
     options.firstOrNull { it.value == value }
@@ -111,17 +109,38 @@ fun <T> LiuliSelect(
     enabled = enabled,
   )
 
-  val gapPx = with(density) { 12.dp.roundToPx() }
-  val marginPx = with(density) { 8.dp.roundToPx() }
-  val positionProvider = remember(gapPx, marginPx) {
-    LiuliAnchoredPopupPositionProvider(
-      placement = LiuliPopupPlacement.Below,
-      horizontalAlignment = Alignment.Start,
-      gapPx = gapPx,
-      marginPx = marginPx,
-    )
+  val triggerWidthDp = if (triggerWidthPx > 0) with(density) { triggerWidthPx.toDp() } else 256.dp
+  val triggerHeightDp = if (triggerHeightPx > 0) with(density) { triggerHeightPx.toDp() } else 48.dp
+
+  val triggerInnerRow: @Composable () -> Unit = {
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(start = 20.dp, end = 16.dp),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      BasicText(
+        text = selectedOption?.label ?: placeholder,
+        modifier = Modifier.weight(1f),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        style = TextStyle(
+          color = colors.inkPrimary,
+          fontSize = 15.sp,
+          fontWeight = FontWeight.Medium,
+        ),
+      )
+      Box(
+        modifier = Modifier
+          .size(16.dp)
+          .graphicsLayer { rotationZ = chevronRotation },
+        contentAlignment = Alignment.Center,
+      ) {
+        SelectChevronIcon(tint = colors.inkPrimary.copy(alpha = 0.60f))
+      }
+    }
   }
-  val matchWidthDp = with(density) { triggerWidthPx.toDp() }.coerceAtLeast(180.dp)
 
   Column(
     modifier = modifier.width(256.dp),
@@ -139,25 +158,24 @@ fun <T> LiuliSelect(
     }
 
     Box(modifier = Modifier.fillMaxWidth()) {
+      // Resting trigger pill; hides seamlessly once the unified metaball popup window is live.
       LiuliSurface(
         modifier = Modifier
           .fillMaxWidth()
           .height(48.dp)
           .alpha(if (enabled) 1f else 0.40f)
           .graphicsLayer {
-            // Calm viscous downward sag & subtle elongation toward the pulling glass neck (GOOEY)
-            translationY = neckTension * sagPx
-            scaleX = 1f - neckTension * 0.012f
-            scaleY = 1f + neckTension * 0.022f
+            alpha = if (popupVisible) 0f else 1f
           }
           .onSizeChanged {
             triggerWidthPx = it.width
+            triggerHeightPx = it.height
           }
           .liuliInteractiveFeedback(
             state = interactiveState,
-            enabled = enabled,
+            enabled = enabled && !popupVisible,
             accessibility = a11y,
-            pressScale = 1.02f,
+            pressScale = 1.03f,
             enableDragSquish = false,
           )
           .clickable(
@@ -177,110 +195,100 @@ fun <T> LiuliSelect(
         interactiveState = interactiveState,
         contentAlignment = Alignment.CenterStart,
       ) {
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 20.dp, end = 16.dp),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          BasicText(
-            text = selectedOption?.label ?: placeholder,
-            modifier = Modifier.weight(1f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            style = TextStyle(
-              color = colors.inkPrimary,
-              fontSize = 15.sp,
-              fontWeight = FontWeight.Medium,
-            ),
-          )
-          Box(
-            modifier = Modifier
-              .size(16.dp)
-              .graphicsLayer { rotationZ = chevronRotation },
-            contentAlignment = Alignment.Center,
-          ) {
-            SelectChevronIcon(tint = colors.inkPrimary.copy(alpha = 0.60f))
-          }
-        }
+        triggerInnerRow()
       }
 
-      LiuliPopupHost(
+      LiuliStretchPopup(
         expanded = expanded,
         onDismissRequest = { expanded = false },
-        opening = LiuliPopupOpening.Stretch,
-        popupPositionProvider = positionProvider,
-        transformOrigin = TransformOrigin(0.5f, 0f),
-        cornerRadius = 24.dp,
+        onPopupVisibleChange = { popupVisible = it },
+        triggerWidthDp = triggerWidthDp,
+        triggerHeightDp = triggerHeightDp,
+        itemCount = options.size,
+        gapDp = 12.dp,
+        panelCornerRadius = 24.dp,
         quick = quick,
         backdrop = backdrop,
-        onProgressChange = { popupProgress = it },
-        modifier = Modifier.width(matchWidthDp),
-      ) { openProgress ->
-        val itemShape = remember { ContinuousRoundedCornerShape(concentricRadius(24.dp, 6.dp)) }
-        val selectedBg = if (colors.isDark) Color.White.copy(alpha = 0.13f) else Color.Black.copy(alpha = 0.065f)
-        val itemRisePx = with(density) { 6.dp.toPx() }
+        triggerOverlayContent = {
+          Box(
+            modifier = Modifier
+              .fillMaxSize()
+              .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.DropdownList,
+                onClick = { expanded = false },
+              ),
+            contentAlignment = Alignment.CenterStart,
+          ) {
+            triggerInnerRow()
+          }
+        },
+        panelContent = {
+          val itemShape = remember { ContinuousRoundedCornerShape(concentricRadius(24.dp, 6.dp)) }
+          val selectedBg = if (colors.isDark) Color.White.copy(alpha = 0.13f) else Color.Black.copy(alpha = 0.065f)
+          val itemRisePx = with(density) { 6.dp.toPx() }
 
-        Column(
-          modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(max = 288.dp)
-            .verticalScroll(rememberScrollState())
-            .padding(6.dp),
-          verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-          options.forEachIndexed { idx, option ->
-            val isSelected = option.value == value
-            val itemProgress = if (a11y.reduceMotion) 1f else popupStaggerProgress(openProgress, idx)
-            Row(
-              modifier = Modifier
-                .fillMaxWidth()
-                .height(40.dp)
-                .graphicsLayer {
-                  alpha = itemProgress * (if (option.disabled) 0.40f else 1f)
-                  // Options gently rise upward (+6dp -> 0) into place matching glass-popup.tsx
-                  translationY = (1f - itemProgress) * itemRisePx
-                }
-                .clip(itemShape)
-                .background(if (isSelected) selectedBg else Color.Transparent)
-                .clickable(
-                  enabled = !option.disabled,
-                  role = Role.RadioButton,
-                  onClick = {
-                    onValueChange(option.value)
-                    expanded = false
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .heightIn(max = 288.dp)
+              .verticalScroll(rememberScrollState())
+              .padding(6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+          ) {
+            options.forEachIndexed { idx, option ->
+              val isSelected = option.value == value
+              val itemProgress = if (a11y.reduceMotion) 1f else itemProgress(idx)
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .height(40.dp)
+                  .graphicsLayer {
+                    alpha = itemProgress * (if (option.disabled) 0.40f else 1f)
+                    // Options gently rise upward (+6dp -> 0) into place matching glass-popup.tsx
+                    translationY = (1f - itemProgress) * itemRisePx
+                  }
+                  .clip(itemShape)
+                  .background(if (isSelected) selectedBg else Color.Transparent)
+                  .clickable(
+                    enabled = !option.disabled && expanded,
+                    role = Role.RadioButton,
+                    onClick = {
+                      onValueChange(option.value)
+                      expanded = false
+                    },
+                  )
+                  .padding(horizontal = 14.dp)
+                  .semantics {
+                    role = Role.RadioButton
+                    selected = isSelected
+                    if (option.disabled) disabled()
                   },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                BasicText(
+                  text = option.label,
+                  modifier = Modifier.weight(1f),
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  style = TextStyle(
+                    color = colors.inkPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                  ),
                 )
-                .padding(horizontal = 14.dp)
-                .semantics {
-                  role = Role.RadioButton
-                  selected = isSelected
-                  if (option.disabled) disabled()
-                },
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              BasicText(
-                text = option.label,
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = TextStyle(
-                  color = colors.inkPrimary,
-                  fontSize = 15.sp,
-                  fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                ),
-              )
-              if (isSelected) {
-                Box(modifier = Modifier.size(15.dp)) {
-                  SelectCheckIcon(tint = colors.inkPrimary)
+                if (isSelected) {
+                  Box(modifier = Modifier.size(15.dp)) {
+                    SelectCheckIcon(tint = colors.inkPrimary)
+                  }
                 }
               }
             }
           }
-        }
-      }
+        },
+      )
     }
   }
 }
@@ -291,22 +299,30 @@ private fun SelectChevronIcon(tint: Color) {
     val sw = size.minDimension * 0.13f
     val path = Path().apply {
       moveTo(size.width * 0.22f, size.height * 0.36f)
-      lineTo(size.width * 0.50f, size.height * 0.66f)
+      lineTo(size.width * 0.50f, size.height * 0.64f)
       lineTo(size.width * 0.78f, size.height * 0.36f)
     }
-    drawPath(path, tint, style = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    drawPath(
+      path = path,
+      color = tint,
+      style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round),
+    )
   }
 }
 
 @Composable
 private fun SelectCheckIcon(tint: Color) {
   Canvas(modifier = Modifier.fillMaxSize()) {
-    val sw = size.minDimension * 0.15f
+    val sw = size.minDimension * 0.14f
     val path = Path().apply {
-      moveTo(size.width * 0.18f, size.height * 0.52f)
+      moveTo(size.width * 0.18f, size.height * 0.54f)
       lineTo(size.width * 0.42f, size.height * 0.76f)
-      lineTo(size.width * 0.84f, size.height * 0.26f)
+      lineTo(size.width * 0.84f, size.height * 0.28f)
     }
-    drawPath(path, tint, style = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    drawPath(
+      path = path,
+      color = tint,
+      style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round),
+    )
   }
 }

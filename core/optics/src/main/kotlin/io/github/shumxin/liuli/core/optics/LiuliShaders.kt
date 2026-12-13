@@ -1325,4 +1325,209 @@ object LiuliShaders {
       return mix(base, capPremul, mask);
     }
   """
+
+  /**
+   * Unified Gooey Stretch Popup shader for `LiuliSelect` & Stretch `LiuliDropdownMenu` (AGSL 1.0,
+   * API 33+, zero `pow()`).
+   *
+   * Evaluates a single smooth-min (`sminPoly`) liquid field over `[triggerRect ∪ neck ∪ panelRect]`
+   * with a peaked exponential neck profile (`k * exp(0.2 - sqrt(n² + 0.04))`) matching
+   * `liquid-glass/engine.ts` (`uBlob` + `uBlobNeck`). As the dropdown panel emerges from inside the
+   * trigger, a glistening glass neck gathers, thins into a thread, and snaps cleanly apart—while
+   * smoothly morphing material optics from Clear Button glass on the trigger to Frosted Card glass
+   * on the parted panel with a unified soft drop shadow.
+   */
+  const val LIULI_STRETCH_POPUP_AGSL: String = """
+    uniform shader content;
+    uniform float2 contentSize;
+    uniform float2 resolution;
+    uniform float2 layerOffset;
+    uniform float4 triggerRect;
+    uniform float triggerRadius;
+    uniform float4 panelRect;
+    uniform float panelRadius;
+    uniform float neckSoftness;
+    uniform float neckWidth;
+    uniform float panelActive;
+    uniform float cardMix;
+    uniform float isDark;
+    uniform float shadowStrength;
+    uniform float pressGlow;
+
+    float sdRoundedRect(float2 p, float2 b, float r) {
+      float cr = clamp(r, 0.0, min(b.x, b.y));
+      float2 q = abs(p) - (b - float2(cr));
+      return length(max(q, float2(0.0))) + min(max(q.x, q.y), 0.0) - cr;
+    }
+
+    float neckK(float2 p) {
+      if (neckSoftness <= 0.1 || neckWidth <= 1.0) {
+        return max(neckSoftness, 0.05);
+      }
+      float n = (p.x - triggerRect.x) / neckWidth;
+      // Peaked exponential falloff: bridge thins into a delicate glass thread before snapping
+      return max(neckSoftness * exp(0.2 - sqrt(n * n + 0.04)), 0.05);
+    }
+
+    // Returns (signedDist, panelWeight 0..1)
+    float2 evalStretchSdf(float2 p) {
+      float dA = sdRoundedRect(p - triggerRect.xy, triggerRect.zw, triggerRadius);
+      if (panelActive < 0.01) {
+        return float2(dA, 0.0);
+      }
+      float dB = sdRoundedRect(p - panelRect.xy, panelRect.zw, panelRadius);
+      float k = neckK(p);
+      float h = clamp(0.5 + 0.5 * (dB - dA) / k, 0.0, 1.0);
+      float d = mix(dB, dA, h) - k * h * (1.0 - h);
+      return float2(d, 1.0 - h);
+    }
+
+    float2 gradStretchSdf(float2 p, float dAtP) {
+      float e = 1.25;
+      float dx = evalStretchSdf(p + float2(e, 0.0)).x - dAtP;
+      float dy = evalStretchSdf(p + float2(0.0, e)).x - dAtP;
+      float2 g = float2(dx, dy);
+      float l = length(g);
+      return (l > 1e-4) ? (g / l) : float2(0.0, 1.0);
+    }
+
+    float fastGauss(float x) {
+      float x2 = x * x;
+      return 1.0 / (1.0 + x2 + 0.5 * x2 * x2);
+    }
+
+    float srgbDim(float k) {
+      float c = clamp(k, 0.0, 1.0);
+      float s1 = sqrt(c);
+      float s2 = sqrt(s1);
+      return mix(s1, s2, 0.18);
+    }
+
+    half ignDither(float2 xy) {
+      return half(fract(52.9829189 * fract(dot(xy, float2(0.06711056, 0.00583715)))) - 0.5);
+    }
+
+    half4 sampleClamped(float2 coord) {
+      float2 c = clamp(coord, float2(0.5), max(contentSize - float2(0.5), float2(0.5)));
+      return content.eval(c);
+    }
+
+    half4 main(float2 fragCoord) {
+      float2 local = fragCoord - layerOffset;
+      float2 sd = evalStretchSdf(local);
+      float dist = sd.x;
+      float panelW = sd.y;
+
+      // Soft unified drop shadow outside the metaball glass silhouette
+      if (dist > 1.0) {
+        if (shadowStrength <= 0.005) {
+          return half4(0.0);
+        }
+        float shadowOff = max(triggerRect.w * 0.34, 6.0);
+        float sDist = evalStretchSdf(local - float2(0.0, shadowOff)).x;
+        float soft = max(triggerRect.w * 0.72, 12.0);
+        if (sDist > soft * 2.6) {
+          return half4(0.0);
+        }
+        float falloff = fastGauss(max(sDist, 0.0) / soft);
+        float shAlpha = (isDark > 0.5 ? 0.34 : 0.17) * shadowStrength * falloff;
+        if (shAlpha <= 0.003) {
+          return half4(0.0);
+        }
+        return half4(half3(0.0), half(clamp(shAlpha, 0.0, 0.48)));
+      }
+
+      half alphaMask = half(clamp(0.5 - dist, 0.0, 1.0));
+      float depthIn = max(-dist, 0.0);
+      float cardW = clamp(panelW * cardMix, 0.0, 1.0);
+
+      // Design-unit calibration from trigger height (DESIGN_HEIGHT = 120 in liquid-glass)
+      float trigH = max(triggerRect.w * 2.0, 24.0);
+      float unit = max(trigH / 120.0, 0.25);
+      float bevel = mix(50.4 * unit, min(50.4 * unit, max(panelRadius * 1.15, 6.0)), panelW);
+      float band = max(bevel * mix(0.36, 0.28, cardW), 2.5);
+
+      float2 outN = gradStretchSdf(local, dist);
+      float bendEdge = 1.0 - smoothstep(0.0, band, depthIn);
+      float edgeCurve = bendEdge * sqrt(bendEdge) * mix(1.0, bendEdge, 0.14);
+
+      // Stronger refraction on trigger & thinning liquid neck; calmer card edge refraction on parted panel
+      float refractPx = mix(36.0, 18.0, cardW) * unit;
+      float pull = edgeCurve * refractPx;
+      float2 baseCoord = fragCoord - outN * pull;
+
+      float2 spread = outN * pull * mix(0.14, 0.05, cardW);
+      half4 glass;
+      if (dot(spread, spread) < 0.25) {
+        glass = sampleClamped(baseCoord);
+      } else {
+        half4 cR = sampleClamped(baseCoord + spread);
+        half4 cG = sampleClamped(baseCoord);
+        half4 cB = sampleClamped(baseCoord - spread);
+        glass = half4(cR.r, cG.g, cB.b, cG.a);
+      }
+
+      // Vivid saturation boost (1.15x trigger -> 1.50x frosted card)
+      half3 rgb = glass.rgb;
+      half luma = dot(rgb, half3(0.2126, 0.7152, 0.0722));
+      float sat = mix(1.15, 1.50, cardW);
+      rgb = clamp(mix(half3(luma), rgb, half(sat)), half3(0.0), half3(1.0));
+
+      // Cool upper-dome top reflection (stronger on glossy trigger/neck, subtle on frosted card)
+      float bodyCy = mix(triggerRect.y, panelRect.y, panelW);
+      float bodyHy = max(mix(triggerRect.w, panelRect.w, panelW), 1.0);
+      float bodyHx = max(mix(triggerRect.z, panelRect.z, panelW), 1.0);
+      float ny = clamp((local.y - bodyCy) / bodyHy, -1.0, 1.0);
+      float nx = clamp((local.x - triggerRect.x) / bodyHx, -1.0, 1.0);
+      float top = ((1.0 - smoothstep(-0.05, 0.75, ny)) * (1.0 - nx * 0.12) * 0.16 + 0.015) * mix(1.0, 0.45, cardW);
+      rgb *= half3(half(srgbDim(1.0 - top)), half(srgbDim(1.0 - top)), half(srgbDim(1.0 - top * 0.72)));
+
+      // Clear-glass tint cover: Button glass (0.60 light / 0.32 dark) -> Card glass (0.85 light / 0.74 dark)
+      half3 tintRgb = (isDark > 0.5) ? half3(0.12, 0.14, 0.19) : half3(1.0, 1.0, 1.0);
+      float tintA = (isDark > 0.5) ? mix(0.32, 0.74, cardW) : mix(0.60, 0.85, cardW);
+      rgb = mix(rgb, tintRgb, half(tintA));
+
+      // 3-layer multiplicative inner bevel shading (rich 3D curvature on trigger & neck, calm on card)
+      float shade = (isDark > 0.5 ? 0.10 : 0.08) * mix(1.0, 0.35, cardW);
+      if (depthIn < bevel * 0.94 && shade > 0.002) {
+        float up = clamp(-outN.y, 0.0, 1.0);
+        float right = clamp(outN.x, 0.0, 1.0);
+        float left = clamp(-outN.x, 0.0, 1.0);
+        float down = clamp(outN.y, 0.0, 1.0);
+        float innerBand = 1.0 - smoothstep(bevel * 0.024, bevel * 0.19, depthIn);
+        float k1 = srgbDim(1.0 - innerBand * (up + left * 0.60 + right * 0.30 + down * 0.15) * shade * 2.1);
+        float deepBand = 1.0 - smoothstep(bevel * 0.13, bevel * 0.73, depthIn);
+        float k2 = srgbDim(1.0 - deepBand * left * shade * 1.9);
+        float hx = (bevel * 0.45 - depthIn) / max(bevel * 0.26, 1.0);
+        float ring = fastGauss(hx);
+        float k3 = srgbDim(1.0 - ring * (right * 0.90 + up * 0.50 + left * 0.40 + down * 0.30) * shade * 1.4);
+        rgb *= half(k1 * k2 * k3);
+      }
+
+      // Studio inset rim highlight (glistens brightly along trigger & curved liquid neck)
+      if (depthIn < band * 1.25) {
+        float rimW = max(1.0, unit);
+        float rimLine = 1.0 - smoothstep(0.0, rimW * 1.55, abs(depthIn - rimW * 1.65));
+        float key = max(dot(outN, float2(-0.65, -0.76)), 0.0);
+        float fill = max(dot(outN, float2(0.65, 0.76)), 0.0);
+        float rimDir = 0.25 + 0.75 * (key * key * 0.90 + fill * fill * 0.55);
+        float rimAmt = rimLine * rimDir * mix(0.62, 0.22, cardW);
+        rgb = clamp(rgb + half3(rimAmt), half3(0.0), half3(1.0));
+      }
+
+      // Subtle opening flash lift across the stretching body
+      if (pressGlow > 0.005) {
+        rgb = mix(rgb, half3(1.0), half(clamp(pressGlow * (isDark > 0.5 ? 0.14 : 0.24), 0.0, 0.30)));
+      }
+
+      // Crisp 1px hairline border around the silhouette (matches GlassButton & GlassCard)
+      float borderMask = 1.0 - smoothstep(0.3, 1.5, depthIn);
+      half3 borderRgb = (isDark > 0.5) ? half3(1.0, 1.0, 1.0) : half3(0.0, 0.0, 0.0);
+      float borderA = (isDark > 0.5) ? mix(0.18, 0.24, cardW) : mix(0.10, 0.08, cardW);
+      rgb = mix(rgb, borderRgb, half(borderMask * borderA));
+
+      rgb = clamp(rgb + half3(ignDither(fragCoord) / 255.0), half3(0.0), half3(1.0));
+      return half4(rgb * alphaMask, alphaMask);
+    }
+  """
 }
