@@ -81,6 +81,7 @@ internal object LiuliComponentRegistry {
       accordionCatalogSpec(),
       toastCatalogSpec(),
       dateReelCatalogSpec(),
+      carouselCatalogSpec(),
       barsAndFabSpec(),
       pickersAndProgressSpec(),
       bottomSheetSpec(),
