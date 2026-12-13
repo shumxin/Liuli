@@ -795,6 +795,7 @@ object LiuliShaders {
     uniform float landingGlow;
     uniform float magnify;
     uniform float transparentLens;
+    uniform float bendScale;
 
     float sdRoundedRect(float2 p, float2 b, float r) {
       float cr = clamp(r, 0.0, min(b.x, b.y));
@@ -877,7 +878,7 @@ object LiuliShaders {
         float edgeBand = max(min(lensHalfSize.x, lensHalfSize.y) * 0.36, 3.0);
         float edge = 1.0 - smoothstep(0.0, edgeBand, depthIn);
         float edgeCurve = edge * sqrt(edge) * mix(1.0, edge, 0.14);
-        float refractMax = min(lensHalfSize.x, lensHalfSize.y) * 0.66;
+        float refractMax = min(lensHalfSize.x, lensHalfSize.y) * 0.66 * max(bendScale, 0.0);
         bend = edgeCurve * refractMax * pc;
       } else {
         float u = clamp(depthIn / bevel, 0.0, 1.0);

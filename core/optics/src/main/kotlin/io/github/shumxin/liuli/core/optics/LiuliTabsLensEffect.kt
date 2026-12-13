@@ -28,6 +28,7 @@ object LiuliTabsLensEffect {
     landingGlow: Float = 0f,
     magnify: Float = 0.12f,
     transparentLens: Boolean = false,
+    bendScale: Float = 1f,
   ): RenderEffect? {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
     if (widthPx < 2f || heightPx < 2f || strength <= 0.005f) return null
@@ -50,6 +51,7 @@ object LiuliTabsLensEffect {
       setFloatUniform("landingGlow", landingGlow.coerceIn(0f, 1f))
       setFloatUniform("magnify", magnify.coerceIn(0f, 0.25f))
       setFloatUniform("transparentLens", if (transparentLens) 1f else 0f)
+      setFloatUniform("bendScale", bendScale.coerceIn(0f, 1.5f))
     }
     return AndroidRenderEffect
       .createRuntimeShaderEffect(shader, "content")

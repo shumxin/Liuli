@@ -168,11 +168,13 @@ fun LiuliCheckbox(
   val capScale = CHECKBOX_CAP_OVERHANG * (1f + (clampedSwell - 1f) * pRaw)
   val capHalf = (boxPx * 0.5f) * capScale
   val capRadius = shape.cornerRadiusPx(boxPx) * capScale
-  val bendStrength = CHECKBOX_REST_BEND + (1f - CHECKBOX_REST_BEND) * pc
+  // Checkbox cap is ALWAYS 100% clear crystal glass (`frost = 0` in Checkbox.tsx) with a sculpted
+  // resting rim bend that refracts the box & checkmark tip along the curved glass lip (`0.72 -> 1.0`).
+  val bendScale = 0.72f + 0.28f * pc
 
-  val padXDp = 10.dp
-  val padTopDp = 10.dp
-  val padBottomDp = 14.dp
+  val padXDp = (size.boxSize * 0.55f).coerceAtLeast(12.dp)
+  val padTopDp = (size.boxSize * 0.55f).coerceAtLeast(12.dp)
+  val padBottomDp = (size.boxSize * 0.78f).coerceAtLeast(16.dp)
   val padXPx = with(density) { padXDp.roundToPx() }
   val padTopPx = with(density) { padTopDp.roundToPx() }
   val padBottomPx = with(density) { padBottomDp.roundToPx() }
@@ -192,17 +194,20 @@ fun LiuliCheckbox(
       lensHalfWidth = capHalf,
       lensHalfHeight = capHalf,
       lensRadius = capRadius,
-      pressProgress = bendStrength,
+      pressProgress = 1f,
       strength = 1f,
       highlightColor = Color.White,
       isDark = colors.isDark,
       landingGlow = 0f,
+      magnify = 0f,
+      transparentLens = true,
+      bendScale = bendScale,
     )
   } else {
     null
   }
 
-  val wellColor = if (colors.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.085f)
+  val wellColor = if (colors.isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.14f)
   val checkPath = remember { Path() }
   val drawnPath = remember { Path() }
   val pathMeasure = remember { PathMeasure() }
