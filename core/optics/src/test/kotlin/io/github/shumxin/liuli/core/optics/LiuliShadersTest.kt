@@ -1,8 +1,11 @@
 package io.github.shumxin.liuli.core.optics
 
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.kyant.shapes.RoundedCornerStyle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -64,5 +67,35 @@ class LiuliShadersTest {
     val density = Density(density = 2f)
     val radius = shape.resolveRadiusPx(Size(width = 200f, height = 80f), density)
     assertEquals(40f, radius, 1e-4f)
+  }
+
+  @Test
+  fun continuousShape_circularSquareReturnsRoundedOutline() {
+    val density = Density(density = 1f)
+    val circle = ContinuousRoundedCornerShape.Capsule.createOutline(
+      size = Size(64f, 64f),
+      layoutDirection = LayoutDirection.Ltr,
+      density = density,
+    )
+    assertTrue("Full-radius square must use hardware rounded outline", circle is Outline.Rounded)
+
+    val circular = ContinuousRoundedCornerShape(16.dp, style = RoundedCornerStyle.Circular)
+      .createOutline(Size(120f, 80f), LayoutDirection.Ltr, density)
+    assertTrue("Circular style must produce Outline.Rounded", circular is Outline.Rounded)
+
+    val zero = ContinuousRoundedCornerShape(0.dp)
+      .createOutline(Size(120f, 80f), LayoutDirection.Ltr, density)
+    assertTrue("Zero radius must produce Outline.Rectangle", zero is Outline.Rectangle)
+  }
+
+  @Test
+  fun unevenContinuousShape_zeroCornersReturnsRectangleOutline() {
+    val density = Density(density = 1f)
+    val rect = UnevenContinuousRoundedCornerShape().createOutline(
+      size = Size(120f, 80f),
+      layoutDirection = LayoutDirection.Ltr,
+      density = density,
+    )
+    assertTrue(rect is Outline.Rectangle)
   }
 }

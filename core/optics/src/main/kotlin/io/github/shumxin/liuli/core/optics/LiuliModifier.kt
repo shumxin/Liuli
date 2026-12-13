@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.kyant.shapes.RoundedCornerStyle
 import io.github.shumxin.liuli.core.backdrop.LiuliBackdropState
 import io.github.shumxin.liuli.core.backdrop.LocalLiuliBackdropState
 import io.github.shumxin.liuli.core.backdrop.RetainLiuliBackdrop
@@ -53,8 +54,10 @@ import io.github.shumxin.liuli.core.model.LiuliRenderTier
 import io.github.shumxin.liuli.core.model.LiuliRimStyle
 import io.github.shumxin.liuli.core.model.LiuliStyle
 import io.github.shumxin.liuli.core.motion.LiuliInteractiveState
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** Ambient performance policy controlling input scaling, dispersion taps, and refraction. */
@@ -189,6 +192,7 @@ private data class AgslEffectCacheKey(
   val neighbors: List<LiuliNeighbor>,
   val cohesionRadiusPx: Float,
   val droplet: LiuliDropletGeometry,
+  val clipToG2Shape: Boolean,
 )
 
 private data class LayerRecordCacheKey(
@@ -380,6 +384,18 @@ private class LiuliSurfaceNode(
     val glowRadius = params.interactiveState?.glowRadius ?: 0.75f
     val glowOrigin = params.interactiveState?.glowOrigin ?: Offset(0.5f, 0.5f)
 
+    val clipToG2Shape = shouldClipAgslToG2Path(
+      radiusPx = radiusPx,
+      activeDroplet = activeDroplet,
+      hasNeighbors = params.neighbors.isNotEmpty(),
+    )
+    val explicitBorderCol = params.style.borderColor
+    val explicitBorderWidthPx = if (explicitBorderCol != Color.Unspecified && explicitBorderCol.alpha > 0.005f) {
+      params.style.borderWidth.toPx()
+    } else {
+      0f
+    }
+
     // Quantize dynamic press & glow uniforms so idle/settled frames hit cache 100%
     val effectKey = AgslEffectCacheKey(
       scaledW = scaledW,
@@ -405,6 +421,7 @@ private class LiuliSurfaceNode(
       neighbors = params.neighbors,
       cohesionRadiusPx = params.cohesionRadiusPx,
       droplet = activeDroplet,
+      clipToG2Shape = clipToG2Shape,
     )
 
     if (cachedAgslKey != effectKey || cachedAgslEffect == null) {
@@ -419,7 +436,7 @@ private class LiuliSurfaceNode(
         blurRadiusPx = blurPx * scale,
         refractionBandPx = bandPx * scale,
         refractionStrength = if (exceedsVast) 0f else params.style.optics.refractionStrength,
-        borderWidthPx = params.style.borderWidth.toPx(),
+        borderWidthPx = if (clipToG2Shape) 0f else explicitBorderWidthPx,
         style = params.style,
         isDark = params.isDark,
         performanceMode = params.performanceMode,
@@ -468,19 +485,44 @@ private class LiuliSurfaceNode(
       }
     }
 
-    // Clip tightly to visible surface bounds (plus safe AA / gooey-bridge bleed) so HWUI/Skia skips
-    // invisible padding pixels while never slicing anti-aliased semicircular arcs or smin bridges!
-    val bleed = (if (activeDroplet.isActive) ceil(activeDroplet.bridgeK * 0.30f + 2f) else 2f)
-      .coerceAtMost(padInt.toFloat())
-    clipRect(-bleed, -bleed, size.width + bleed, size.height + bleed) {
-      if (isIdentityScale) {
-        layer.topLeft = IntOffset(-padInt, -padInt)
-        drawLayer(layer)
-      } else {
-        layer.topLeft = IntOffset.Zero
-        translate(left = -effectivePad, top = -effectivePad) {
-          scale(scaleX = 1f / scale, scaleY = 1f / scale, pivot = Offset.Zero) {
-            drawLayer(layer)
+    // For regular G2 continuous shapes, clip with the cached Kyant0 cubic Bézier path so the
+    // outer glass silhouette matches Compose `.clip(shape)` pixel-for-pixel along the tangent lead-in.
+    // For active droplets / gooey cohesion neighbors, keep the safe bleed clipRect so smin bridges never clip.
+    if (clipToG2Shape) {
+      val clipPath = obtainClipPath()
+      clipPath(clipPath) {
+        if (isIdentityScale) {
+          layer.topLeft = IntOffset(-padInt, -padInt)
+          drawLayer(layer)
+        } else {
+          layer.topLeft = IntOffset.Zero
+          translate(left = -effectivePad, top = -effectivePad) {
+            scale(scaleX = 1f / scale, scaleY = 1f / scale, pivot = Offset.Zero) {
+              drawLayer(layer)
+            }
+          }
+        }
+        if (explicitBorderWidthPx > 0.1f) {
+          drawPath(
+            path = clipPath,
+            color = explicitBorderCol,
+            style = Stroke(width = explicitBorderWidthPx * 2f),
+          )
+        }
+      }
+    } else {
+      val bleed = (if (activeDroplet.isActive) ceil(activeDroplet.bridgeK * 0.30f + 2f) else 2f)
+        .coerceAtMost(padInt.toFloat())
+      clipRect(-bleed, -bleed, size.width + bleed, size.height + bleed) {
+        if (isIdentityScale) {
+          layer.topLeft = IntOffset(-padInt, -padInt)
+          drawLayer(layer)
+        } else {
+          layer.topLeft = IntOffset.Zero
+          translate(left = -effectivePad, top = -effectivePad) {
+            scale(scaleX = 1f / scale, scaleY = 1f / scale, pivot = Offset.Zero) {
+              drawLayer(layer)
+            }
           }
         }
       }
@@ -547,11 +589,17 @@ private class LiuliSurfaceNode(
     val glowOrigin = params.interactiveState?.glowOrigin ?: Offset(0.5f, 0.5f)
     val optics = params.style.optics
 
+    val clipToG2Shape = shouldClipAgslToG2Path(
+      radiusPx = radiusPx,
+      activeDroplet = activeDroplet,
+      hasNeighbors = false,
+    )
+
     shader.setFloatUniform("resolution", size.width, size.height)
     shader.setFloatUniform("cornerRadius", radiusPx)
     shader.setFloatUniform("bodyColor", bodyCol.red, bodyCol.green, bodyCol.blue, bodyCol.alpha)
     shader.setFloatUniform("surfaceColor", surfaceBg.red, surfaceBg.green, surfaceBg.blue, 1f)
-    if (borderWidthPx > 0f) {
+    if (!clipToG2Shape && borderWidthPx > 0f) {
       shader.setFloatUniform("borderColor", borderCol.red, borderCol.green, borderCol.blue, borderCol.alpha)
       shader.setFloatUniform("borderWidth", borderWidthPx)
     } else {
@@ -582,14 +630,41 @@ private class LiuliSurfaceNode(
       shader.setFloatUniform("droplet", 0f, 0f, 0f)
     }
 
-    // Add small bleed margin around [0..size] so AA edge fringe and gooey sminPoly bridges never clip flat.
-    val bleed = if (d.isActive) ceil(d.bridgeK * 0.30f + 2f) else 2f
-    drawRect(
-      brush = brush,
-      topLeft = Offset(-bleed, -bleed),
-      size = Size(size.width + bleed * 2f, size.height + bleed * 2f),
-    )
+    if (clipToG2Shape) {
+      val clipPath = obtainClipPath()
+      clipPath(clipPath) {
+        drawRect(brush = brush)
+        if (borderWidthPx > 0.1f) {
+          drawPath(
+            path = clipPath,
+            color = borderCol,
+            style = Stroke(width = borderWidthPx * 2f),
+          )
+        }
+      }
+    } else {
+      // Add small bleed margin around [0..size] so AA edge fringe and gooey sminPoly bridges never clip flat.
+      val bleed = if (d.isActive) ceil(d.bridgeK * 0.30f + 2f) else 2f
+      drawRect(
+        brush = brush,
+        topLeft = Offset(-bleed, -bleed),
+        size = Size(size.width + bleed * 2f, size.height + bleed * 2f),
+      )
+    }
     return true
+  }
+
+  private fun ContentDrawScope.shouldClipAgslToG2Path(
+    radiusPx: Float,
+    activeDroplet: LiuliDropletGeometry,
+    hasNeighbors: Boolean,
+  ): Boolean {
+    if (activeDroplet.isActive || hasNeighbors) return false
+    if (params.shape.style != RoundedCornerStyle.Continuous) return false
+    if (radiusPx <= 0.5f) return false
+    val maxR = min(size.width, size.height) * 0.5f
+    val isPureCircle = abs(size.width - size.height) <= 0.5f && radiusPx >= maxR - 0.5f
+    return !isPureCircle
   }
 
   private fun ContentDrawScope.drawBlurFallbackTier(
