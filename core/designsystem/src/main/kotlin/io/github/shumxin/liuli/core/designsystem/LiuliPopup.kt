@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import io.github.shumxin.liuli.core.backdrop.LiuliBackdropState
 import io.github.shumxin.liuli.core.backdrop.LocalLiuliBackdropState
@@ -61,6 +62,7 @@ fun LiuliPopupHost(
   opening: LiuliPopupOpening = LiuliPopupOpening.Stretch,
   alignment: Alignment = Alignment.TopStart,
   offset: IntOffset = IntOffset.Zero,
+  popupPositionProvider: PopupPositionProvider? = null,
   transformOrigin: TransformOrigin = TransformOrigin(0.5f, 0f),
   cornerRadius: Dp = 24.dp,
   quick: Boolean = false,
@@ -115,12 +117,7 @@ fun LiuliPopupHost(
   val alphaVal = progress.value.coerceIn(0f, 1f)
   val stretchShiftPx = with(density) { 12.dp.toPx() }
 
-  Popup(
-    alignment = alignment,
-    offset = offset,
-    onDismissRequest = onDismissRequest,
-    properties = PopupProperties(focusable = true),
-  ) {
+  val popupBody: @Composable () -> Unit = {
     CompositionLocalProvider(
       LocalLiuliColors provides colors,
       LocalLiuliShapes provides shapes,
@@ -163,6 +160,23 @@ fun LiuliPopupHost(
         Box(content = { content(alphaVal) })
       }
     }
+  }
+
+  if (popupPositionProvider != null) {
+    Popup(
+      popupPositionProvider = popupPositionProvider,
+      onDismissRequest = onDismissRequest,
+      properties = PopupProperties(focusable = true),
+      content = popupBody,
+    )
+  } else {
+    Popup(
+      alignment = alignment,
+      offset = offset,
+      onDismissRequest = onDismissRequest,
+      properties = PopupProperties(focusable = true),
+      content = popupBody,
+    )
   }
 }
 
