@@ -79,10 +79,10 @@ internal object LiuliComponentRegistry {
       inputCatalogSpec(),
       dialogCatalogSpec(),
       accordionCatalogSpec(),
+      toastCatalogSpec(),
       barsAndFabSpec(),
       pickersAndProgressSpec(),
       bottomSheetSpec(),
-      toastSpec(),
     )
   }
 
@@ -331,66 +331,6 @@ private fun bottomSheetSpec(): LiuliComponentSpec = LiuliComponentSpec(
             },
           )
         }
-      }
-    }
-  },
-)
-
-private fun toastSpec(): LiuliComponentSpec = LiuliComponentSpec(
-  id = "toast",
-  indexLabel = "14",
-  verb = "ARRIVE",
-  name = "LiuliToast",
-  category = LiuliComponentCategory.Feedback,
-  summary = "胶囊悬浮液态玻璃轻提示，支持 Info / Success / Warning / Error 四态与上滑关闭。",
-  aligned = false,
-  keywords = "toast snackbar notification feedback arrive",
-  useFor = listOf("轻量操作反馈、可撤回结果提示与非阻断状态通知。"),
-  avoidFor = listOf("需要用户必须确认才能继续的危险操作（请用 LiuliDialog）。"),
-  specNotes = listOf("Dismiss" to "Auto-timeout + swipe up"),
-  preview = { ctx ->
-    LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Plain, minHeight = 148.dp, cornerRadius = 22.dp) {
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        LiuliButton(
-          text = "Info",
-          material = LiuliButtonMaterial.Clear,
-          size = LiuliButtonSize.Md,
-          onClick = { ctx.onShowToast("Liuli optics calibrated", LiuliToastKind.Info) },
-        )
-        LiuliButton(
-          text = "Success",
-          material = LiuliButtonMaterial.Tinted,
-          size = LiuliButtonSize.Md,
-          accentColor = Color(0xFF059669),
-          onClick = { ctx.onShowToast("Saved successfully", LiuliToastKind.Success) },
-        )
-      }
-    }
-  },
-  detailContent = { ctx ->
-    var stage by remember { mutableStateOf(LiuliStageBackdrop.Plain) }
-    LiuliHeroStageCard(backdropKind = stage, onBackdropChange = { stage = it }) {
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        LiuliButton(
-          text = "Info",
-          material = LiuliButtonMaterial.Clear,
-          size = LiuliButtonSize.Md,
-          onClick = { ctx.onShowToast("Liuli optics calibrated", LiuliToastKind.Info) },
-        )
-        LiuliButton(
-          text = "Success",
-          material = LiuliButtonMaterial.Tinted,
-          size = LiuliButtonSize.Md,
-          accentColor = Color(0xFF059669),
-          onClick = { ctx.onShowToast("Saved to workspace", LiuliToastKind.Success) },
-        )
-        LiuliButton(
-          text = "Error",
-          material = LiuliButtonMaterial.Tinted,
-          size = LiuliButtonSize.Md,
-          accentColor = Color(0xFFE11D48),
-          onClick = { ctx.onShowToast("Connection lost", LiuliToastKind.Error) },
-        )
       }
     }
   },
