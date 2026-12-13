@@ -22,9 +22,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -38,6 +40,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -56,6 +59,7 @@ import io.github.shumxin.liuli.core.backdrop.LocalLiuliBackdropState
 import io.github.shumxin.liuli.core.backdrop.LocalLiuliWindowBackdropState
 import io.github.shumxin.liuli.core.model.concentricRadius
 import io.github.shumxin.liuli.core.optics.ContinuousRoundedCornerShape
+import io.github.shumxin.liuli.core.optics.LocalLiuliSuppressSurfaceGlass
 import kotlin.math.roundToInt
 
 /**
@@ -171,26 +175,12 @@ fun LiuliMenu(
 ) {
   val density = LocalDensity.current
   val effectiveBackdrop = backdrop ?: LocalLiuliBackdropState.current ?: LocalLiuliWindowBackdropState.current
-  val sideOffsetPx = with(density) { sideOffset.toPx().roundToInt() }
-  val edgeMarginPx = with(density) { LiuliMenuDefaults.MarginFromScreenEdge.toPx().roundToInt() }
 
-  val positionProvider = remember(side, sideOffsetPx, edgeMarginPx) {
-    object : PopupPositionProvider {
-      override fun calculatePosition(
-        anchorBounds: IntRect,
-        windowSize: IntSize,
-        layoutDirection: LayoutDirection,
-        popupContentSize: IntSize,
-      ): IntOffset = LiuliMenuDefaults.calculatePosition(
-        anchorBounds = anchorBounds,
-        windowSize = windowSize,
-        popupContentSize = popupContentSize,
-        side = side,
-        sideOffsetPx = sideOffsetPx,
-        edgeMarginPx = edgeMarginPx,
-      )
-    }
-  }
+  var popupVisible by remember { mutableStateOf(false) }
+  var triggerWidthPx by remember { mutableIntStateOf(0) }
+  var triggerHeightPx by remember { mutableIntStateOf(0) }
+  val triggerWidthDp = if (triggerWidthPx > 0) with(density) { triggerWidthPx.toDp() } else 48.dp
+  val triggerHeightDp = if (triggerHeightPx > 0) with(density) { triggerHeightPx.toDp() } else 48.dp
 
   val scope = remember(onExpandedChange, effectiveBackdrop, quick) {
     LiuliMenuScope(
@@ -202,33 +192,45 @@ fun LiuliMenu(
 
   Box(modifier = modifier) {
     Box(
-      modifier = Modifier.graphicsLayer {
-        // While the menu is open, the button has grown into the menu itself.
-        alpha = if (expanded) 0f else 1f
-      },
+      modifier = Modifier
+        .onSizeChanged {
+          triggerWidthPx = it.width
+          triggerHeightPx = it.height
+        }
+        .graphicsLayer {
+          // While the single-spring growing outline is active, the unified popup owns the glass.
+          alpha = if (popupVisible) 0f else 1f
+        },
     ) {
       trigger(expanded) { onExpandedChange(!expanded) }
     }
 
-    LiuliPopupHost(
+    LiuliGrowPopup(
       expanded = expanded,
       onDismissRequest = { onExpandedChange(false) },
-      opening = LiuliPopupOpening.Grow,
-      popupPositionProvider = positionProvider,
-      transformOrigin = LiuliMenuDefaults.transformOriginFor(side),
-      cornerRadius = LiuliMenuDefaults.CornerRadius,
+      onPopupVisibleChange = { popupVisible = it },
+      triggerWidthDp = triggerWidthDp,
+      triggerHeightDp = triggerHeightDp,
+      side = side,
+      sideOffset = sideOffset,
+      panelCornerRadius = LiuliMenuDefaults.CornerRadius,
       quick = quick,
       backdrop = effectiveBackdrop,
-    ) { openProgress ->
-      Column(
-        modifier = Modifier
-          .widthIn(min = minWidth, max = LiuliMenuDefaults.MaxWidth)
-          .padding(LiuliMenuDefaults.ContainerPadding)
-          .graphicsLayer { alpha = openProgress },
-      ) {
-        scope.content()
-      }
-    }
+      triggerOverlayContent = {
+        CompositionLocalProvider(LocalLiuliSuppressSurfaceGlass provides true) {
+          trigger(expanded) { onExpandedChange(false) }
+        }
+      },
+      panelContent = {
+        Column(
+          modifier = Modifier
+            .widthIn(min = minWidth, max = LiuliMenuDefaults.MaxWidth)
+            .padding(LiuliMenuDefaults.ContainerPadding),
+        ) {
+          scope.content()
+        }
+      },
+    )
   }
 }
 
