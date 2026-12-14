@@ -24,4 +24,20 @@ class LiuliCarouselTest {
     assertEquals(3, LiuliCarouselDefaults.stepPage(3, +1, count = 4, loop = false))
     assertEquals(0, LiuliCarouselDefaults.stepPage(0, -1, count = 4, loop = false))
   }
+
+  @Test
+  fun shortestCircularDelta_picksShortestArcAcrossSeam() {
+    assertEquals(1, LiuliCarouselDefaults.shortestCircularDelta(4, 0, count = 5))
+    assertEquals(-1, LiuliCarouselDefaults.shortestCircularDelta(0, 4, count = 5))
+    assertEquals(2, LiuliCarouselDefaults.shortestCircularDelta(1, 3, count = 5))
+    assertEquals(-2, LiuliCarouselDefaults.shortestCircularDelta(1, 4, count = 5))
+    assertEquals(0, LiuliCarouselDefaults.shortestCircularDelta(2, 2, count = 5))
+  }
+
+  @Test
+  fun logicalPage_wrapsNegativeAndLargeVirtualIndices() {
+    assertEquals(0, LiuliCarouselDefaults.logicalPage(1000, count = 5))
+    assertEquals(1, LiuliCarouselDefaults.logicalPage(1001, count = 5))
+    assertEquals(4, LiuliCarouselDefaults.logicalPage(-1, count = 5))
+  }
 }

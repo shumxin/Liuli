@@ -3,10 +3,14 @@ package io.github.shumxin.liuli.core.designsystem
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,7 +29,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,18 +39,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.shumxin.liuli.core.backdrop.LiuliBackdropState
 import io.github.shumxin.liuli.core.backdrop.LocalLiuliBackdropState
 import io.github.shumxin.liuli.core.backdrop.LocalLiuliWindowBackdropState
 import io.github.shumxin.liuli.core.optics.ContinuousRoundedCornerShape
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -60,8 +70,7 @@ enum class LiuliCarouselOrientation {
 }
 
 /**
- * Spec tokens and pure interpolation helpers for [LiuliCarousel] aligned with `CAROUSEL`
- * in `glass-carousel.tsx`.
+ * Spec tokens and pure interpolation helpers for [LiuliCarousel] (`BROWSE`).
  */
 object LiuliCarouselDefaults {
   const val NeighborScale: Float = 0.90f
@@ -70,8 +79,11 @@ object LiuliCarouselDefaults {
   val ActiveBarLength: Dp = 24.dp
   val ControlButtonSize: Dp = 40.dp
   val SlideCornerRadius: Dp = 20.dp
-  val SlideGap: Dp = 12.dp
+  val SlideGap: Dp = 14.dp
   const val DotMorphDurationMs: Int = 400
+  /** Critically damped soft glide spring stiffness (`ω ≈ 6 rad/s`, zero bounce) for programmatic / autoplay transitions. */
+  const val GlideSpringStiffness: Float = 36f
+  const val GlideSpringDampingRatio: Float = Spring.DampingRatioNoBouncy
 
   /** Interpolates slide scale (`1.0` at center -> `0.90` at 1+ steps away). */
   fun slideScale(distance: Float): Float {
@@ -85,24 +97,52 @@ object LiuliCarouselDefaults {
     return 1f - (1f - NeighborAlpha) * t
   }
 
-  /** Computes the target index when stepping by [delta], respecting [loop]. */
+  /** Computes the target logical index when stepping by [delta], respecting [loop]. */
   fun stepPage(current: Int, delta: Int, count: Int, loop: Boolean): Int {
     if (count <= 0) return 0
     val next = current + delta
     return if (loop) ((next % count) + count) % count else next.coerceIn(0, count - 1)
   }
+
+  /** Computes the shortest signed delta on a circular ring from [current] to [target]. */
+  fun shortestCircularDelta(current: Int, target: Int, count: Int): Int {
+    if (count <= 1) return 0
+    val cur = ((current % count) + count) % count
+    val dst = ((target % count) + count) % count
+    var delta = dst - cur
+    if (delta > count / 2) delta -= count
+    if (delta < -count / 2) delta += count
+    return delta
+  }
+
+  /** Maps a virtual pager index back into `0 until count`. */
+  fun logicalPage(virtualPage: Int, count: Int): Int {
+    if (count <= 0) return 0
+    return ((virtualPage % count) + count) % count
+  }
 }
 
 private val CarouselDotEase = CubicBezierEasing(0.645f, 0.045f, 0.355f, 1f)
 
+private enum class CarouselControlIcon {
+  Play,
+  Pause,
+  PrevHorizontal,
+  NextHorizontal,
+  PrevVertical,
+  NextVertical,
+}
+
 /**
- * Liquid Glass Carousel (`BROWSE`) aligned with `GlassCarousel`.
+ * Liquid Glass Carousel (`BROWSE`).
  *
- * - Displays the active slide centered at full scale and brightness while neighboring slides peek
- *   in at `0.90×` scale and `50%` opacity; tapping a neighbor smoothly centers it.
+ * - Displays the active slide centered (`SnapPosition.Center`) at full scale and brightness while
+ *   neighboring slides peek in at `0.90×` scale and `50%` opacity; tapping a neighbor smoothly
+ *   glides it to the center.
  * - Supports both [LiuliCarouselOrientation.Horizontal] and [LiuliCarouselOrientation.Vertical],
- *   optional auto-rotation ([intervalMs] > 0) with live progress-bar fill inside the active dot
- *   capsule, and glass Play/Pause + Previous/Next discs.
+ *   seamless forward circular looping ([loop] = true), critically-damped soft glide transitions
+ *   (`ω ≈ 6 rad/s`, zero bounce), optional auto-rotation ([intervalMs] > 0) with live progress-bar
+ *   fill inside the active dot capsule, and glass Play/Pause + Previous/Next discs.
  */
 @Composable
 fun LiuliCarousel(
@@ -127,40 +167,122 @@ fun LiuliCarousel(
   val scope = rememberCoroutineScope()
 
   val safeInitial = initialPage.coerceIn(0, pageCount - 1)
-  val pagerState = rememberPagerState(initialPage = safeInitial, pageCount = { pageCount })
-  var isPlaying by remember(intervalMs) { mutableStateOf(initialPlaying && intervalMs > 0L) }
-  val fillProgress = remember { Animatable(if (intervalMs > 0L && isPlaying) 0f else 1f) }
-
-  LaunchedEffect(pagerState.currentPage) {
-    onPageChanged?.invoke(pagerState.currentPage)
+  val circularLoop = loop && pageCount > 1
+  val virtualCount = remember(pageCount, circularLoop) {
+    if (circularLoop) pageCount * 400 else pageCount
+  }
+  val virtualInitial = remember(pageCount, circularLoop, safeInitial) {
+    if (circularLoop) {
+      val mid = (virtualCount / 2) - ((virtualCount / 2) % pageCount)
+      mid + safeInitial
+    } else {
+      safeInitial
+    }
   }
 
-  // Auto-rotation progress bar fill along the active dot bar.
-  LaunchedEffect(pagerState.currentPage, isPlaying, intervalMs, loop, pageCount, a11y.reduceMotion) {
+  val pagerState = rememberPagerState(
+    initialPage = virtualInitial,
+    pageCount = { virtualCount },
+  )
+  val activeLogicalPage = LiuliCarouselDefaults.logicalPage(pagerState.currentPage, pageCount)
+
+  // Keep the same logical slide centered when toggling loop mode at runtime.
+  LaunchedEffect(circularLoop, pageCount) {
+    val logical = LiuliCarouselDefaults.logicalPage(pagerState.currentPage, pageCount)
+    val anchor = if (circularLoop) {
+      val mid = (virtualCount / 2) - ((virtualCount / 2) % pageCount)
+      mid + logical
+    } else {
+      logical
+    }
+    if (pagerState.currentPage != anchor) {
+      pagerState.scrollToPage(anchor)
+    }
+  }
+
+  var isPlaying by remember(intervalMs) { mutableStateOf(initialPlaying && intervalMs > 0L) }
+  val fillProgress = remember { Animatable(if (intervalMs > 0L && isPlaying) 0f else 1f) }
+  var glideJob by remember { mutableStateOf<Job?>(null) }
+
+  val glideSpec = remember {
+    spring<Float>(
+      dampingRatio = LiuliCarouselDefaults.GlideSpringDampingRatio,
+      stiffness = LiuliCarouselDefaults.GlideSpringStiffness,
+    )
+  }
+
+  fun animateToVirtualPage(targetVirtual: Int) {
+    val clamped = targetVirtual.coerceIn(0, virtualCount - 1)
+    glideJob?.cancel()
+    glideJob = scope.launch {
+      if (a11y.reduceMotion) {
+        pagerState.scrollToPage(clamped)
+      } else {
+        pagerState.animateScrollToPage(page = clamped, animationSpec = glideSpec)
+      }
+    }
+  }
+
+  fun goToLogicalPage(logicalTarget: Int) {
+    val target = logicalTarget.coerceIn(0, pageCount - 1)
+    if (circularLoop) {
+      val delta = LiuliCarouselDefaults.shortestCircularDelta(activeLogicalPage, target, pageCount)
+      if (delta != 0) {
+        animateToVirtualPage(pagerState.currentPage + delta)
+      }
+    } else {
+      animateToVirtualPage(target)
+    }
+  }
+
+  fun stepBy(delta: Int) {
+    if (circularLoop) {
+      animateToVirtualPage(pagerState.currentPage + delta)
+    } else {
+      val next = (pagerState.currentPage + delta).coerceIn(0, pageCount - 1)
+      if (next != pagerState.currentPage) animateToVirtualPage(next)
+    }
+  }
+
+  LaunchedEffect(activeLogicalPage) {
+    onPageChanged?.invoke(activeLogicalPage)
+  }
+
+  // Auto-rotation progress bar fill: keyed on settledPage + isScrollInProgress so the slide glide
+  // launched on `scope` is NEVER cancelled mid-transition when currentPage crosses the 50% midpoint.
+  LaunchedEffect(
+    pagerState.settledPage,
+    pagerState.isScrollInProgress,
+    isPlaying,
+    intervalMs,
+    circularLoop,
+    pageCount,
+    a11y.reduceMotion,
+  ) {
     if (intervalMs <= 0L || !isPlaying || pageCount <= 1) {
       fillProgress.snapTo(1f)
+      return@LaunchedEffect
+    }
+    if (pagerState.isScrollInProgress) {
+      fillProgress.snapTo(0f)
       return@LaunchedEffect
     }
     fillProgress.snapTo(0f)
     fillProgress.animateTo(
       targetValue = 1f,
-      animationSpec = tween(durationMillis = intervalMs.toInt().coerceAtLeast(500), easing = LinearEasing),
+      animationSpec = tween(
+        durationMillis = intervalMs.toInt().coerceAtLeast(500),
+        easing = LinearEasing,
+      ),
     )
     if (isPlaying && !pagerState.isScrollInProgress) {
-      val next = LiuliCarouselDefaults.stepPage(pagerState.currentPage, +1, pageCount, loop)
-      if (next != pagerState.currentPage) {
-        pagerState.animateScrollToPage(next)
+      if (circularLoop) {
+        animateToVirtualPage(pagerState.settledPage + 1)
+      } else if (pagerState.settledPage < pageCount - 1) {
+        animateToVirtualPage(pagerState.settledPage + 1)
       } else {
         isPlaying = false
       }
-    }
-  }
-
-  fun goTo(page: Int) {
-    val target = page.coerceIn(0, pageCount - 1)
-    scope.launch {
-      if (a11y.reduceMotion) pagerState.scrollToPage(target)
-      else pagerState.animateScrollToPage(target)
     }
   }
 
@@ -183,12 +305,15 @@ fun LiuliCarousel(
           contentPadding = PaddingValues(horizontal = sidePad),
           pageSize = PageSize.Fixed(cardWidth),
           pageSpacing = LiuliCarouselDefaults.SlideGap,
+          snapPosition = SnapPosition.Center,
+          beyondViewportPageCount = 1,
           modifier = Modifier.fillMaxSize(),
-        ) { page ->
-          val distance = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
+        ) { virtualPage ->
+          val distance = (pagerState.currentPage - virtualPage) + pagerState.currentPageOffsetFraction
           val s = LiuliCarouselDefaults.slideScale(distance)
           val a = LiuliCarouselDefaults.slideAlpha(distance)
-          val isActive = page == pagerState.currentPage
+          val isActive = virtualPage == pagerState.currentPage
+          val logicalIdx = LiuliCarouselDefaults.logicalPage(virtualPage, pageCount)
 
           Box(
             modifier = Modifier
@@ -204,14 +329,14 @@ fun LiuliCarousel(
                   Modifier.clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = { goTo(page) },
+                    onClick = { animateToVirtualPage(virtualPage) },
                   )
                 } else {
                   Modifier
                 },
               ),
           ) {
-            slideContent(page, isActive)
+            slideContent(logicalIdx, isActive)
           }
         }
       }
@@ -223,7 +348,8 @@ fun LiuliCarousel(
         ) {
           if (intervalMs > 0L) {
             CarouselGlassDisc(
-              glyph = if (isPlaying) "❚❚" else "▶",
+              icon = if (isPlaying) CarouselControlIcon.Pause else CarouselControlIcon.Play,
+              contentDescription = if (isPlaying) "Pause" else "Play",
               enabled = true,
               backdrop = effectiveBackdrop,
               onClick = { isPlaying = !isPlaying },
@@ -232,29 +358,27 @@ fun LiuliCarousel(
 
           CarouselDotsPill(
             pageCount = pageCount,
-            currentPage = pagerState.currentPage,
+            currentPage = activeLogicalPage,
             vertical = false,
             fillProgress = fillProgress.value,
             backdrop = effectiveBackdrop,
-            onSelectPage = { goTo(it) },
+            onSelectPage = { goToLogicalPage(it) },
           )
 
           Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             CarouselGlassDisc(
-              glyph = "‹",
-              enabled = loop || pagerState.currentPage > 0,
+              icon = CarouselControlIcon.PrevHorizontal,
+              contentDescription = "Previous slide",
+              enabled = circularLoop || activeLogicalPage > 0,
               backdrop = effectiveBackdrop,
-              onClick = {
-                goTo(LiuliCarouselDefaults.stepPage(pagerState.currentPage, -1, pageCount, loop))
-              },
+              onClick = { stepBy(-1) },
             )
             CarouselGlassDisc(
-              glyph = "›",
-              enabled = loop || pagerState.currentPage < pageCount - 1,
+              icon = CarouselControlIcon.NextHorizontal,
+              contentDescription = "Next slide",
+              enabled = circularLoop || activeLogicalPage < pageCount - 1,
               backdrop = effectiveBackdrop,
-              onClick = {
-                goTo(LiuliCarouselDefaults.stepPage(pagerState.currentPage, +1, pageCount, loop))
-              },
+              onClick = { stepBy(+1) },
             )
           }
         }
@@ -276,7 +400,8 @@ fun LiuliCarousel(
         ) {
           if (intervalMs > 0L) {
             CarouselGlassDisc(
-              glyph = if (isPlaying) "❚❚" else "▶",
+              icon = if (isPlaying) CarouselControlIcon.Pause else CarouselControlIcon.Play,
+              contentDescription = if (isPlaying) "Pause" else "Play",
               size = 34.dp,
               enabled = true,
               backdrop = effectiveBackdrop,
@@ -285,11 +410,11 @@ fun LiuliCarousel(
           }
           CarouselDotsPill(
             pageCount = pageCount,
-            currentPage = pagerState.currentPage,
+            currentPage = activeLogicalPage,
             vertical = true,
             fillProgress = fillProgress.value,
             backdrop = effectiveBackdrop,
-            onSelectPage = { goTo(it) },
+            onSelectPage = { goToLogicalPage(it) },
           )
         }
       }
@@ -307,12 +432,15 @@ fun LiuliCarousel(
           contentPadding = PaddingValues(vertical = vertPad),
           pageSize = PageSize.Fixed(cardHeight),
           pageSpacing = LiuliCarouselDefaults.SlideGap,
+          snapPosition = SnapPosition.Center,
+          beyondViewportPageCount = 1,
           modifier = Modifier.fillMaxSize(),
-        ) { page ->
-          val distance = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
+        ) { virtualPage ->
+          val distance = (pagerState.currentPage - virtualPage) + pagerState.currentPageOffsetFraction
           val s = LiuliCarouselDefaults.slideScale(distance)
           val a = LiuliCarouselDefaults.slideAlpha(distance)
-          val isActive = page == pagerState.currentPage
+          val isActive = virtualPage == pagerState.currentPage
+          val logicalIdx = LiuliCarouselDefaults.logicalPage(virtualPage, pageCount)
 
           Box(
             modifier = Modifier
@@ -328,14 +456,14 @@ fun LiuliCarousel(
                   Modifier.clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = { goTo(page) },
+                    onClick = { animateToVirtualPage(virtualPage) },
                   )
                 } else {
                   Modifier
                 },
               ),
           ) {
-            slideContent(page, isActive)
+            slideContent(logicalIdx, isActive)
           }
         }
       }
@@ -346,22 +474,20 @@ fun LiuliCarousel(
           verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           CarouselGlassDisc(
-            glyph = "↑",
+            icon = CarouselControlIcon.PrevVertical,
+            contentDescription = "Previous slide",
             size = 34.dp,
-            enabled = loop || pagerState.currentPage > 0,
+            enabled = circularLoop || activeLogicalPage > 0,
             backdrop = effectiveBackdrop,
-            onClick = {
-              goTo(LiuliCarouselDefaults.stepPage(pagerState.currentPage, -1, pageCount, loop))
-            },
+            onClick = { stepBy(-1) },
           )
           CarouselGlassDisc(
-            glyph = "↓",
+            icon = CarouselControlIcon.NextVertical,
+            contentDescription = "Next slide",
             size = 34.dp,
-            enabled = loop || pagerState.currentPage < pageCount - 1,
+            enabled = circularLoop || activeLogicalPage < pageCount - 1,
             backdrop = effectiveBackdrop,
-            onClick = {
-              goTo(LiuliCarouselDefaults.stepPage(pagerState.currentPage, +1, pageCount, loop))
-            },
+            onClick = { stepBy(+1) },
           )
         }
       }
@@ -460,7 +586,8 @@ private fun CarouselDotsPill(
 
 @Composable
 private fun CarouselGlassDisc(
-  glyph: String,
+  icon: CarouselControlIcon,
+  contentDescription: String,
   enabled: Boolean,
   backdrop: LiuliBackdropState?,
   onClick: () -> Unit,
@@ -470,19 +597,79 @@ private fun CarouselGlassDisc(
   val tint = if (colors.isDark) Color.White else Color(0xFF171717)
   LiuliButton(
     onClick = onClick,
-    modifier = Modifier.size(size),
+    modifier = Modifier
+      .size(size)
+      .semantics { this.contentDescription = contentDescription },
     size = LiuliButtonSize.Md,
     contentPadding = PaddingValues(0.dp),
     enabled = enabled,
     backdrop = backdrop,
   ) {
-    BasicText(
-      text = glyph,
-      style = TextStyle(
-        color = tint,
-        fontSize = if (glyph.length > 1) 11.sp else 16.sp,
-        fontWeight = FontWeight.SemiBold,
-      ),
-    )
+    Canvas(modifier = Modifier.size(15.dp)) {
+      val s = this.size.minDimension / 24f
+      val stroke = Stroke(width = 2.2f * s, cap = StrokeCap.Round, join = StrokeJoin.Round)
+      when (icon) {
+        CarouselControlIcon.Play -> {
+          val p = Path().apply {
+            moveTo(7.5f * s, 5.5f * s)
+            lineTo(19f * s, 12f * s)
+            lineTo(7.5f * s, 18.5f * s)
+            close()
+          }
+          drawPath(p, color = tint)
+        }
+
+        CarouselControlIcon.Pause -> {
+          drawRoundRect(
+            color = tint,
+            topLeft = Offset(6.5f * s, 5.5f * s),
+            size = Size(3.6f * s, 13f * s),
+            cornerRadius = CornerRadius(1.2f * s, 1.2f * s),
+          )
+          drawRoundRect(
+            color = tint,
+            topLeft = Offset(13.9f * s, 5.5f * s),
+            size = Size(3.6f * s, 13f * s),
+            cornerRadius = CornerRadius(1.2f * s, 1.2f * s),
+          )
+        }
+
+        CarouselControlIcon.PrevHorizontal -> {
+          val p = Path().apply {
+            moveTo(15f * s, 6f * s)
+            lineTo(9f * s, 12f * s)
+            lineTo(15f * s, 18f * s)
+          }
+          drawPath(p, color = tint, style = stroke)
+        }
+
+        CarouselControlIcon.NextHorizontal -> {
+          val p = Path().apply {
+            moveTo(9f * s, 6f * s)
+            lineTo(15f * s, 12f * s)
+            lineTo(9f * s, 18f * s)
+          }
+          drawPath(p, color = tint, style = stroke)
+        }
+
+        CarouselControlIcon.PrevVertical -> {
+          val p = Path().apply {
+            moveTo(6f * s, 15f * s)
+            lineTo(12f * s, 9f * s)
+            lineTo(18f * s, 15f * s)
+          }
+          drawPath(p, color = tint, style = stroke)
+        }
+
+        CarouselControlIcon.NextVertical -> {
+          val p = Path().apply {
+            moveTo(6f * s, 9f * s)
+            lineTo(12f * s, 15f * s)
+            lineTo(18f * s, 9f * s)
+          }
+          drawPath(p, color = tint, style = stroke)
+        }
+      }
+    }
   }
 }
