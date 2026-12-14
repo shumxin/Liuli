@@ -408,6 +408,7 @@ internal object LiuliRenderEffectFactory {
     restHeightPx: Float,
     droplets: List<LiuliSearchDropletRender>,
     tintAlpha: Float,
+    tintColor: Color = Color.Unspecified,
     isDark: Boolean,
     inputScale: Float,
   ): RenderEffect? {
@@ -444,6 +445,11 @@ internal object LiuliRenderEffectFactory {
           }
         }
         shader.setFloatUniform("tintAlpha", tintAlpha.coerceIn(0f, 1f))
+        if (tintColor != Color.Unspecified) {
+          shader.setFloatUniform("tintColor", tintColor.red, tintColor.green, tintColor.blue, 1f)
+        } else {
+          shader.setFloatUniform("tintColor", 0f, 0f, 0f, 0f)
+        }
         shader.setFloatUniform("isDark", if (isDark) 1f else 0f)
 
         val agslEffect = AndroidRenderEffect.createRuntimeShaderEffect(shader, "content")

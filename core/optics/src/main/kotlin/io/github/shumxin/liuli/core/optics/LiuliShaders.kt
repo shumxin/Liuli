@@ -1558,6 +1558,7 @@ object LiuliShaders {
     uniform float4 drop2;
     uniform float4 drop3;
     uniform float tintAlpha;
+    uniform float4 tintColor;
     uniform float isDark;
 
     float sdRoundedRect(float2 p, float2 b, float r) {
@@ -1686,8 +1687,10 @@ object LiuliShaders {
       float top = ((1.0 - smoothstep(-0.05, 0.75, ny)) * (1.0 - nx * 0.12) * 0.16 + 0.015) * 0.25;
       rgb *= half3(half(srgbDim(1.0 - top)), half(srgbDim(1.0 - top)), half(srgbDim(1.0 - top * 0.72)));
 
-      // Clear-glass tint cover (default 0.74 luminous white in Light mode, 0.72 obsidian in Dark mode)
-      half3 tintRgb = (isDark > 0.5) ? half3(0.11, 0.12, 0.16) : half3(1.0, 1.0, 1.0);
+      // Clear-glass tint cover (default 0.74 luminous white in Light mode, 0.72 obsidian in Dark mode,
+      // or custom tintColor when Tinted material is requested)
+      half3 defaultTint = (isDark > 0.5) ? half3(0.11, 0.12, 0.16) : half3(1.0, 1.0, 1.0);
+      half3 tintRgb = (tintColor.a > 0.01) ? half3(tintColor.rgb) : defaultTint;
       rgb = mix(rgb, tintRgb, half(clamp(tintAlpha, 0.0, 0.96)));
 
       // Quarter-strength inner bevel shading (OPTICS.inner = 0.25 -> keeps round droplets crisp & airy!)

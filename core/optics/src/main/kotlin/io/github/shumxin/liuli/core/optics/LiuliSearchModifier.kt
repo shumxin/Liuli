@@ -62,6 +62,7 @@ data class LiuliSearchGlassState(
   val restHeightPx: Float,
   val droplets: List<LiuliSearchDropletRender>,
   val tintAlpha: Float,
+  val tintColor: Color = Color.Unspecified,
 )
 
 /**
@@ -203,6 +204,7 @@ private class LiuliSearchGlassNode(
       restHeightPx = g.restHeightPx,
       droplets = g.droplets,
       tintAlpha = g.tintAlpha,
+      tintColor = g.tintColor,
       isDark = params.isDark,
       inputScale = scale,
     ) ?: return false
@@ -258,7 +260,9 @@ private class LiuliSearchGlassNode(
   }
 
   private fun ContentDrawScope.drawFallbackSearch(g: LiuliSearchGlassState) {
-    val fill = if (params.isDark) {
+    val fill = if (g.tintColor != Color.Unspecified) {
+      g.tintColor.copy(alpha = g.tintAlpha.coerceIn(0.65f, 0.96f))
+    } else if (params.isDark) {
       Color(0xFF1A1C24).copy(alpha = 0.88f)
     } else {
       Color.White.copy(alpha = 0.90f)
