@@ -37,13 +37,13 @@ internal fun accordionCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
     "所有用户都必须第一时间阅读的核心信息（不要折叠隐藏）。",
   ),
   specNotes = listOf(
-    "Pills Mode" to "56dp height · 28dp radius · morphs width + height · ↑/↓/× controls",
-    "Tiles Mode" to "18dp free corners · 10dp open separation · spring bounce (ζ=0.58)",
-    "Glass Surface" to "60% frosted tint · 10.25dp blur · 0.08/0.22 hairline",
+    "Pills Mode" to "56dp pill · 28dp radius · 450ms W×H morph · 36dp ^ / v / × discs",
+    "Tiles Mode" to "18dp free corners · 10dp open separation · spring bounce (ζ=0.58) · 180° chevron",
+    "Glass Surface" to "60% frosted tint · 10.25dp blur · 1.5× saturation · radial rim bend",
     "Behavior" to "Single or Multiple open · collapsible option · Default / Quick tempo",
   ),
   preview = {
-    var open by remember { mutableStateOf(setOf("optics")) }
+    var open by remember { mutableStateOf(emptySet<String>()) }
     val items = remember {
       listOf(
         LiuliAccordionEntry("optics", "Refraction", "Real-time AGSL Fresnel rim and convex edge bending."),
@@ -62,7 +62,7 @@ internal fun accordionCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
   },
   detailContent = {
     var stage by remember { mutableStateOf(LiuliStageBackdrop.Grid) }
-    var pillOpen by remember { mutableStateOf(setOf("refraction")) }
+    var pillOpen by remember { mutableStateOf(setOf("frost")) }
     var quick by remember { mutableStateOf(false) }
 
     val pillars = remember {
@@ -77,8 +77,8 @@ internal fun accordionCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
     LiuliHeroStageCard(
       backdropKind = stage,
       onBackdropChange = { stage = it },
-      caption = pillOpen.firstOrNull()?.let { id -> "Open: ${pillars.first { it.value == id }.title} · Use ↑/↓ to step" }
-        ?: "Tap any pill to expand into a glass card",
+      caption = pillOpen.firstOrNull()?.let { id -> "Open: ${pillars.first { it.value == id }.title} · Step with ^ / v or ×" }
+        ?: "Tap any pill to morph into a glass card",
     ) {
       LiuliAccordion(
         entries = pillars,

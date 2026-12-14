@@ -3,6 +3,7 @@ package io.github.shumxin.liuli.core.designsystem
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LiuliAccordionTest {
@@ -48,5 +49,30 @@ class LiuliAccordionTest {
 
     assertEquals(18.dp, botTile.top)
     assertEquals(18.dp, botTile.bottom)
+  }
+
+  @Test
+  fun pillTimingsAndTilesSpring_matchGlassAccordionSpec() {
+    val normal = resolveLiuliAccordionPillTimings(quick = false)
+    val fast = resolveLiuliAccordionPillTimings(quick = true)
+    assertEquals(450, normal.openMs)
+    assertEquals(450, normal.closeMs)
+    assertEquals(300, fast.openMs)
+    assertEquals(250, fast.closeMs)
+    assertTrue(fast.contentInMs < normal.contentInMs)
+
+    val bounceDefault = resolveLiuliAccordionTilesSpring(bounce = true, quick = false)
+    val flatDefault = resolveLiuliAccordionTilesSpring(bounce = false, quick = false)
+    val bounceQuick = resolveLiuliAccordionTilesSpring(bounce = true, quick = true)
+    assertEquals(0.58f, bounceDefault.dampingRatio, 1e-4f)
+    assertEquals(300f, bounceDefault.stiffness, 1e-4f)
+    assertEquals(1.0f, flatDefault.dampingRatio, 1e-4f)
+    assertEquals(0.75f, bounceQuick.dampingRatio, 1e-4f)
+    assertEquals(545f, bounceQuick.stiffness, 1e-4f)
+
+    val lightStyle = resolveLiuliAccordionSurfaceStyle(isDark = false)
+    assertEquals(0.60f, lightStyle.tintColor.alpha, 1e-4f)
+    assertEquals(10.25.dp, lightStyle.optics.blurRadius)
+    assertTrue(lightStyle.optics.radialBend)
   }
 }
