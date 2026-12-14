@@ -1,18 +1,12 @@
 package io.github.shumxin.liuli.core.designsystem
 
 import android.os.Build
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -43,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -63,7 +58,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.shumxin.liuli.core.backdrop.LiuliBackdropState
@@ -755,9 +749,6 @@ private fun TilesAccordion(
   val dpSpec = remember(a11y.reduceMotion, tilesSpring) {
     if (a11y.reduceMotion) tween<Dp>(1) else spring(dampingRatio = tilesSpring.dampingRatio, stiffness = tilesSpring.stiffness)
   }
-  val sizeSpec = remember(a11y.reduceMotion, tilesSpring) {
-    if (a11y.reduceMotion) tween<IntSize>(1) else spring(dampingRatio = tilesSpring.dampingRatio, stiffness = tilesSpring.stiffness)
-  }
 
   Column(modifier = modifier.fillMaxWidth()) {
     entries.forEachIndexed { index, entry ->
@@ -769,16 +760,47 @@ private fun TilesAccordion(
       val bottomRadius by animateDpAsState(target.bottom, dpSpec, label = "tileBotR_$index")
       val topGap by animateDpAsState(target.topGap, dpSpec, label = "tileTopG_$index")
       val bottomGap by animateDpAsState(target.bottomGap, dpSpec, label = "tileBotG_$index")
+      val overlapY by animateDpAsState(
+        targetValue = if (index > 0 && !isOpen && !prevOpen) (-0.75).dp else 0.dp,
+        animationSpec = dpSpec,
+        label = "tileOverlap_$index",
+      )
       val chevronDeg by animateFloatAsState(
         targetValue = if (isOpen) 180f else 0f,
         animationSpec = tween(durationMillis = if (a11y.reduceMotion) 1 else 200, easing = AnswerEase),
         label = "tileChevronRot_$index",
+      )
+      val answerAlpha by animateFloatAsState(
+        targetValue = if (isOpen) 1f else 0f,
+        animationSpec = tween(
+          durationMillis = if (a11y.reduceMotion) 1 else if (isOpen) 300 else 200,
+          easing = AnswerEase,
+        ),
+        label = "tileAnswerAlpha_$index",
       )
       val answerBlur by animateDpAsState(
         targetValue = if (isOpen || a11y.reduceMotion) 0.dp else 2.dp,
         animationSpec = tween(durationMillis = if (a11y.reduceMotion) 1 else 300, easing = AnswerEase),
         label = "tileAnswerBlur_$index",
       )
+
+      // Single unified spring driving ONLY the inner answer panel height so the outer tile's
+      // rounded shape & border always hug the true animated bottom edge (zero straight-line clipping).
+      val panelProgress = remember { Animatable(if (isOpen) 1f else 0f) }
+      LaunchedEffect(isOpen, a11y.reduceMotion, tilesSpring) {
+        val goal = if (isOpen) 1f else 0f
+        if (a11y.reduceMotion) {
+          panelProgress.snapTo(goal)
+        } else {
+          panelProgress.animateTo(
+            targetValue = goal,
+            animationSpec = spring(
+              dampingRatio = tilesSpring.dampingRatio,
+              stiffness = tilesSpring.stiffness,
+            ),
+          )
+        }
+      }
 
       // Subtle illumination flash when a tile parts open (lightGlass(host))
       val openGlow = remember { Animatable(0f) }
@@ -792,7 +814,6 @@ private fun TilesAccordion(
         prevIsOpen = isOpen
       }
 
-      val joinedAbove = index > 0 && !isOpen && !prevOpen
       val clampedTopGap = topGap.coerceAtLeast(0.dp)
       val clampedBottomGap = bottomGap.coerceAtLeast(0.dp)
       if (clampedTopGap > 0.dp) Spacer(Modifier.height(clampedTopGap))
@@ -812,8 +833,7 @@ private fun TilesAccordion(
       LiuliSurface(
         modifier = Modifier
           .fillMaxWidth()
-          .then(if (joinedAbove) Modifier.offset(y = (-0.75).dp) else Modifier)
-          .animateContentSize(animationSpec = sizeSpec)
+          .then(if (overlapY != 0.dp) Modifier.offset(y = overlapY) else Modifier)
           .clip(shape)
           .border(width = 0.75.dp, color = borderColor, shape = shape)
           .graphicsLayer { alpha = if (entry.disabled) 0.40f else 1f },
@@ -864,35 +884,46 @@ private fun TilesAccordion(
             }
           }
 
-          AnimatedVisibility(
-            visible = isOpen,
-            enter = fadeIn(tween(if (a11y.reduceMotion) 1 else 300, easing = AnswerEase)) +
-              expandVertically(animationSpec = sizeSpec),
-            exit = fadeOut(tween(if (a11y.reduceMotion) 1 else 220, easing = AnswerEase)) +
-              shrinkVertically(animationSpec = sizeSpec),
-          ) {
+          val p = panelProgress.value
+          if (isOpen || p > 0.002f) {
             val blurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && answerBlur > 0.1.dp) {
               Modifier.blur(answerBlur)
             } else {
               Modifier
             }
-            Box(
+            Layout(
               modifier = Modifier
                 .fillMaxWidth()
-                .then(blurMod)
-                .padding(start = 24.dp, end = 24.dp, bottom = 16.dp),
-            ) {
-              if (entry.content != null) {
-                entry.content.invoke()
-              } else {
-                BasicText(
-                  text = entry.body,
-                  style = TextStyle(
-                    color = textPrimary.copy(alpha = 0.70f),
-                    fontSize = 15.sp,
-                    lineHeight = 23.sp,
-                  ),
-                )
+                .clipToBounds(),
+              content = {
+                Box(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { alpha = answerAlpha }
+                    .then(blurMod)
+                    .padding(start = 24.dp, end = 24.dp, bottom = 16.dp),
+                ) {
+                  if (entry.content != null) {
+                    entry.content.invoke()
+                  } else {
+                    BasicText(
+                      text = entry.body,
+                      style = TextStyle(
+                        color = textPrimary.copy(alpha = 0.70f),
+                        fontSize = 15.sp,
+                        lineHeight = 23.sp,
+                      ),
+                    )
+                  }
+                }
+              },
+            ) { measurables, constraints ->
+              val placeable = measurables[0].measure(
+                constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity),
+              )
+              val animatedH = (placeable.height * p).roundToInt().coerceAtLeast(0)
+              layout(placeable.width, animatedH) {
+                placeable.placeRelative(0, 0)
               }
             }
           }

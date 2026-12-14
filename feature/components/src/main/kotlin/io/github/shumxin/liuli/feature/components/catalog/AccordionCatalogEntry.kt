@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import io.github.shumxin.liuli.core.designsystem.LiuliAccordion
 import io.github.shumxin.liuli.core.designsystem.LiuliAccordionEntry
@@ -137,7 +138,11 @@ internal fun accordionCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
           ),
         )
       }
-      LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Grid, minHeight = 220.dp) {
+      LiuliSpecimenStage(
+        backdropKind = LiuliStageBackdrop.Grid,
+        minHeight = 340.dp,
+        contentAlignment = Alignment.TopCenter,
+      ) {
         LiuliAccordion(
           entries = faqs,
           openValues = tilesOpen,

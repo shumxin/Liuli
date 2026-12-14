@@ -102,8 +102,10 @@ internal fun LiuliSpecimenStage(
             val strokePx = 1.dp.toPx()
             val cols = (size.width / cellPx).toInt() + 2
             val rows = (size.height / cellPx).toInt() + 2
-            val startX = (size.width - cols * cellPx) * 0.5f
-            val startY = (size.height - rows * cellPx) * 0.5f
+            // Pin grid coordinates to a stable origin so animated stage height changes (e.g.
+            // parting Tiles accordion) never shift or half-cell-snap background lines.
+            val startX = (size.width % cellPx) * 0.5f - cellPx
+            val startY = 0f
             val halfW = (size.width * 0.48f).coerceAtLeast(1f)
             val halfH = (size.height * 0.48f).coerceAtLeast(1f)
             val maxAlpha = if (colors.isDark) 0.13f else 0.10f
