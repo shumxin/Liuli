@@ -32,52 +32,58 @@ fun LiuliScaffold(
   modifier: Modifier = Modifier,
   containerColor: Color = LiuliTheme.colors.surfaceBase,
   backdrop: LiuliBackdropState = rememberLiuliBackdropState(backgroundColor = containerColor),
+  sweepState: LiuliSweepState = rememberLiuliSweepState(),
   topBar: (@Composable () -> Unit)? = null,
   bottomBar: (@Composable () -> Unit)? = null,
   floatingActionButton: (@Composable () -> Unit)? = null,
   toastHost: (@Composable () -> Unit)? = null,
   content: @Composable BoxScope.() -> Unit,
 ) {
-  LiuliBackdropHost(
-    backdrop = backdrop,
-    modifier = modifier
-      .fillMaxSize()
-      .background(containerColor),
-    content = content,
-    overlay = {
-      if (topBar != null) {
-        Box(modifier = Modifier.align(Alignment.TopCenter)) {
-          topBar()
+  LiuliSweepHost(
+    state = sweepState,
+    modifier = modifier.fillMaxSize(),
+  ) {
+    LiuliBackdropHost(
+      backdrop = backdrop,
+      modifier = Modifier
+        .fillMaxSize()
+        .background(containerColor),
+      content = content,
+      overlay = {
+        if (topBar != null) {
+          Box(modifier = Modifier.align(Alignment.TopCenter)) {
+            topBar()
+          }
         }
-      }
 
-      if (toastHost != null) {
-        Box(
-          modifier = Modifier
-            .align(Alignment.TopCenter)
-            .statusBarsPadding()
-            .padding(top = if (topBar != null) 70.dp else 12.dp, start = 16.dp, end = 16.dp),
-        ) {
-          toastHost()
+        if (toastHost != null) {
+          Box(
+            modifier = Modifier
+              .align(Alignment.TopCenter)
+              .statusBarsPadding()
+              .padding(top = if (topBar != null) 70.dp else 12.dp, start = 16.dp, end = 16.dp),
+          ) {
+            toastHost()
+          }
         }
-      }
 
-      if (floatingActionButton != null) {
-        Box(
-          modifier = Modifier
-            .align(Alignment.BottomEnd)
-            .navigationBarsPadding()
-            .padding(end = 20.dp, bottom = if (bottomBar != null) 92.dp else 20.dp),
-        ) {
-          floatingActionButton()
+        if (floatingActionButton != null) {
+          Box(
+            modifier = Modifier
+              .align(Alignment.BottomEnd)
+              .navigationBarsPadding()
+              .padding(end = 20.dp, bottom = if (bottomBar != null) 92.dp else 20.dp),
+          ) {
+            floatingActionButton()
+          }
         }
-      }
 
-      if (bottomBar != null) {
-        Box(modifier = Modifier.align(Alignment.BottomCenter)) {
-          bottomBar()
+        if (bottomBar != null) {
+          Box(modifier = Modifier.align(Alignment.BottomCenter)) {
+            bottomBar()
+          }
         }
-      }
-    },
-  )
+      },
+    )
+  }
 }
