@@ -41,6 +41,9 @@ internal object LiuliRenderEffectFactory {
   @Volatile
   private var sharedStretchShader: Any? = null
 
+  @Volatile
+  private var sharedSearchShader: Any? = null
+
   private const val KAWASE_THRESHOLD_PX = 42f
 
   @RequiresApi(Build.VERSION_CODES.S)
@@ -362,6 +365,86 @@ internal object LiuliRenderEffectFactory {
         shader.setFloatUniform("isDark", if (isDark) 1f else 0f)
         shader.setFloatUniform("shadowStrength", shadowStrength.coerceIn(0f, 1f))
         shader.setFloatUniform("pressGlow", pressGlow.coerceIn(0f, 1f))
+
+        val agslEffect = AndroidRenderEffect.createRuntimeShaderEffect(shader, "content")
+        val blurEffect = buildBlurStage(blurRadiusPx, contentWidthPx, contentHeightPx)
+        val finalEffect = if (blurEffect != null) {
+          AndroidRenderEffect.createChainEffect(agslEffect, blurEffect)
+        } else {
+          agslEffect
+        }
+        finalEffect.asComposeRenderEffect()
+      }.getOrNull()
+    }
+  }
+
+  @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+  fun obtainSharedSearchShader(): RuntimeShader? {
+    if (agslCompileFailed) return null
+    (sharedSearchShader as? RuntimeShader)?.let { return it }
+    return synchronized(lock) {
+      if (agslCompileFailed) return@synchronized null
+      (sharedSearchShader as? RuntimeShader)?.let { return@synchronized it }
+      runCatching {
+        RuntimeShader(LiuliShaders.LIULI_SEARCH_GLASS_AGSL).also { sharedSearchShader = it }
+      }.onFailure {
+        agslCompileFailed = true
+      }.getOrNull()
+    }
+  }
+
+  @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+  fun buildSearchGlassEffect(
+    contentWidthPx: Float,
+    contentHeightPx: Float,
+    layerOffsetX: Float,
+    layerOffsetY: Float,
+    blurRadiusPx: Float,
+    bodyCx: Float,
+    bodyCy: Float,
+    bodyHx: Float,
+    bodyHy: Float,
+    bodyRadius: Float,
+    restHeightPx: Float,
+    droplets: List<LiuliSearchDropletRender>,
+    tintAlpha: Float,
+    isDark: Boolean,
+    inputScale: Float,
+  ): RenderEffect? {
+    val shader = obtainSharedSearchShader() ?: return null
+    return synchronized(lock) {
+      runCatching {
+        shader.setFloatUniform("contentSize", contentWidthPx, contentHeightPx)
+        shader.setFloatUniform("layerOffset", layerOffsetX * inputScale, layerOffsetY * inputScale)
+        shader.setFloatUniform(
+          "bodyRect",
+          bodyCx * inputScale,
+          bodyCy * inputScale,
+          bodyHx * inputScale,
+          bodyHy * inputScale,
+        )
+        shader.setFloatUniform("bodyRadius", bodyRadius * inputScale)
+        shader.setFloatUniform("restHeight", restHeightPx * inputScale)
+
+        val count = droplets.size.coerceAtMost(4)
+        shader.setIntUniform("dropCount", count)
+        for (i in 0 until 4) {
+          val d = droplets.getOrNull(i)
+          val name = "drop$i"
+          if (d != null) {
+            shader.setFloatUniform(
+              name,
+              d.cx * inputScale,
+              d.cy * inputScale,
+              d.radius * inputScale,
+              d.softness * inputScale,
+            )
+          } else {
+            shader.setFloatUniform(name, 99999f, 99999f, 0f, 0f)
+          }
+        }
+        shader.setFloatUniform("tintAlpha", tintAlpha.coerceIn(0f, 1f))
+        shader.setFloatUniform("isDark", if (isDark) 1f else 0f)
 
         val agslEffect = AndroidRenderEffect.createRuntimeShaderEffect(shader, "content")
         val blurEffect = buildBlurStage(blurRadiusPx, contentWidthPx, contentHeightPx)

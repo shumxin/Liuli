@@ -1534,4 +1534,202 @@ object LiuliShaders {
       return half4(rgb * alphaMask, alphaMask);
     }
   """
+
+  /**
+   * Unified Multi-Droplet Search Field shader aligned with `GlassSearch` (`OPTICS` + `BUD`, AGSL 1.0,
+   * API 33+, zero `pow()`).
+   *
+   * Evaluates a single smooth-min (`sminPoly`) liquid field across the search field (`bodyRect`) and
+   * up to 4 budding trailing layer droplets (`drop0..drop3`), casting Card's ultra-soft flush diffuse
+   * ambient shadow (`shadowFlush = true`), calm frosted face (`tint = 0.74`, `inner = 0.25`,
+   * `reflection = 0.25`, `saturation = 2.0`), crisp `0.75×` rim highlight, and subtle `0.85dp` outer
+   * hairline so both the field and its trailing round droplets read light, airy, and seamless.
+   */
+  const val LIULI_SEARCH_GLASS_AGSL: String = """
+    uniform shader content;
+    uniform float2 contentSize;
+    uniform float2 layerOffset;
+    uniform float4 bodyRect;
+    uniform float bodyRadius;
+    uniform float restHeight;
+    uniform int dropCount;
+    uniform float4 drop0;
+    uniform float4 drop1;
+    uniform float4 drop2;
+    uniform float4 drop3;
+    uniform float tintAlpha;
+    uniform float isDark;
+
+    float sdRoundedRect(float2 p, float2 b, float r) {
+      float cr = clamp(r, 0.0, min(b.x, b.y));
+      float2 q = abs(p) - (b - float2(cr));
+      return length(max(q, float2(0.0))) + min(max(q.x, q.y), 0.0) - cr;
+    }
+
+    float sminPoly(float a, float b, float k) {
+      if (k <= 0.05) {
+        return min(a, b);
+      }
+      float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
+      return mix(b, a, h) - k * h * (1.0 - h);
+    }
+
+    float evalSearchSdf(float2 p) {
+      float d = sdRoundedRect(p - bodyRect.xy, bodyRect.zw, bodyRadius);
+      if (dropCount > 0 && drop0.z > 0.5) {
+        d = sminPoly(d, length(p - drop0.xy) - drop0.z, drop0.w);
+      }
+      if (dropCount > 1 && drop1.z > 0.5) {
+        d = sminPoly(d, length(p - drop1.xy) - drop1.z, drop1.w);
+      }
+      if (dropCount > 2 && drop2.z > 0.5) {
+        d = sminPoly(d, length(p - drop2.xy) - drop2.z, drop2.w);
+      }
+      if (dropCount > 3 && drop3.z > 0.5) {
+        d = sminPoly(d, length(p - drop3.xy) - drop3.z, drop3.w);
+      }
+      return d;
+    }
+
+    float2 gradSearchSdf(float2 p, float dAtP) {
+      float e = 1.25;
+      float dx = evalSearchSdf(p + float2(e, 0.0)) - dAtP;
+      float dy = evalSearchSdf(p + float2(0.0, e)) - dAtP;
+      float2 g = float2(dx, dy);
+      float l = length(g);
+      return (l > 1e-4) ? (g / l) : float2(0.0, 1.0);
+    }
+
+    float fastGauss(float x) {
+      float x2 = x * x;
+      return 1.0 / (1.0 + x2 + 0.5 * x2 * x2);
+    }
+
+    float srgbDim(float k) {
+      float c = clamp(k, 0.0, 1.0);
+      float s1 = sqrt(c);
+      float s2 = sqrt(s1);
+      return mix(s1, s2, 0.18);
+    }
+
+    half ignDither(float2 xy) {
+      return half(fract(52.9829189 * fract(dot(xy, float2(0.06711056, 0.00583715)))) - 0.5);
+    }
+
+    half4 sampleClamped(float2 coord) {
+      float2 c = clamp(coord, float2(0.5), max(contentSize - float2(0.5), float2(0.5)));
+      return content.eval(c);
+    }
+
+    half4 main(float2 fragCoord) {
+      float2 local = fragCoord - layerOffset;
+      float dist = evalSearchSdf(local);
+
+      // Airy diffuse Card-style ambient shadow (exact GlassSearch OPTICS + engine.ts lines 1288-1321):
+      // Two-tier (near + far) downward-weighted cushion (`vFade`), perceptual `1 - srgbDim(1 - sh)`
+      // alpha (~11% peak below bottom edge in Light mode, ~1% above), unified across body + droplets,
+      // and feathered to zero at the padded canvas border so it never clips flat.
+      if (dist > 0.5) {
+        float unitS = max(restHeight / 120.0, 0.25);
+        float shadowSoft = 85.0 * unitS;
+        float shadowOff = 20.0 * unitS;
+        float nearD = evalSearchSdf(local - float2(0.0, shadowOff));
+        float farD = evalSearchSdf(local - float2(0.0, shadowOff * 1.6));
+        float near = 1.0 - smoothstep(-6.0 * unitS, shadowSoft, nearD);
+        float far = 1.0 - smoothstep(-10.0 * unitS, shadowSoft * 1.5, farD);
+        float nyS = clamp((local.y - bodyRect.y) / max(bodyRect.w, 1.0), -1.0, 1.5);
+        float vFade = smoothstep(-0.1, 0.9, nyS) * 0.92 + 0.08;
+        float border = min(min(fragCoord.x, fragCoord.y), min(contentSize.x - fragCoord.x, contentSize.y - fragCoord.y));
+        float edgeFade = smoothstep(0.0, 14.0, border);
+        float shadowAmount = (isDark > 0.5) ? 0.26 : 0.115;
+        float sh = clamp((near + far) * shadowAmount * vFade, 0.0, 0.85) * edgeFade;
+        float shAlpha = 1.0 - srgbDim(1.0 - sh);
+        if (shAlpha <= 0.002) {
+          return half4(0.0);
+        }
+        return half4(half3(0.0), half(clamp(shAlpha, 0.0, 0.45)));
+      }
+
+      half alphaMask = half(clamp(0.5 - dist, 0.0, 1.0));
+      float depthIn = max(-dist, 0.0);
+
+      // Optics calibrated to restHeight (48dp) regardless of how tall the result list grows
+      float unit = max(restHeight / 120.0, 0.25);
+      float bevel = 50.4 * unit;
+      float band = max(bevel * 0.35, 2.5);
+
+      float2 outN = gradSearchSdf(local, dist);
+      float bendEdge = 1.0 - smoothstep(0.0, band, depthIn);
+      float edgeCurve = bendEdge * sqrt(bendEdge) * mix(1.0, bendEdge, 0.14);
+
+      float pull = edgeCurve * 32.0 * unit;
+      float2 baseCoord = fragCoord - outN * pull;
+      float2 spread = outN * pull * 0.12;
+      half4 glass;
+      if (dot(spread, spread) < 0.25) {
+        glass = sampleClamped(baseCoord);
+      } else {
+        half4 cR = sampleClamped(baseCoord + spread);
+        half4 cG = sampleClamped(baseCoord);
+        half4 cB = sampleClamped(baseCoord - spread);
+        glass = half4(cR.r, cG.g, cB.b, cG.a);
+      }
+
+      // Vivid 2.0x saturation through the frosted face (GlassSearch OPTICS.saturation = 2)
+      half3 rgb = glass.rgb;
+      half luma = dot(rgb, half3(0.2126, 0.7152, 0.0722));
+      rgb = clamp(mix(half3(luma), rgb, half(2.0)), half3(0.0), half3(1.0));
+
+      // Quarter-strength top reflection (OPTICS.reflection = 0.25 -> clean bright white face in Light mode)
+      float ny = clamp((local.y - bodyRect.y) / max(bodyRect.w, 1.0), -1.0, 1.0);
+      float nx = clamp((local.x - bodyRect.x) / max(bodyRect.z, 1.0), -1.0, 1.0);
+      float top = ((1.0 - smoothstep(-0.05, 0.75, ny)) * (1.0 - nx * 0.12) * 0.16 + 0.015) * 0.25;
+      rgb *= half3(half(srgbDim(1.0 - top)), half(srgbDim(1.0 - top)), half(srgbDim(1.0 - top * 0.72)));
+
+      // Clear-glass tint cover (default 0.74 luminous white in Light mode, 0.72 obsidian in Dark mode)
+      half3 tintRgb = (isDark > 0.5) ? half3(0.11, 0.12, 0.16) : half3(1.0, 1.0, 1.0);
+      rgb = mix(rgb, tintRgb, half(clamp(tintAlpha, 0.0, 0.96)));
+
+      // Quarter-strength inner bevel shading (OPTICS.inner = 0.25 -> keeps round droplets crisp & airy!)
+      float shade = (isDark > 0.5 ? 0.10 : 0.075) * 0.25;
+      if (depthIn < bevel * 0.92 && shade > 0.001) {
+        float up = clamp(-outN.y, 0.0, 1.0);
+        float right = clamp(outN.x, 0.0, 1.0);
+        float left = clamp(-outN.x, 0.0, 1.0);
+        float down = clamp(outN.y, 0.0, 1.0);
+        float innerBand = 1.0 - smoothstep(bevel * 0.024, bevel * 0.19, depthIn);
+        float k1 = srgbDim(1.0 - innerBand * (up + left * 0.60 + right * 0.30 + down * 0.15) * shade * 2.0);
+        float deepBand = 1.0 - smoothstep(bevel * 0.13, bevel * 0.73, depthIn);
+        float k2 = srgbDim(1.0 - deepBand * left * shade * 1.8);
+        float hx = (bevel * 0.45 - depthIn) / max(bevel * 0.26, 1.0);
+        float ring = fastGauss(hx);
+        float k3 = srgbDim(1.0 - ring * (right * 0.90 + up * 0.50 + left * 0.40 + down * 0.30) * shade * 1.3);
+        rgb *= half(k1 * k2 * k3);
+      }
+
+      // 0.75x crisp rim light + 0.25x warm bottom caustic (exact GlassSearch OPTICS)
+      if (depthIn < band * 1.25) {
+        float rimW = max(1.0, unit);
+        float rimLine = 1.0 - smoothstep(0.0, rimW * 1.55, abs(depthIn - rimW * 1.65));
+        float key = max(dot(outN, float2(-0.65, -0.76)), 0.0);
+        float fill = max(dot(outN, float2(0.65, 0.76)), 0.0);
+        float rimDir = 0.28 + 0.72 * (key * key * 0.90 + fill * fill * 0.55);
+        float rimAmt = rimLine * rimDir * (isDark > 0.5 ? 0.42 : 0.54);
+        rgb = clamp(rgb + half3(rimAmt), half3(0.0), half3(1.0));
+
+        float caustic = clamp(outN.y, 0.0, 1.0) * (1.0 - smoothstep(0.0, band * 0.6, depthIn)) * 0.025;
+        rgb = clamp(rgb + half3(1.0, 0.94, 0.88) * half(caustic), half3(0.0), half3(1.0));
+      }
+
+      // Subtle 0.85dp hairline right on the outer edge (OPTICS.outlineAlpha = 0.13 in Light mode)
+      float outlineW = max(1.0, 0.85 * (restHeight / 48.0));
+      float outlineMask = 1.0 - smoothstep(max(outlineW - 0.5, 0.0), outlineW + 0.6, depthIn);
+      half3 outlineRgb = (isDark > 0.5) ? half3(1.0, 1.0, 1.0) : half3(0.0, 0.0, 0.0);
+      float outlineA = (isDark > 0.5) ? 0.18 : 0.12;
+      rgb = mix(rgb, outlineRgb, half(outlineMask * outlineA));
+
+      rgb = clamp(rgb + half3(ignDither(fragCoord) / 255.0), half3(0.0), half3(1.0));
+      return half4(rgb * alphaMask, alphaMask);
+    }
+  """
 }

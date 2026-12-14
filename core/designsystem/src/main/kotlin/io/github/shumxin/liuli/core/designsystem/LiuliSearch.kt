@@ -1,15 +1,14 @@
 package io.github.shumxin.liuli.core.designsystem
 
+import android.graphics.RenderEffect as AndroidRenderEffect
+import android.graphics.Shader as AndroidShader
+import android.os.Build
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -19,12 +18,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
@@ -35,12 +32,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,14 +48,20 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.shumxin.liuli.core.backdrop.LiuliBackdropState
@@ -64,6 +69,7 @@ import io.github.shumxin.liuli.core.backdrop.LocalLiuliBackdropState
 import io.github.shumxin.liuli.core.backdrop.LocalLiuliWindowBackdropState
 import io.github.shumxin.liuli.core.model.concentricRadius
 import io.github.shumxin.liuli.core.optics.ContinuousRoundedCornerShape
+import io.github.shumxin.liuli.core.optics.liuliSearchGlass
 import java.text.Normalizer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -79,6 +85,7 @@ data class LiuliSearchItem(
   val glyph: String? = null,
   val keywords: List<String> = emptyList(),
   val disabled: Boolean = false,
+  val icon: (@Composable (tint: Color) -> Unit)? = null,
 )
 
 /**
@@ -86,6 +93,8 @@ data class LiuliSearchItem(
  *
  * Provide static [items] for instant ranked filtering, and/or an async [search] suspend function
  * whose results join the list once resolved (cancelled automatically if the query changes).
+ * Provide [icon] for crisp vector artwork inside budding droplets, chips, and result rows;
+ * [glyph] is used as a text fallback when [icon] is omitted.
  */
 @Immutable
 data class LiuliSearchLayer(
@@ -94,6 +103,7 @@ data class LiuliSearchLayer(
   val glyph: String,
   val items: List<LiuliSearchItem> = emptyList(),
   val search: (suspend (query: String) -> List<LiuliSearchItem>)? = null,
+  val icon: (@Composable (tint: Color) -> Unit)? = null,
 )
 
 /**
@@ -169,12 +179,16 @@ private data class RankedSearchRow(
 )
 
 /**
- * Multi-layer Liquid Glass Search (`FIND`) aligned with `GlassSearch`.
+ * Multi-layer Liquid Glass Search (`FIND`) aligned with `GlassSearch` (`OPTICS` + `BUD`):
  *
- * - At rest: `48dp` frosted Clear glass capsule.
- * - Focused & empty for [layersAfterMs]: up to 4 layer droplets smoothly bud off the trailing end.
- * - Typing or selecting a layer: droplets melt back in, the best match offers inline completion,
- *   and the single glass body grows downward into layer filter chips and ranked results.
+ * - Unified multi-droplet AGSL glass surface (`[field ∪ 0..4 droplets]`) with Card-style airy
+ *   downward flush ambient shadow, `3.5dp` frost, `2×` vivid saturation, quarter-strength inner
+ *   shading & top reflection, `0.75×` rim highlight, and `0.85dp` outer hairline.
+ * - Focused & empty for [layersAfterMs] (or when [expandDroplets] is `true`): the search bar pulls
+ *   back (`BudBody`) and up to 4 layer droplets bud out in staggered liquid succession (`BudOut`)
+ *   through smooth-min metaball bridges while each icon scales and clears into focus (`0.70..0.99`).
+ * - Typing or picking a layer: droplets melt cleanly back in (`BudIn`), waiting `91ms` before the
+ *   unified glass capsule grows downward into layer filter chips and ranked results.
  */
 @Composable
 fun LiuliSearch(
@@ -186,6 +200,7 @@ fun LiuliSearch(
   defaultLayer: String? = null,
   onLayerChange: ((String?) -> Unit)? = null,
   layersAfterMs: Long = LiuliSearchDefaults.DefaultLayersAfterMs,
+  expandDroplets: Boolean? = null,
   arrive: Boolean = false,
   emptyMessage: String = "No results",
   limit: Int = 50,
@@ -197,6 +212,7 @@ fun LiuliSearch(
 ) {
   val colors = LiuliTheme.colors
   val a11y = LiuliTheme.accessibility
+  val density = LocalDensity.current
   val effectiveBackdrop = backdrop ?: LocalLiuliBackdropState.current ?: LocalLiuliWindowBackdropState.current
 
   var internalQuery by remember { mutableStateOf("") }
@@ -214,17 +230,19 @@ fun LiuliSearch(
   }
 
   var isFocused by remember { mutableStateOf(false) }
-  var dropletsOut by remember { mutableStateOf(false) }
+  var dropletsRested by remember { mutableStateOf(false) }
 
   val active = currentQuery.isNotEmpty() || chosenLayer != null
 
   // Wait `layersAfterMs` while focused and empty before budding layer droplets off the trailing end.
-  LaunchedEffect(isFocused, active, layersAfterMs, layers.size) {
-    if (active || !isFocused || layers.isEmpty()) {
-      dropletsOut = false
+  LaunchedEffect(isFocused, active, layersAfterMs, layers.size, expandDroplets) {
+    if (expandDroplets != null) {
+      dropletsRested = expandDroplets && !active && layers.isNotEmpty()
+    } else if (active || !isFocused || layers.isEmpty()) {
+      dropletsRested = false
     } else {
       if (layersAfterMs > 0L) delay(layersAfterMs)
-      dropletsOut = true
+      dropletsRested = true
     }
   }
 
@@ -233,7 +251,7 @@ fun LiuliSearch(
   LaunchedEffect(arrive, a11y.reduceMotion) {
     if (arrive && !a11y.reduceMotion) {
       arriveProgress.snapTo(0f)
-      arriveProgress.animateTo(1f, tween(durationMillis = 160))
+      arriveProgress.animateTo(1f, tween(durationMillis = 150))
     } else {
       arriveProgress.snapTo(1f)
     }
@@ -303,23 +321,14 @@ fun LiuliSearch(
   val chips = remember(chosenLayer, layers, answeredLayerIds) {
     if (chosenLayer != null) emptyList() else layers.filter { it.value in answeredLayerIds }
   }
-  val completionSuffix = remember(currentQuery, rows) {
-    LiuliSearchDefaults.completion(currentQuery, rows.firstOrNull()?.item?.label)
+  val topRow = rows.firstOrNull()
+  val completionSuffix = remember(currentQuery, topRow) {
+    LiuliSearchDefaults.completion(currentQuery, topRow?.item?.label)
   }
 
   val textPrimary = if (colors.isDark) Color.White else Color(0xFF171717)
-  val borderColor = if (colors.isDark) Color.White.copy(alpha = 0.20f) else Color.Black.copy(alpha = 0.10f)
   val pillHighlight = textPrimary.copy(alpha = if (colors.isDark) 0.12f else 0.08f)
-
-  val heightAnimSpec = remember(quick, a11y.reduceMotion) {
-    if (a11y.reduceMotion) {
-      tween<androidx.compose.ui.unit.IntSize>(durationMillis = 1)
-    } else if (quick) {
-      spring(dampingRatio = 0.92f, stiffness = 545f)
-    } else {
-      spring(dampingRatio = 0.86f, stiffness = 360f)
-    }
-  }
+  val effectiveTint = if (colors.isDark) 0.72f else tint
 
   BoxWithConstraints(
     modifier = modifier
@@ -335,395 +344,564 @@ fun LiuliSearch(
     val visibleDroplets = remember(maxWidth, layers.size) {
       LiuliSearchDefaults.maxVisibleDroplets(maxWidth.value, layers.size)
     }
-    val showDroplets = dropletsOut && !active && visibleDroplets > 0
-    val dropletList = remember(layers, visibleDroplets) { layers.take(visibleDroplets) }
-    val dropletsTargetWidth = if (showDroplets) {
-      ((LiuliSearchDefaults.DropletSize + LiuliSearchDefaults.DropletGap) * dropletList.size)
-    } else {
-      0.dp
+    val dropletList = remember(layers, visibleDroplets) {
+      if (layers.size > 1 && visibleDroplets > 1) layers.take(visibleDroplets) else emptyList()
     }
-    val dropletsReservedWidth by animateDpAsState(
-      targetValue = dropletsTargetWidth,
-      animationSpec = if (a11y.reduceMotion) tween(1) else tween(if (quick) 220 else 360),
-      label = "searchDropletsWidth",
-    )
+    val showDroplets = dropletsRested && !active && dropletList.isNotEmpty()
 
-    Column(modifier = Modifier.fillMaxWidth()) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Top,
-      ) {
-        // Main continuous Liquid Glass body: 48dp capsule that grows smoothly downward into results.
-        LiuliCard(
-          modifier = Modifier
-            .weight(1f)
-            .animateContentSize(animationSpec = heightAnimSpec),
-          shape = ContinuousRoundedCornerShape(LiuliSearchDefaults.CornerRadius),
-          tint = if (colors.isDark) 0.72f else tint,
-          blur = blur,
-          borderColor = borderColor,
+    // Wait `91ms` for budding droplets to melt back into the bar before growing height into results.
+    var wasApart by remember { mutableStateOf(false) }
+    var melting by remember { mutableStateOf(false) }
+    LaunchedEffect(showDroplets, a11y.reduceMotion) {
+      if (wasApart && !showDroplets && !a11y.reduceMotion) {
+        melting = true
+        delay(LiuliSearchBudTokens.MeltMs)
+        melting = false
+      } else if (showDroplets) {
+        melting = false
+      }
+      wasApart = showDroplets
+    }
+
+    val openResults = active && !melting && (rows.isNotEmpty() || pendingCount == 0)
+
+    val heightAnimSpec = remember(openResults, quick, a11y.reduceMotion) {
+      if (a11y.reduceMotion) {
+        tween<IntSize>(durationMillis = 1)
+      } else if (quick) {
+        if (openResults) {
+          spring(dampingRatio = 1.01f, stiffness = 545f)
+        } else {
+          spring(dampingRatio = 1.00f, stiffness = 841f)
+        }
+      } else {
+        if (openResults) {
+          spring(dampingRatio = 1.03f, stiffness = 120f)
+        } else {
+          spring(dampingRatio = 1.25f, stiffness = 95f)
+        }
+      }
+    }
+
+    // Exact BUD physics loop: runs on display vsync only while body/droplet springs are in motion.
+    val budEngine = remember { LiuliSearchBudEngine() }
+    var frameTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(showDroplets, dropletList.size, a11y.reduceMotion) {
+      if (a11y.reduceMotion) {
+        budEngine.snap(apart = showDroplets, dropletCount = dropletList.size)
+        frameTick++
+        return@LaunchedEffect
+      }
+      var lastNanos = 0L
+      var running = true
+      while (running) {
+        withFrameNanos { frameNanos ->
+          val dt = if (lastNanos == 0L) 1f / 60f else (frameNanos - lastNanos) / 1_000_000_000f
+          lastNanos = frameNanos
+          running = budEngine.step(
+            dtSec = dt,
+            apart = showDroplets,
+            dropletCount = dropletList.size,
+            reducedMotion = false,
+          )
+          frameTick++
+        }
+      }
+    }
+
+    val restHeightPx = with(density) { LiuliSearchDefaults.FieldHeight.toPx() }
+    val gapPx = with(density) { LiuliSearchDefaults.DropletGap.toPx() }
+    val cornerRadiusPx = with(density) { LiuliSearchDefaults.CornerRadius.toPx() }
+    val maxIconBlurPx = with(density) { LiuliSearchBudTokens.IconMaxBlurDp.dp.toPx() }
+    val fullWidthPx = with(density) { maxWidth.toPx() }
+    var containerHeightPx by remember { mutableFloatStateOf(restHeightPx) }
+
+    val budFrame = remember(
+      frameTick,
+      fullWidthPx,
+      containerHeightPx,
+      restHeightPx,
+      gapPx,
+      cornerRadiusPx,
+      dropletList.size,
+      effectiveTint,
+    ) {
+      budEngine.snapshot(
+        fullWidthPx = fullWidthPx,
+        currentHeightPx = containerHeightPx,
+        restHeightPx = restHeightPx,
+        gapPx = gapPx,
+        cornerRadiusPx = cornerRadiusPx,
+        dropletCount = dropletList.size,
+        tintAlpha = effectiveTint,
+      )
+    }
+
+    val pullDp = with(density) { budFrame.bodyPullPx.coerceAtLeast(0f).toDp() }
+
+    // Unified glass container: draws search body + liquid metaball bridges + 0..4 droplets + flush shadow in one pass.
+    Box(
+      modifier = Modifier
+        .fillMaxWidth()
+        .onSizeChanged { measured ->
+          val h = measured.height.toFloat()
+          if (h > 1f) containerHeightPx = h
+        }
+        .liuliSearchGlass(
+          stateProvider = {
+            frameTick
+            budEngine.snapshot(
+              fullWidthPx = fullWidthPx,
+              currentHeightPx = containerHeightPx,
+              restHeightPx = restHeightPx,
+              gapPx = gapPx,
+              cornerRadiusPx = cornerRadiusPx,
+              dropletCount = dropletList.size,
+              tintAlpha = effectiveTint,
+            ).glassState
+          },
+          blurRadius = blur,
           backdrop = effectiveBackdrop,
+        ),
+    ) {
+      // Search field + expanded results clipped inside the live capsule body width
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(end = pullDp)
+          .clip(ContinuousRoundedCornerShape(LiuliSearchDefaults.CornerRadius))
+          .animateContentSize(animationSpec = heightAnimSpec),
+      ) {
+        // Top 48dp input row
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(LiuliSearchDefaults.FieldHeight)
+            .padding(start = 16.dp, end = 14.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-          Column(modifier = Modifier.fillMaxWidth()) {
-            // Top 48dp input row
+          // Magnifying lens icon
+          Canvas(modifier = Modifier.size(18.dp)) {
+            val stroke = Stroke(width = 1.9.dp.toPx(), cap = StrokeCap.Round)
+            val r = size.minDimension * 0.34f
+            val cx = size.width * 0.44f
+            val cy = size.height * 0.44f
+            drawCircle(
+              color = textPrimary.copy(alpha = 0.60f),
+              radius = r,
+              center = Offset(cx, cy),
+              style = stroke,
+            )
+            drawLine(
+              color = textPrimary.copy(alpha = 0.60f),
+              start = Offset(cx + r * 0.72f, cy + r * 0.72f),
+              end = Offset(size.width * 0.88f, size.height * 0.88f),
+              strokeWidth = 1.9.dp.toPx(),
+              cap = StrokeCap.Round,
+            )
+          }
+
+          // Chosen layer badge pill (tap to clear layer filter)
+          if (chosenLayer != null) {
             Row(
               modifier = Modifier
-                .fillMaxWidth()
-                .height(LiuliSearchDefaults.FieldHeight)
-                .padding(horizontal = 16.dp),
+                .clip(ContinuousRoundedCornerShape.Capsule)
+                .background(pillHighlight)
+                .clickable(role = Role.Button) { selectLayer(null) }
+                .padding(horizontal = 10.dp, vertical = 4.dp),
               verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(10.dp),
+              horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-              // Magnifying lens icon
-              Canvas(modifier = Modifier.size(18.dp)) {
-                val stroke = Stroke(width = 1.9.dp.toPx(), cap = StrokeCap.Round)
-                val r = size.minDimension * 0.34f
-                val cx = size.width * 0.44f
-                val cy = size.height * 0.44f
-                drawCircle(
-                  color = textPrimary.copy(alpha = 0.60f),
-                  radius = r,
-                  center = Offset(cx, cy),
-                  style = stroke,
-                )
-                drawLine(
-                  color = textPrimary.copy(alpha = 0.60f),
-                  start = Offset(cx + r * 0.72f, cy + r * 0.72f),
-                  end = Offset(size.width * 0.88f, size.height * 0.88f),
-                  strokeWidth = 1.9.dp.toPx(),
-                  cap = StrokeCap.Round,
+              Box(modifier = Modifier.size(14.dp), contentAlignment = Alignment.Center) {
+                SearchLayerIcon(
+                  layer = chosenLayer,
+                  tint = textPrimary.copy(alpha = 0.86f),
+                  glyphSizeSp = 12f,
                 )
               }
+              BasicText(
+                text = chosenLayer.label,
+                style = TextStyle(color = textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+              )
+              BasicText(
+                text = "×",
+                style = TextStyle(color = textPrimary.copy(alpha = 0.55f), fontSize = 13.sp, fontWeight = FontWeight.Bold),
+              )
+            }
+          }
 
-              // Chosen layer badge pill (tap to clear layer filter)
-              if (chosenLayer != null) {
-                Row(
-                  modifier = Modifier
-                    .clip(ContinuousRoundedCornerShape.Capsule)
-                    .background(pillHighlight)
-                    .clickable(role = Role.Button) { selectLayer(null) }
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                  BasicText(
-                    text = chosenLayer.glyph,
-                    style = TextStyle(color = textPrimary, fontSize = 12.sp),
-                  )
-                  BasicText(
-                    text = chosenLayer.label,
-                    style = TextStyle(color = textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                  )
-                  BasicText(
-                    text = "×",
-                    style = TextStyle(color = textPrimary.copy(alpha = 0.55f), fontSize = 13.sp, fontWeight = FontWeight.Bold),
-                  )
-                }
-              }
-
-              // Text field with inline ghost completion and placeholder
-              Box(
-                modifier = Modifier.weight(1f),
-                contentAlignment = Alignment.CenterStart,
-              ) {
-                if (currentQuery.isEmpty()) {
-                  BasicText(
-                    text = if (chosenLayer != null) "Search ${chosenLayer.label}" else placeholder,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(
-                      color = textPrimary.copy(alpha = 0.45f),
-                      fontSize = 15.sp,
-                      fontWeight = FontWeight.Normal,
-                    ),
-                  )
-                } else if (completionSuffix.isNotEmpty()) {
-                  // Ghost inline completion overlaid behind cursor
-                  Row {
-                    BasicText(
-                      text = currentQuery,
-                      maxLines = 1,
-                      style = TextStyle(
-                        color = Color.Transparent,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Normal,
-                      ),
-                    )
-                    BasicText(
-                      text = completionSuffix,
-                      maxLines = 1,
-                      overflow = TextOverflow.Clip,
-                      style = TextStyle(
-                        color = textPrimary.copy(alpha = 0.35f),
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Normal,
-                      ),
-                    )
-                  }
-                }
-
-                BasicTextField(
-                  value = currentQuery,
-                  onValueChange = updateQuery,
-                  singleLine = true,
-                  textStyle = TextStyle(
-                    color = textPrimary,
+          // Text field with inline ghost completion and placeholder
+          Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.CenterStart,
+          ) {
+            if (currentQuery.isEmpty()) {
+              BasicText(
+                text = if (chosenLayer != null) "Search ${chosenLayer.label}" else placeholder,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(
+                  color = textPrimary.copy(alpha = 0.48f),
+                  fontSize = 15.sp,
+                  fontWeight = FontWeight.Normal,
+                ),
+              )
+            } else if (completionSuffix.isNotEmpty() && topRow != null) {
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                BasicText(
+                  text = currentQuery,
+                  maxLines = 1,
+                  style = TextStyle(
+                    color = Color.Transparent,
                     fontSize = 15.sp,
-                    fontWeight = FontWeight.Normal,
+                    fontWeight = FontWeight.Medium,
                   ),
-                  cursorBrush = SolidColor(colors.accentBlue),
-                  keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                  keyboardActions = KeyboardActions(
-                    onSearch = {
-                      val first = rows.firstOrNull { !it.item.disabled }
-                      if (first != null) {
-                        onAction(first.item, first.layer)
-                        updateQuery("")
-                        selectLayer(null)
-                      }
-                    },
-                  ),
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged { isFocused = it.isFocused },
                 )
-              }
-
-              // Pending async indicator or clear button
-              if (pendingCount > 0) {
-                LiuliSpinner(size = 16.dp, accentColor = textPrimary.copy(alpha = 0.55f))
-              } else if (currentQuery.isNotEmpty() || chosenLayer != null) {
                 Box(
                   modifier = Modifier
-                    .size(22.dp)
-                    .clip(CircleShape)
-                    .background(textPrimary.copy(alpha = 0.12f))
-                    .clickable(role = Role.Button) {
-                      updateQuery("")
-                      selectLayer(null)
-                    },
-                  contentAlignment = Alignment.Center,
+                    .clip(ContinuousRoundedCornerShape(5.dp))
+                    .background(textPrimary.copy(alpha = if (colors.isDark) 0.16f else 0.11f)),
                 ) {
                   BasicText(
-                    text = "×",
+                    text = completionSuffix,
+                    maxLines = 1,
+                    overflow = TextOverflow.Clip,
                     style = TextStyle(
-                      color = textPrimary.copy(alpha = 0.72f),
-                      fontSize = 13.sp,
-                      fontWeight = FontWeight.Bold,
+                      color = textPrimary.copy(alpha = 0.62f),
+                      fontSize = 15.sp,
+                      fontWeight = FontWeight.Medium,
                     ),
                   )
                 }
+                BasicText(
+                  text = " — ${topRow.layer.label}",
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  style = TextStyle(
+                    color = textPrimary.copy(alpha = 0.45f),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Normal,
+                  ),
+                )
               }
             }
 
-            // Expanded results section inside the same glass body
-            if (active && (rows.isNotEmpty() || pendingCount == 0)) {
-              Box(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .padding(horizontal = 14.dp)
-                  .height(1.dp)
-                  .background(textPrimary.copy(alpha = 0.10f)),
+            BasicTextField(
+              value = currentQuery,
+              onValueChange = updateQuery,
+              singleLine = true,
+              textStyle = TextStyle(
+                color = textPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+              ),
+              cursorBrush = SolidColor(colors.accentBlue),
+              keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+              keyboardActions = KeyboardActions(
+                onSearch = {
+                  val first = rows.firstOrNull { !it.item.disabled }
+                  if (first != null) {
+                    onAction(first.item, first.layer)
+                    updateQuery("")
+                    selectLayer(null)
+                  }
+                },
+              ),
+              modifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged { isFocused = it.isFocused },
+            )
+          }
+
+          // Top match icon when expanded (matching GlassSearch's trailing match glyph)
+          if (openResults && topRow != null && pendingCount == 0) {
+            Box(modifier = Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+              SearchItemIcon(
+                item = topRow.item,
+                layer = topRow.layer,
+                tint = textPrimary.copy(alpha = 0.72f),
+                glyphSizeSp = 15f,
               )
+            }
+          }
 
-              // Answering layer filter chips
-              if (chips.size > 1) {
-                Row(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 4.dp),
-                  horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                  chips.forEach { chipLayer ->
-                    Row(
-                      modifier = Modifier
-                        .clip(ContinuousRoundedCornerShape.Capsule)
-                        .background(pillHighlight)
-                        .clickable(role = Role.Button) { selectLayer(chipLayer.value) }
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                      verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                      BasicText(
-                        text = chipLayer.glyph,
-                        style = TextStyle(color = textPrimary.copy(alpha = 0.75f), fontSize = 12.sp),
-                      )
-                      BasicText(
-                        text = chipLayer.label,
-                        style = TextStyle(
-                          color = textPrimary.copy(alpha = 0.85f),
-                          fontSize = 12.sp,
-                          fontWeight = FontWeight.Medium,
-                        ),
-                      )
-                    }
-                  }
-                }
-              }
-
-              // Result rows or empty state
-              if (rows.isEmpty()) {
-                Box(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 18.dp),
-                  contentAlignment = Alignment.Center,
-                ) {
-                  BasicText(
-                    text = emptyMessage,
-                    style = TextStyle(
-                      color = textPrimary.copy(alpha = 0.50f),
-                      fontSize = 14.sp,
-                      fontWeight = FontWeight.Normal,
-                    ),
-                  )
-                }
-              } else {
-                Column(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
-                  verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                  rows.forEach { row ->
-                    val interactionSource = remember { MutableInteractionSource() }
-                    val pressed by interactionSource.collectIsPressedAsState()
-
-                    Row(
-                      modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(ContinuousRoundedCornerShape(concentricRadius(LiuliSearchDefaults.CornerRadius, 6.dp)))
-                        .background(if (pressed && !row.item.disabled) pillHighlight else Color.Transparent)
-                        .clickable(
-                          enabled = !row.item.disabled,
-                          role = Role.Button,
-                          interactionSource = interactionSource,
-                          indication = null,
-                          onClick = {
-                            scope.launch {
-                              onAction(row.item, row.layer)
-                              updateQuery("")
-                              selectLayer(null)
-                            }
-                          },
-                        )
-                        .padding(horizontal = 12.dp, vertical = 9.dp)
-                        .graphicsLayer { alpha = if (row.item.disabled) 0.40f else 1f },
-                      verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                      BasicText(
-                        text = row.item.glyph ?: row.layer.glyph,
-                        style = TextStyle(
-                          color = textPrimary.copy(alpha = 0.75f),
-                          fontSize = 15.sp,
-                        ),
-                      )
-                      Column(modifier = Modifier.weight(1f)) {
-                        BasicText(
-                          text = row.item.label,
-                          maxLines = 1,
-                          overflow = TextOverflow.Ellipsis,
-                          style = TextStyle(
-                            color = textPrimary,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium,
-                          ),
-                        )
-                        if (!row.item.description.isNullOrBlank()) {
-                          BasicText(
-                            text = row.item.description,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = TextStyle(
-                              color = textPrimary.copy(alpha = 0.55f),
-                              fontSize = 12.sp,
-                            ),
-                          )
-                        }
-                      }
-                      if (chosenLayer == null) {
-                        BasicText(
-                          text = row.layer.label,
-                          style = TextStyle(
-                            color = textPrimary.copy(alpha = 0.45f),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                          ),
-                        )
-                      }
-                    }
-                  }
-                }
-              }
+          // Pending async indicator or clear button
+          if (pendingCount > 0) {
+            LiuliSpinner(size = 16.dp, accentColor = textPrimary.copy(alpha = 0.55f))
+          } else if (currentQuery.isNotEmpty() || chosenLayer != null) {
+            Box(
+              modifier = Modifier
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(textPrimary.copy(alpha = 0.12f))
+                .clickable(role = Role.Button) {
+                  updateQuery("")
+                  selectLayer(null)
+                },
+              contentAlignment = Alignment.Center,
+            ) {
+              BasicText(
+                text = "×",
+                style = TextStyle(
+                  color = textPrimary.copy(alpha = 0.72f),
+                  fontSize = 13.sp,
+                  fontWeight = FontWeight.Bold,
+                ),
+              )
             }
           }
         }
 
-        // Budding layer droplets along the trailing end of the field
-        if (dropletsReservedWidth > 1.dp) {
-          Row(
+        // Expanded results section inside the same unified glass body
+        if (openResults) {
+          Box(
             modifier = Modifier
-              .width(dropletsReservedWidth)
-              .padding(start = LiuliSearchDefaults.DropletGap),
-            horizontalArrangement = Arrangement.spacedBy(LiuliSearchDefaults.DropletGap),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            dropletList.forEachIndexed { idx, dropletLayer ->
-              val dropletProgress by animateFloatAsState(
-                targetValue = if (showDroplets) 1f else 0f,
-                animationSpec = if (a11y.reduceMotion) {
-                  tween(1)
-                } else {
-                  tween(
-                    durationMillis = if (quick) 180 else 280,
-                    delayMillis = if (showDroplets) idx * 45 else 0,
-                  )
-                },
-                label = "droplet_$idx",
-              )
-              val iconScale = 0.40f + 0.60f * dropletProgress
+              .fillMaxWidth()
+              .padding(horizontal = 14.dp)
+              .height(1.dp)
+              .background(textPrimary.copy(alpha = 0.10f)),
+          )
 
-              LiuliCard(
-                modifier = Modifier
-                  .size(LiuliSearchDefaults.DropletSize)
-                  .graphicsLayer {
-                    alpha = dropletProgress
-                    scaleX = 0.72f + 0.28f * dropletProgress
-                    scaleY = 0.72f + 0.28f * dropletProgress
-                  }
-                  .clickable(role = Role.Button) {
-                    selectLayer(dropletLayer.value)
-                  },
-                shape = ContinuousRoundedCornerShape.Capsule,
-                tint = if (colors.isDark) 0.72f else tint,
-                blur = blur,
-                borderColor = borderColor,
-                backdrop = effectiveBackdrop,
-              ) {
-                Box(
-                  modifier = Modifier.size(LiuliSearchDefaults.DropletSize),
-                  contentAlignment = Alignment.Center,
+          // Answering layer filter chips
+          if (chips.size > 1) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 4.dp),
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              chips.forEach { chipLayer ->
+                Row(
+                  modifier = Modifier
+                    .clip(ContinuousRoundedCornerShape.Capsule)
+                    .background(pillHighlight)
+                    .clickable(role = Role.Button) { selectLayer(chipLayer.value) }
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
+                  Box(modifier = Modifier.size(14.dp), contentAlignment = Alignment.Center) {
+                    SearchLayerIcon(
+                      layer = chipLayer,
+                      tint = textPrimary.copy(alpha = 0.78f),
+                      glyphSizeSp = 12f,
+                    )
+                  }
                   BasicText(
-                    text = dropletLayer.glyph,
-                    modifier = Modifier.graphicsLayer {
-                      scaleX = iconScale
-                      scaleY = iconScale
-                      alpha = dropletProgress
-                    },
+                    text = chipLayer.label,
                     style = TextStyle(
-                      color = textPrimary,
-                      fontSize = 16.sp,
+                      color = textPrimary.copy(alpha = 0.88f),
+                      fontSize = 12.sp,
+                      fontWeight = FontWeight.Medium,
                     ),
                   )
+                }
+              }
+            }
+          }
+
+          // Result rows or empty state
+          if (rows.isEmpty()) {
+            Box(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 18.dp),
+              contentAlignment = Alignment.Center,
+            ) {
+              BasicText(
+                text = emptyMessage,
+                style = TextStyle(
+                  color = textPrimary.copy(alpha = 0.50f),
+                  fontSize = 14.sp,
+                  fontWeight = FontWeight.Normal,
+                ),
+              )
+            }
+          } else {
+            Column(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+              verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+              rows.forEach { row ->
+                val interactionSource = remember { MutableInteractionSource() }
+                val pressed by interactionSource.collectIsPressedAsState()
+
+                Row(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(ContinuousRoundedCornerShape(concentricRadius(LiuliSearchDefaults.CornerRadius, 6.dp)))
+                    .background(if (pressed && !row.item.disabled) pillHighlight else Color.Transparent)
+                    .clickable(
+                      enabled = !row.item.disabled,
+                      role = Role.Button,
+                      interactionSource = interactionSource,
+                      indication = null,
+                      onClick = {
+                        scope.launch {
+                          onAction(row.item, row.layer)
+                          updateQuery("")
+                          selectLayer(null)
+                        }
+                      },
+                    )
+                    .padding(horizontal = 12.dp, vertical = 9.dp)
+                    .graphicsLayer { alpha = if (row.item.disabled) 0.40f else 1f },
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                  Box(modifier = Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+                    SearchItemIcon(
+                      item = row.item,
+                      layer = row.layer,
+                      tint = textPrimary.copy(alpha = 0.78f),
+                      glyphSizeSp = 15f,
+                    )
+                  }
+                  Column(modifier = Modifier.weight(1f)) {
+                    BasicText(
+                      text = row.item.label,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                      style = TextStyle(
+                        color = textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                      ),
+                    )
+                    if (!row.item.description.isNullOrBlank()) {
+                      BasicText(
+                        text = row.item.description,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = TextStyle(
+                          color = textPrimary.copy(alpha = 0.55f),
+                          fontSize = 12.sp,
+                        ),
+                      )
+                    }
+                  }
+                  if (chosenLayer == null) {
+                    BasicText(
+                      text = row.layer.label,
+                      style = TextStyle(
+                        color = textPrimary.copy(alpha = 0.45f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                      ),
+                    )
+                  }
                 }
               }
             }
           }
         }
       }
+
+      // Interactive droplet icon overlays riding on top of the unified AGSL glass droplets
+      dropletList.forEachIndexed { idx, dropletLayer ->
+        val dFrame = budFrame.droplets.getOrNull(idx)
+        val isDropletVisible = dFrame != null && dFrame.progress > 0.01f
+        if (isDropletVisible) {
+          val dropletInteraction = remember(dropletLayer.value) { MutableInteractionSource() }
+          Box(
+            modifier = Modifier
+              .align(Alignment.TopStart)
+              .size(LiuliSearchDefaults.DropletSize)
+              .graphicsLayer {
+                translationX = dFrame.centerX - restHeightPx * 0.5f
+                scaleX = dFrame.sizeScale
+                scaleY = dFrame.sizeScale
+              }
+              .clip(CircleShape)
+              .semantics { contentDescription = dropletLayer.label }
+              .then(
+                if (showDroplets) {
+                  Modifier.clickable(
+                    interactionSource = dropletInteraction,
+                    indication = null,
+                    role = Role.Button,
+                  ) {
+                    selectLayer(dropletLayer.value)
+                  }
+                } else {
+                  Modifier
+                },
+              ),
+            contentAlignment = Alignment.Center,
+          ) {
+            if (dFrame.iconAlpha > 0.01f) {
+              val blurPx = dFrame.iconBlurFraction * maxIconBlurPx
+              Box(
+                modifier = Modifier
+                  .size(20.dp)
+                  .graphicsLayer {
+                    alpha = dFrame.iconAlpha
+                    scaleX = dFrame.iconScale
+                    scaleY = dFrame.iconScale
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurPx > 0.35f) {
+                      renderEffect = AndroidRenderEffect
+                        .createBlurEffect(blurPx, blurPx, AndroidShader.TileMode.DECAL)
+                        .asComposeRenderEffect()
+                    } else {
+                      renderEffect = null
+                    }
+                  },
+                contentAlignment = Alignment.Center,
+              ) {
+                SearchLayerIcon(
+                  layer = dropletLayer,
+                  tint = textPrimary.copy(alpha = 0.88f),
+                  glyphSizeSp = 17f,
+                )
+              }
+            }
+          }
+        }
+      }
     }
+  }
+}
+
+@Composable
+private fun SearchLayerIcon(
+  layer: LiuliSearchLayer,
+  tint: Color,
+  glyphSizeSp: Float,
+) {
+  val custom = layer.icon
+  if (custom != null) {
+    custom(tint)
+  } else {
+    BasicText(
+      text = layer.glyph,
+      style = TextStyle(color = tint, fontSize = glyphSizeSp.sp),
+    )
+  }
+}
+
+@Composable
+private fun SearchItemIcon(
+  item: LiuliSearchItem,
+  layer: LiuliSearchLayer,
+  tint: Color,
+  glyphSizeSp: Float,
+) {
+  val itemIcon = item.icon
+  val layerIcon = layer.icon
+  when {
+    itemIcon != null -> itemIcon(tint)
+    item.glyph != null -> BasicText(
+      text = item.glyph,
+      style = TextStyle(color = tint, fontSize = glyphSizeSp.sp),
+    )
+    layerIcon != null -> layerIcon(tint)
+    else -> BasicText(
+      text = layer.glyph,
+      style = TextStyle(color = tint, fontSize = glyphSizeSp.sp),
+    )
   }
 }
