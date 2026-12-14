@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,9 +38,9 @@ internal fun dateReelCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
   verb = "SPIN",
   name = "LiuliDateReel",
   category = LiuliComponentCategory.Selection,
-  summary = "3D 圆柱滚筒式日期与时间选择器：每行沿 20° 弧面透视收窄并按 cos^1.5 渐隐，月/日/时/分循环转动、年份与 AM/PM 越界阻尼回弹，快捷预设以 70ms 错峰带动整排滚轮旋转到位。",
+  summary = "3D 圆柱滚筒式日期与时间选择器：双层鼓面 + 36dp 清晰裁切视窗让文字平滑穿过中线，支持 e^(-3t) 指数摩擦滑行、过阻尼弹簧落位、年份/AM-PM 越界阻尼回弹、70ms 错峰入场与快捷预设联动。",
   aligned = true,
-  keywords = "date reel spin wheel picker time calendar datetime drum minute step",
+  keywords = "date reel spin wheel picker time calendar datetime drum minute step intro glide",
   useFor = listOf(
     "定时发送、提醒、预约等近期日期时间快速拨选，触屏操作比键盘输数字更快。",
     "配合 minuteStep（5 / 15 / 30）限制可选时间粒度的预约场景。",
@@ -49,28 +50,30 @@ internal fun dateReelCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
     "跨越数十年的远期生日录入（直接表单输入更快）。",
   ),
   specNotes = listOf(
-    "Drum Optics" to "20°/row · R = 3.36 rows · perspective 4R · opacity cos^1.5",
-    "Modes" to "DateTime · Date · Time · 12h / 24h clock",
-    "Physics" to "Cyclic Month/Day/Hour/Min · rubber-band Year & AM/PM · 70ms stagger",
-    "Validation" to "Out-of-range min/max highlights centered band text red",
+    "Dual-Layer Drum" to "20°/row · R = 3.36 rows (242dp) · 4R perspective · 36dp clipped sharp lens over faint drum",
+    "Flick & Settle" to "e^(-3t) friction glide landing on entry · release spring ω=17.5 ζ=1.04 · set spring ω=12.75 ζ=1.04",
+    "Intro & Stagger" to "360ms staggered reveal + 120ms turn delay from 6+i rows back · 70ms stagger only on changed reels",
+    "Validation" to "Cyclic Month/Day/Hour/Min · rubber-band Year & AM/PM (limit 3) · out-of-range highlights red",
   ),
   preview = {
-    var picked by remember { mutableStateOf(LiuliDateTime(2026, 12, 14, 9, 0)) }
-    LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Plain, minHeight = 196.dp, cornerRadius = LiuliSpecimenPreviewCornerRadius) {
+    var picked by remember { mutableStateOf(LiuliDateTime(2026, 12, 15, 9, 0)) }
+    LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Plain, minHeight = 248.dp, cornerRadius = LiuliSpecimenPreviewCornerRadius) {
       LiuliDateReel(
         value = picked,
         onValueChange = { picked = it },
         mode = LiuliDateReelMode.DateTime,
         minuteStep = 5,
+        intro = false,
       )
     }
   },
   detailContent = {
     var stage by remember { mutableStateOf(LiuliStageBackdrop.Plain) }
-    var picked by remember { mutableStateOf(LiuliDateTime(2026, 12, 14, 9, 0)) }
+    var picked by remember { mutableStateOf(LiuliDateTime(2026, 12, 15, 9, 0)) }
     var mode by remember { mutableStateOf(LiuliDateReelMode.DateTime) }
     var hourCycle by remember { mutableIntStateOf(12) }
     var minuteStep by remember { mutableIntStateOf(5) }
+    var introRun by remember { mutableIntStateOf(0) }
 
     LiuliHeroStageCard(
       backdropKind = stage,
@@ -80,15 +83,18 @@ internal fun dateReelCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
       Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
       ) {
-        LiuliDateReel(
-          value = picked,
-          onValueChange = { picked = it },
-          mode = mode,
-          hourCycle = hourCycle,
-          minuteStep = minuteStep,
-        )
+        key(introRun) {
+          LiuliDateReel(
+            value = picked,
+            onValueChange = { picked = it },
+            mode = mode,
+            hourCycle = hourCycle,
+            minuteStep = minuteStep,
+            intro = true,
+          )
+        }
         FlowRow(
           horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
           verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -98,13 +104,13 @@ internal fun dateReelCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
             material = LiuliButtonMaterial.Tinted,
             size = LiuliButtonSize.Sm,
             accentColor = Color(0xFFF97316),
-            onClick = { picked = LiuliDateTime(2026, 12, 13, 11, 0) },
+            onClick = { picked = LiuliDateTime(2026, 12, 14, 21, 0) },
           )
           LiuliButton(
             text = "Tomorrow, 9:00",
             material = LiuliButtonMaterial.Clear,
             size = LiuliButtonSize.Sm,
-            onClick = { picked = LiuliDateTime(2026, 12, 14, 9, 0) },
+            onClick = { picked = LiuliDateTime(2026, 12, 15, 9, 0) },
           )
           LiuliButton(
             text = "Monday, 9:00",
@@ -112,6 +118,12 @@ internal fun dateReelCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
             size = LiuliButtonSize.Sm,
             accentColor = Color(0xFF9333EA),
             onClick = { picked = LiuliDateTime(2026, 12, 21, 9, 0) },
+          )
+          LiuliButton(
+            text = "Replay Intro",
+            material = LiuliButtonMaterial.Clear,
+            size = LiuliButtonSize.Sm,
+            onClick = { introRun++ },
           )
         }
       }
@@ -143,18 +155,19 @@ internal fun dateReelCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
 
     LiuliDetailSection(
       title = "Time-Only 24h & Min/Max Bounds",
-      subtitle = "Values outside min/max highlight the centered band red while keeping wheels smooth.",
+      subtitle = "Values outside min/max highlight the clipped center lens red while keeping wheels smooth.",
     ) {
-      var timeVal by remember { mutableStateOf(LiuliDateTime(2026, 12, 14, 14, 30)) }
-      LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Plain, minHeight = 196.dp) {
+      var timeVal by remember { mutableStateOf(LiuliDateTime(2026, 12, 15, 14, 30)) }
+      LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Plain, minHeight = 248.dp) {
         LiuliDateReel(
           value = timeVal,
           onValueChange = { timeVal = it },
           mode = LiuliDateReelMode.Time,
           hourCycle = 24,
           minuteStep = 15,
-          min = LiuliDateTime(2026, 12, 14, 9, 0),
-          max = LiuliDateTime(2026, 12, 14, 18, 0),
+          min = LiuliDateTime(2026, 12, 15, 9, 0),
+          max = LiuliDateTime(2026, 12, 15, 18, 0),
+          intro = false,
         )
       }
     }
