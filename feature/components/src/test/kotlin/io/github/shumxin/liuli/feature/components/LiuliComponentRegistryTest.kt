@@ -38,6 +38,7 @@ class LiuliComponentRegistryTest {
       "sweep",
       "bars",
       "pickers",
+      "bottom-sheet",
     )
     alignedIds.forEachIndexed { idx, id ->
       assertEquals(id, all[idx].id)

@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.shumxin.liuli.core.designsystem.LiuliActionBar
 import io.github.shumxin.liuli.core.designsystem.LiuliBottomSheet
+import io.github.shumxin.liuli.core.designsystem.LiuliBottomSheetFooter
 import io.github.shumxin.liuli.core.designsystem.LiuliButton
 import io.github.shumxin.liuli.core.designsystem.LiuliButtonGroup
 import io.github.shumxin.liuli.core.designsystem.LiuliButtonMaterial
@@ -41,9 +42,13 @@ import io.github.shumxin.liuli.core.designsystem.LiuliInsetCard
 import io.github.shumxin.liuli.core.designsystem.LiuliProgressBar
 import io.github.shumxin.liuli.core.designsystem.LiuliProgressPill
 import io.github.shumxin.liuli.core.designsystem.LiuliProgressSize
+import io.github.shumxin.liuli.core.designsystem.LiuliSheetAction
+import io.github.shumxin.liuli.core.designsystem.LiuliSheetActionVariant
 import io.github.shumxin.liuli.core.designsystem.LiuliSpinner
 import io.github.shumxin.liuli.core.designsystem.LiuliSpinnerStyle
 import io.github.shumxin.liuli.core.designsystem.LiuliStepper
+import io.github.shumxin.liuli.core.designsystem.LiuliSwitch
+import io.github.shumxin.liuli.core.designsystem.LiuliSwitchSize
 import io.github.shumxin.liuli.core.designsystem.LiuliTheme
 import io.github.shumxin.liuli.core.designsystem.LiuliToastKind
 import io.github.shumxin.liuli.core.designsystem.LiuliToolbarDivider
@@ -759,77 +764,200 @@ private fun bottomSheetSpec(): LiuliComponentSpec = LiuliComponentSpec(
   verb = "SHEET",
   name = "LiuliBottomSheet",
   category = LiuliComponentCategory.Overlays,
-  summary = "支持手势下拉关闭与跨窗口大半径玻璃折射的底部抽屉容器。",
-  aligned = false,
-  keywords = "bottom sheet drawer modal overlay swipe",
-  useFor = listOf("移动端上下文操作面板、筛选器与二级详情抽屉。"),
-  avoidFor = listOf("极简二选一确认（请用 LiuliDialog）。"),
-  specNotes = listOf("Dismiss Gesture" to "Drag down + backdrop tap"),
+  summary = "对齐 Apple HIG 与 LiuliDialog 的磨砂玻璃底部抽屉：支持橡皮筋上拉、下拉关闭、36dp 同心圆角与无玻璃套叠的等宽/堆叠底部操作栏。",
+  aligned = true,
+  keywords = "bottom sheet drawer modal overlay swipe footer actions",
+  useFor = listOf(
+    "移动端上下文操作面板、配置检查器、筛选器与二级详情抽屉。",
+    "抽屉底部按钮统一使用 LiuliBottomSheetFooter / LiuliBottomSheetButton（Quiet 柔灰 + Solid 实蓝 / Destructive 珊瑚红），避免玻璃套玻璃。",
+  ),
+  avoidFor = listOf(
+    "在毛玻璃抽屉内部直接放 Clear 透明玻璃按钮（会穿透采样背后窗口并破坏层级）。",
+    "极简二选一确认告警（请用 LiuliDialog）。",
+  ),
+  specNotes = listOf(
+    "Pane Optics" to "LiuliCard frost (0.85 light / 0.72 dark · 6dp blur)",
+    "Concentric" to "36 dp sheet corner · 48 dp full-width capsule actions",
+    "Footer Roles" to "Quiet (10% ink) · Solid (#007AFF) · Destructive",
+    "Dismiss" to "Spring swipe-down · upward rubberBand · × button",
+  ),
   preview = { ctx ->
     var open by remember { mutableStateOf(false) }
-    LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Aurora, minHeight = 148.dp, cornerRadius = LiuliSpecimenPreviewCornerRadius) {
+    LiuliSpecimenStage(
+      backdropKind = LiuliStageBackdrop.Grid,
+      minHeight = 148.dp,
+      cornerRadius = LiuliSpecimenPreviewCornerRadius,
+    ) {
       LiuliButton(
         text = "Show Sheet",
         material = LiuliButtonMaterial.Clear,
         size = LiuliButtonSize.Md,
-        tint = 0.25f,
-        contentColor = Color.White,
         onClick = { open = true },
       )
     }
     if (open) {
-      LiuliBottomSheet(title = "Liuli Sheet", onDismissRequest = { open = false }) {
-        BasicText(
-          "Drag downward or tap outside to dismiss.",
-          style = TextStyle(color = LiuliTheme.colors.inkSecondary, fontSize = 13.sp),
-        )
-        Spacer(Modifier.height(14.dp))
-        LiuliButton(
-          text = "Done",
-          material = LiuliButtonMaterial.Tinted,
-          onClick = {
-            open = false
-            ctx.onShowToast("Sheet confirmed", LiuliToastKind.Success)
-          },
+      LiuliBottomSheet(
+        title = "Liuli Sheet",
+        subtitle = "Drag downward or tap outside to dismiss.",
+        onDismissRequest = { open = false },
+      ) {
+        LiuliBottomSheetFooter(
+          actions = listOf(
+            LiuliSheetAction(
+              label = "Cancel",
+              variant = LiuliSheetActionVariant.Quiet,
+            ),
+            LiuliSheetAction(
+              label = "Done",
+              variant = LiuliSheetActionVariant.Solid,
+              onClick = { ctx.onShowToast("Sheet confirmed", LiuliToastKind.Success) },
+            ),
+          ),
+          onDismissRequest = { open = false },
         )
       }
     }
   },
   detailContent = { ctx ->
-    val colors = LiuliTheme.colors
-    var stage by remember { mutableStateOf(LiuliStageBackdrop.Aurora) }
-    var open by remember { mutableStateOf(false) }
+    BottomSheetDetailShowcase(ctx)
+  },
+)
 
-    LiuliHeroStageCard(backdropKind = stage, onBackdropChange = { stage = it }) {
+@Composable
+private fun BottomSheetDetailShowcase(ctx: LiuliDetailContext) {
+  val colors = LiuliTheme.colors
+  var stage by remember { mutableStateOf(LiuliStageBackdrop.Grid) }
+  var dimLevel by remember { mutableStateOf(0.32f) }
+  var stackFooter by remember { mutableStateOf(false) }
+  var showCloseButton by remember { mutableStateOf(true) }
+  var inspectorOpen by remember { mutableStateOf(false) }
+  var destructiveOpen by remember { mutableStateOf(false) }
+  var liveRefraction by remember { mutableStateOf(true) }
+
+  val dimOptions = remember { listOf(0.20f, 0.32f, 0.48f) }
+
+  LiuliHeroStageCard(
+    backdropKind = stage,
+    onBackdropChange = { stage = it },
+    caption = "Concentric 36 dp frosted glass sheet · HIG Quiet / Solid / Destructive footer",
+  ) {
+    LiuliButtonGroup(spacing = 10.dp) {
       LiuliButton(
-        text = "Open LiuliBottomSheet",
+        text = "Open Sheet",
         material = LiuliButtonMaterial.Tinted,
         size = LiuliButtonSize.Lg,
-        accentColor = Color(0xFF0A6CFF),
-        onClick = { open = true },
+        accentColor = Color(0xFF007AFF),
+        onClick = { inspectorOpen = true },
+      )
+      LiuliButton(
+        text = "3-Action",
+        material = LiuliButtonMaterial.Clear,
+        size = LiuliButtonSize.Lg,
+        onClick = { destructiveOpen = true },
       )
     }
+  }
 
-    if (open) {
-      LiuliBottomSheet(title = "Optical Inspector", onDismissRequest = { open = false }) {
-        LiuliInsetCard(modifier = Modifier.fillMaxWidth()) {
-          BasicText("Cross-window backdrop sampling", style = TextStyle(color = colors.inkPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold))
-          Spacer(Modifier.height(4.dp))
-          BasicText("Long-form sheet content sits inside a Layer 3 matte card for maximum legibility.", style = TextStyle(color = colors.inkSecondary, fontSize = 12.sp, lineHeight = 18.sp))
-        }
-        Spacer(Modifier.height(14.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-          LiuliButton(text = "Dismiss", onClick = { open = false })
-          LiuliButton(
-            text = "Apply",
-            material = LiuliButtonMaterial.Tinted,
-            onClick = {
-              open = false
-              ctx.onShowToast("Applied settings", LiuliToastKind.Success)
-            },
+  LiuliPlaygroundCard {
+    LiuliPlaygroundOptionRow(
+      label = "Backdrop Dim",
+      options = dimOptions,
+      selected = dimLevel,
+      labelOf = { "${(it * 100).toInt()}%" },
+      onSelect = { dimLevel = it },
+    )
+    LiuliPlaygroundSwitchRow(
+      label = "Stack Footer Actions",
+      checked = stackFooter,
+      onCheckedChange = { stackFooter = it },
+    )
+    LiuliPlaygroundSwitchRow(
+      label = "Show Header Close (×)",
+      checked = showCloseButton,
+      onCheckedChange = { showCloseButton = it },
+    )
+  }
+
+  if (inspectorOpen) {
+    LiuliBottomSheet(
+      title = "Optical Inspector",
+      subtitle = "Cross-window frosted glass pane with concentric HIG footer actions.",
+      dim = dimLevel,
+      showCloseButton = showCloseButton,
+      onDismissRequest = { inspectorOpen = false },
+    ) {
+      LiuliInsetCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+          ) {
+            BasicText(
+              "Live backdrop refraction",
+              style = TextStyle(color = colors.inkPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+            )
+            BasicText(
+              "Samples host content behind the modal sheet.",
+              style = TextStyle(color = colors.inkSecondary, fontSize = 12.sp),
+            )
+          }
+          LiuliSwitch(
+            checked = liveRefraction,
+            onCheckedChange = { liveRefraction = it },
+            size = LiuliSwitchSize.Sm,
           )
         }
       }
+      Spacer(Modifier.height(14.dp))
+      LiuliBottomSheetFooter(
+        actions = listOf(
+          LiuliSheetAction(
+            label = "Cancel",
+            variant = LiuliSheetActionVariant.Quiet,
+          ),
+          LiuliSheetAction(
+            label = "Apply",
+            variant = LiuliSheetActionVariant.Solid,
+            onClick = { ctx.onShowToast("Applied optical settings", LiuliToastKind.Success) },
+          ),
+        ),
+        stack = stackFooter,
+        onDismissRequest = { inspectorOpen = false },
+      )
     }
-  },
-)
+  }
+
+  if (destructiveOpen) {
+    LiuliBottomSheet(
+      title = "Discard Changes?",
+      subtitle = "Three or more actions automatically stack with Cancel at the bottom.",
+      dim = dimLevel,
+      showCloseButton = showCloseButton,
+      onDismissRequest = { destructiveOpen = false },
+    ) {
+      LiuliBottomSheetFooter(
+        actions = listOf(
+          LiuliSheetAction(
+            label = "Cancel",
+            variant = LiuliSheetActionVariant.Quiet,
+          ),
+          LiuliSheetAction(
+            label = "Save Draft",
+            variant = LiuliSheetActionVariant.Solid,
+            onClick = { ctx.onShowToast("Draft saved", LiuliToastKind.Info) },
+          ),
+          LiuliSheetAction(
+            label = "Discard Changes",
+            variant = LiuliSheetActionVariant.Destructive,
+            onClick = { ctx.onShowToast("Changes discarded", LiuliToastKind.Warning) },
+          ),
+        ),
+        onDismissRequest = { destructiveOpen = false },
+      )
+    }
+  }
+}
