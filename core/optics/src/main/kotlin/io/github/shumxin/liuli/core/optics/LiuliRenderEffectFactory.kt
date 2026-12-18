@@ -240,7 +240,7 @@ internal object LiuliRenderEffectFactory {
         shader.setFloatUniform("radialBend", if (optics.radialBend) 1f else 0f)
         shader.setFloatUniform("pressProgress", pressProgress.coerceIn(0f, 1f))
         shader.setFloatUniform("touchOrigin", touchOrigin.x, touchOrigin.y)
-        shader.setFloatUniform("glowProgress", glowProgress.coerceIn(0f, 1f))
+        shader.setFloatUniform("glowProgress", glowProgress.coerceIn(0f, 3f))
         shader.setFloatUniform("glowRadius", glowRadius.coerceIn(0.25f, 6f))
         shader.setFloatUniform("glowOrigin", glowOrigin.x, glowOrigin.y)
         shader.setFloatUniform("highContrast", if (accessibility.highContrast) 1f else 0f)

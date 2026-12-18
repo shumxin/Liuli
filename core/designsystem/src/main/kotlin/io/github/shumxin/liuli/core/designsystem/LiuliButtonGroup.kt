@@ -203,8 +203,8 @@ fun LiuliButtonGroup(
         state = interactiveState,
         enabled = enabled,
         accessibility = a11y,
-        pressScale = 1.05f,
-        enableDragSquish = false,
+        pressScale = 1.08f,
+        enableDragSquish = true,
       ),
     shape = shape,
     style = style,
@@ -297,7 +297,6 @@ fun LiuliButtonGroupItem(
         enabled = effectiveEnabled,
         role = Role.Button,
         onClick = {
-          cfg.interactiveState?.pulse()
           if (reveal != null) {
             hideJob?.cancel()
             revealed = true

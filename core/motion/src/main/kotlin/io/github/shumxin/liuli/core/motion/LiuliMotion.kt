@@ -3,12 +3,11 @@ package io.github.shumxin.liuli.core.motion
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -286,20 +285,24 @@ fun Modifier.liuliInteractiveFeedback(
   val smallButtonThresholdPx = with(density) { 72.dp.toPx() }
 
   val pressAnim = remember { Animatable(0f) }
+  val lightAnim = remember { Animatable(0f) }
   val glowAnim = remember { Animatable(0f) }
   val glowRadiusAnim = remember { Animatable(1.65f) }
+  var activeSwellJob by remember { mutableStateOf<Job?>(null) }
+  var activeLightJob by remember { mutableStateOf<Job?>(null) }
   var activeGlowJob by remember { mutableStateOf<Job?>(null) }
-  var activeReleaseJob by remember { mutableStateOf<Job?>(null) }
+  var activeGlowSpreadJob by remember { mutableStateOf<Job?>(null) }
 
   // Programmatic pulse (e.g. LiuliTextSwap label completion -> swells & flashes center GLOW)
   LaunchedEffect(state.pulseNonce) {
     if (state.pulseNonce == 0 || accessibility.reduceMotion) return@LaunchedEffect
     activeGlowJob?.cancel()
+    activeGlowSpreadJob?.cancel()
     state.glowOrigin = Offset(0.5f, 0.5f)
     glowAnim.snapTo(1f)
-    glowRadiusAnim.snapTo(1.25f)
+    glowRadiusAnim.snapTo(1.65f)
     state.glowProgress = 1f
-    state.glowRadius = 1.25f
+    state.glowRadius = 1.65f
 
     launch {
       pressAnim.animateTo(0.85f, LiuliSprings.Press) {
@@ -313,23 +316,28 @@ fun Modifier.liuliInteractiveFeedback(
       }
       state.stretch = GelStretch()
     }
-    launch {
-      glowRadiusAnim.animateTo(3.4f, tween(durationMillis = 420, easing = FastOutSlowInEasing)) {
+    activeGlowSpreadJob = launch {
+      glowRadiusAnim.animateTo(4.65f, spring(dampingRatio = 1f, stiffness = 25f)) {
         state.glowRadius = value
       }
     }
-    launch {
-      delay(160L)
-      glowAnim.animateTo(0f, tween(durationMillis = 360, easing = FastOutSlowInEasing)) {
+    activeGlowJob = launch {
+      delay(200L)
+      glowAnim.animateTo(0f, spring(dampingRatio = 1f, stiffness = 30.25f)) {
         state.glowProgress = value
       }
+      state.glowProgress = 0f
     }
   }
 
   this
     .pointerInput(enabled, accessibility.reduceMotion, pressScale, enableDragSquish, densityScale) {
       awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false)
+        // Observe on Initial pass so outer single-body glass containers (LiuliFloatingToolbar,
+        // LiuliButtonGroup) capture exact click coordinates & full press/release lifecycle even
+        // when child items consume clicks on Main pass.
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val downTimeMs = down.uptimeMillis
         val w = size.width.toFloat().coerceAtLeast(1f)
         val h = size.height.toFloat().coerceAtLeast(1f)
         val isSmall = maxOf(w, h) <= smallButtonThresholdPx
@@ -337,38 +345,38 @@ fun Modifier.liuliInteractiveFeedback(
         val effectivePressScale = computePressScale(w, pressScale = pressScale, maxGrowPx = maxGrowPx)
         val pullLimitPx = computePullLimitPx(w, h, density = densityScale, smallThresholdPx = smallButtonThresholdPx)
         val maxStretchRatio = if (isSmall) 0.20f else 0.12f
+        // Calibrated to liquid-glass engine.ts GLOW / GLOW_SMALL
         val initialGlowReach = if (isCompactAspect) 0.70f else 1.65f
         val expandedGlowReach = if (isCompactAspect) 1.40f else 4.65f
+        val glowRiseStiffness = if (isCompactAspect) 576f else 3600f
 
         val origin = Offset(
           x = (down.position.x / w).coerceIn(0f, 1f),
           y = (down.position.y / h).coerceIn(0f, 1f),
         )
         state.isPressed = true
-        // Anchored LIGHT & GLOW at press landing point (per liquid-glass: stays where press landed)
+        // Anchored LIGHT & GLOW at press landing point (never follows pointer; stays where click landed)
         state.touchOrigin = origin
         state.glowOrigin = origin
-        activeReleaseJob?.cancel()
+        activeSwellJob?.cancel()
+        activeLightJob?.cancel()
         activeGlowJob?.cancel()
+        activeGlowSpreadJob?.cancel()
 
         var currentPull = Offset.Zero
 
-        val pressJob = scope.launch {
-          if (accessibility.reduceMotion) {
+        if (accessibility.reduceMotion) {
+          activeSwellJob = scope.launch {
             pressAnim.snapTo(1f)
+            lightAnim.snapTo(1f)
             state.pressProgress = 1f
             state.glowProgress = 0.75f
             state.glowRadius = initialGlowReach
-          } else {
-            launch {
-              glowRadiusAnim.snapTo(initialGlowReach)
-              state.glowRadius = initialGlowReach
-              glowAnim.animateTo(1f, tween(durationMillis = 90, easing = FastOutSlowInEasing)) {
-                state.glowProgress = value
-              }
-            }
+          }
+        } else {
+          // 1. Whole-body swell (SPRINGS.press)
+          activeSwellJob = scope.launch {
             pressAnim.animateTo(1f, LiuliSprings.Press) {
-              state.pressProgress = value.coerceIn(0f, 1f)
               val baseS = 1f + (effectivePressScale - 1f) * value
               state.stretch = if (enableDragSquish && currentPull != Offset.Zero) {
                 computeGelStretch(
@@ -385,13 +393,45 @@ fun Modifier.liuliInteractiveFeedback(
               }
             }
           }
+
+          // 2. Anchored white LIGHT (engine.ts LIGHT: rise 0.24s bounce 0.2 -> stiffness 685, zeta 0.8)
+          activeLightJob = scope.launch {
+            lightAnim.animateTo(1f, spring(dampingRatio = 0.80f, stiffness = 685f)) {
+              state.pressProgress = value.coerceIn(0f, 1f)
+            }
+          }
+
+          // 3. Spreading GLOW wave (engine.ts GLOW: starts small at click point, stacks up to 3x,
+          //    and IMMEDIATELY begins spreading outward across the bar while held!)
+          val freshGlow = state.glowProgress < 0.08f
+          val stackedTarget = (state.glowProgress.coerceAtLeast(0f) + 1f).coerceAtMost(3f)
+          activeGlowJob = scope.launch {
+            glowAnim.animateTo(stackedTarget, spring(dampingRatio = 1f, stiffness = glowRiseStiffness)) {
+              state.glowProgress = value
+            }
+          }
+          activeGlowSpreadJob = scope.launch {
+            if (freshGlow) {
+              glowRadiusAnim.snapTo(initialGlowReach)
+              state.glowRadius = initialGlowReach
+            }
+            // engine.ts GLOW.spreadSpeed = 5, zeta = 1 -> stiffness = 25f
+            glowRadiusAnim.animateTo(expandedGlowReach, spring(dampingRatio = 1f, stiffness = 25f)) {
+              state.glowRadius = value
+            }
+          }
         }
 
         val startPos = down.position
+        var upTimeMs = downTimeMs
         while (true) {
-          val event = awaitPointerEvent()
+          val event = awaitPointerEvent(pass = PointerEventPass.Initial)
           val change = event.changes.firstOrNull { it.id == down.id }
-          if (change == null || !change.pressed) break
+          if (change == null || !change.pressed) {
+            if (change != null) upTimeMs = change.uptimeMillis
+            break
+          }
+          upTimeMs = change.uptimeMillis
 
           if (!accessibility.reduceMotion && enableDragSquish) {
             currentPull = computePullDelta(
@@ -414,24 +454,37 @@ fun Modifier.liuliInteractiveFeedback(
           }
         }
 
-        pressJob.cancel()
         state.isPressed = false
+        val heldMs = (upTimeMs - downTimeMs).coerceAtLeast(0L)
 
         if (accessibility.reduceMotion) {
+          activeSwellJob?.cancel()
+          activeLightJob?.cancel()
+          activeGlowJob?.cancel()
+          activeGlowSpreadJob?.cancel()
           scope.launch {
             pressAnim.snapTo(0f)
+            lightAnim.snapTo(0f)
             glowAnim.snapTo(0f)
             state.pressProgress = 0f
             state.glowProgress = 0f
             state.stretch = GelStretch()
           }
         } else {
-          // Underdamped liquid swing-back: allow negative overshoot on stretch & translation!
-          val releaseStart = state.stretch
-          activeReleaseJob = scope.launch {
+          // 1. Body swell release: keep a tiny tap floor (~75ms) so quick taps complete a crisp swell,
+          //    then rebound with underdamped gel bounce (LiuliSprings.Release).
+          val minSwellRemainMs = (75L - heldMs).coerceAtLeast(0L)
+          activeSwellJob?.cancel()
+          activeSwellJob = scope.launch {
+            if (minSwellRemainMs > 0L) {
+              pressAnim.animateTo(1f, LiuliSprings.Press) {
+                val baseS = 1f + (effectivePressScale - 1f) * value
+                state.stretch = GelStretch(scaleX = baseS, scaleY = baseS)
+              }
+            }
+            val releaseStart = state.stretch
             pressAnim.animateTo(0f, LiuliSprings.Release) {
               val t = value.coerceIn(-0.45f, 1.35f)
-              state.pressProgress = t.coerceIn(0f, 1f)
               state.stretch = GelStretch(
                 scaleX = (1f + (releaseStart.scaleX - 1f) * t).coerceIn(0.84f, 1.24f),
                 scaleY = (1f + (releaseStart.scaleY - 1f) * t).coerceIn(0.84f, 1.24f),
@@ -440,18 +493,40 @@ fun Modifier.liuliInteractiveFeedback(
               )
             }
             state.stretch = GelStretch()
+          }
+
+          // 2. Anchored white LIGHT release: let quick taps peak briefly (~90ms), then sink smoothly
+          //    over LIGHT.fade = 0.42s (stiffness = 224, zeta = 1).
+          val minLightRemainMs = (90L - heldMs).coerceAtLeast(0L)
+          activeLightJob?.cancel()
+          activeLightJob = scope.launch {
+            if (minLightRemainMs > 0L) {
+              lightAnim.animateTo(1f, spring(dampingRatio = 0.80f, stiffness = 685f)) {
+                state.pressProgress = value.coerceIn(0f, 1f)
+              }
+            }
+            lightAnim.animateTo(0f, spring(dampingRatio = 1f, stiffness = 224f)) {
+              state.pressProgress = value.coerceIn(0f, 1f)
+            }
             state.pressProgress = 0f
           }
 
-          // Expanding release GLOW bloom (holds ~200ms per GLOW.hold then spreads outward while fading)
+          // 3. Spreading GLOW release: respect GLOW.hold = 200ms from press-down so the luminous wave
+          //    sweeps visibly across the entire bar before fading out at fadeSpeed = 5.5 (stiffness 30.25).
+          val glowHoldRemainMs = (200L - heldMs).coerceAtLeast(0L)
+          activeGlowJob?.cancel()
           activeGlowJob = scope.launch {
-            launch {
-              glowRadiusAnim.animateTo(expandedGlowReach, tween(durationMillis = 480, easing = FastOutSlowInEasing)) {
-                state.glowRadius = value
+            if (glowHoldRemainMs > 0L) {
+              // Finish rising to peak if not yet there, then hold through the 200ms window
+              val target = state.glowProgress.coerceAtLeast(1f)
+              if (glowAnim.value < target - 0.02f) {
+                glowAnim.animateTo(target, spring(dampingRatio = 1f, stiffness = glowRiseStiffness)) {
+                  state.glowProgress = value
+                }
               }
+              delay(glowHoldRemainMs)
             }
-            delay(180L)
-            glowAnim.animateTo(0f, tween(durationMillis = 380, easing = FastOutSlowInEasing)) {
+            glowAnim.animateTo(0f, spring(dampingRatio = 1f, stiffness = 30.25f)) {
               state.glowProgress = value
             }
             state.glowProgress = 0f

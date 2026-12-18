@@ -139,7 +139,7 @@ private fun barsAndFabSpec(): LiuliComponentSpec = LiuliComponentSpec(
               starred = !starred
               ctx.onShowToast(if (starred) "Added to favorites" else "Removed from favorites", LiuliToastKind.Info)
             },
-            icon = { ink -> ToolbarStarIcon(ink, filled = starred) },
+            icon = { ink -> ToolbarStarIcon(if (starred) Color(0xFFF59E0B) else ink, filled = starred) },
             selected = starred,
             contentDescription = "Star",
           )
@@ -211,7 +211,7 @@ private fun BarsAndFabDetailShowcase(ctx: LiuliDetailContext) {
             starred = !starred
             ctx.onShowToast(if (starred) "Starred" else "Unstarred", LiuliToastKind.Info)
           },
-          icon = { ink -> ToolbarStarIcon(ink, filled = starred) },
+          icon = { ink -> ToolbarStarIcon(if (starred) Color(0xFFF59E0B) else ink, filled = starred) },
           selected = starred,
           contentDescription = "Star",
         )

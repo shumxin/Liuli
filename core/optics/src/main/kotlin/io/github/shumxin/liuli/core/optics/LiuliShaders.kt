@@ -200,7 +200,7 @@ object LiuliShaders {
         float2 gPx = glowOrigin * resolution;
         float2 gd = (local - gPx) / max(refH * max(glowRadius, 0.25), 1.0);
         float d2 = dot(gd, gd);
-        float glowHere = (glowProgress * 3.55) / (1.0 + d2 + 0.5 * d2 * d2);
+        float glowHere = (glowProgress * 3.55) * exp(-min(d2, 12.0));
         if (glowHere > 0.005) {
           float glassL = max(float(dot(rgb, half3(0.2126, 0.7152, 0.0722))), 0.002);
           float e = 1.0 / (1.0 + glowHere);
@@ -607,7 +607,7 @@ object LiuliShaders {
         float2 gPx = glowOrigin * resolution;
         float2 gd = (fragCoord - gPx) / max(refH * max(glowRadius, 0.25), 1.0);
         float d2 = dot(gd, gd);
-        float glowHere = (glowProgress * 3.55) / (1.0 + d2 + 0.5 * d2 * d2);
+        float glowHere = (glowProgress * 3.55) * exp(-min(d2, 12.0));
         if (glowHere > 0.005) {
           float glassL = max(float(dot(baseRgb, half3(0.2126, 0.7152, 0.0722))), 0.002);
           float e = 1.0 / (1.0 + glowHere);

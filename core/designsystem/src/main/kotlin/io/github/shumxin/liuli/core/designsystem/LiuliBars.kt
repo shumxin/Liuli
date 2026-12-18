@@ -1,6 +1,5 @@
 package io.github.shumxin.liuli.core.designsystem
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -356,7 +355,7 @@ fun LiuliFloatingToolbar(
   contentColor: Color = Color.Unspecified,
   borderColor: Color = Color.Unspecified,
   enabled: Boolean = true,
-  pull: Boolean = false,
+  pull: Boolean = true,
   backdrop: LiuliBackdropState? = null,
   contentPadding: PaddingValues = PaddingValues(
     horizontal = LiuliToolbarDefaults.barHorizontalPadding(size),
@@ -428,7 +427,7 @@ fun LiuliFloatingToolbar(
         state = interactiveState,
         enabled = enabled,
         accessibility = a11y,
-        pressScale = 1.035f,
+        pressScale = 1.08f,
         enableDragSquish = pull,
       ),
     shape = shape,
@@ -451,9 +450,11 @@ fun LiuliFloatingToolbar(
 }
 
 /**
- * Plain tactile action item inside a [LiuliFloatingToolbar]. Carries no glass layer of its own
- * (avoiding glass-on-glass artifacts); tapping pulses the enclosing toolbar's glass glow and
- * highlights the active capsule cleanly.
+ * Plain tactile action item inside a [LiuliFloatingToolbar] or [LiuliActionBar].
+ *
+ * Matches `GlassButtonGroupItem`: carries no glass layer and no background fill of its own
+ * ("the glass answers for the whole group"). Pressing any item swells the enclosing glass capsule
+ * and sweeps an anchored white `LIGHT` + spreading `GLOW` wave outward from the exact touch point.
  */
 @Composable
 fun LiuliToolbarItem(
@@ -472,18 +473,9 @@ fun LiuliToolbarItem(
   val isPressed by interactionSource.collectIsPressedAsState()
 
   val pressScale by animateFloatAsState(
-    targetValue = if (isPressed && effectiveEnabled && !a11y.reduceMotion) 0.93f else 1f,
-    animationSpec = tween(110),
+    targetValue = if (isPressed && effectiveEnabled && !a11y.reduceMotion) 0.94f else 1f,
+    animationSpec = tween(90),
     label = "toolbarItemScale",
-  )
-  val pillBg by animateColorAsState(
-    targetValue = when {
-      isPressed && effectiveEnabled -> cfg.contentColor.copy(alpha = 0.14f)
-      selected -> cfg.contentColor.copy(alpha = 0.12f)
-      else -> Color.Transparent
-    },
-    animationSpec = tween(160),
-    label = "toolbarItemBg",
   )
 
   val itemHeight = LiuliToolbarDefaults.itemHeight(cfg.size)
@@ -500,16 +492,12 @@ fun LiuliToolbarItem(
       }
       .alpha(if (effectiveEnabled) 1f else 0.38f)
       .clip(ContinuousRoundedCornerShape.Capsule)
-      .background(pillBg)
       .clickable(
         interactionSource = interactionSource,
         indication = null,
         enabled = effectiveEnabled,
         role = Role.Button,
-        onClick = {
-          cfg.interactiveState?.pulse()
-          onClick()
-        },
+        onClick = onClick,
       )
       .padding(horizontal = hPad)
       .semantics {
@@ -744,17 +732,14 @@ fun LiuliActionBar(
           .liuliInteractiveFeedback(
             state = leftInteractive,
             accessibility = a11y,
-            pressScale = 1.03f,
+            pressScale = 1.08f,
             enableDragSquish = false,
           )
           .clickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = null,
             role = Role.Button,
-            onClick = {
-              leftInteractive.pulse()
-              onInputClick()
-            },
+            onClick = onInputClick,
           ),
         shape = LiuliTheme.shapes.capsule,
         style = barStyle,
@@ -800,7 +785,7 @@ fun LiuliActionBar(
           .liuliInteractiveFeedback(
             state = rightInteractive,
             accessibility = a11y,
-            pressScale = 1.035f,
+            pressScale = 1.08f,
             enableDragSquish = false,
           ),
         shape = LiuliTheme.shapes.capsule,

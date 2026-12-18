@@ -625,7 +625,7 @@ private class LiuliSurfaceNode(
     shader.setFloatUniform("causticStrength", optics.causticStrength)
     shader.setFloatUniform("pressProgress", press.coerceIn(0f, 1f))
     shader.setFloatUniform("touchOrigin", touchOrigin.x, touchOrigin.y)
-    shader.setFloatUniform("glowProgress", glow.coerceIn(0f, 1f))
+    shader.setFloatUniform("glowProgress", glow.coerceIn(0f, 3f))
     shader.setFloatUniform("glowRadius", glowRadius.coerceIn(0.25f, 6f))
     shader.setFloatUniform("glowOrigin", glowOrigin.x, glowOrigin.y)
     shader.setFloatUniform("highContrast", if (params.accessibility.highContrast) 1f else 0f)
