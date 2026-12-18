@@ -2,11 +2,14 @@ package io.github.shumxin.liuli.core.designsystem
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -29,12 +33,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -44,6 +53,8 @@ import io.github.shumxin.liuli.core.backdrop.LiuliBackdropState
 import io.github.shumxin.liuli.core.model.LiuliRimStyle
 import io.github.shumxin.liuli.core.model.LiuliStyle
 import io.github.shumxin.liuli.core.motion.LiuliSprings
+import io.github.shumxin.liuli.core.motion.liuliInteractiveFeedback
+import io.github.shumxin.liuli.core.motion.rememberLiuliInteractiveState
 import io.github.shumxin.liuli.core.optics.ContinuousRoundedCornerShape
 
 /**
@@ -270,7 +281,13 @@ internal fun stepClamped(current: Int, delta: Int, range: IntRange): Int =
   (current + delta).coerceIn(range.first, range.last)
 
 /**
- * Compact Liquid Glass numeric stepper (`− / value / +`) with tabular digits (`tnum`).
+ * Single-body Liquid Glass numeric stepper (`− | value | +`) aligned with [LiuliButtonGroup] and
+ * [LiuliFloatingToolbar] optics.
+ *
+ * Uses one continuous refractive (`Clear`) or sculpted 3D (`Tinted`) glass capsule at the standard
+ * `Sm 32 / Md 40 / Lg 48 dp` height scale, whole-body press swell with directional white `LIGHT + GLOW`
+ * sweeping from whichever side (`−` or `+`) was pressed, crisp vector glyphs, hairline separators,
+ * and rolling odometer digits via [LiuliCounter].
  */
 @Composable
 fun LiuliStepper(
@@ -279,78 +296,207 @@ fun LiuliStepper(
   modifier: Modifier = Modifier,
   valueRange: IntRange = 0..100,
   step: Int = 1,
+  size: LiuliButtonSize = LiuliButtonSize.Md,
+  material: LiuliButtonMaterial = LiuliButtonMaterial.Clear,
+  tint: Float = LiuliToolbarDefaults.DefaultClearTint,
+  containerColor: Color = Color.Unspecified,
+  contentColor: Color = Color.Unspecified,
+  enabled: Boolean = true,
   backdrop: LiuliBackdropState? = null,
+  valueFormatter: ((Int) -> String)? = null,
 ) {
   val colors = LiuliTheme.colors
-  val canDec = value > valueRange.first
-  val canInc = value < valueRange.last
+  val a11y = LiuliTheme.accessibility
+  val interactiveState = rememberLiuliInteractiveState()
+  val canDec = enabled && value > valueRange.first
+  val canInc = enabled && value < valueRange.last
+
+  val resolvedContainer = when {
+    material == LiuliButtonMaterial.Clear -> containerColor
+    containerColor != Color.Unspecified -> containerColor
+    colors.isDark -> Color(0xFF1F2229)
+    else -> Color.White
+  }
+  val resolvedBorder = when {
+    material == LiuliButtonMaterial.Tinted && resolvedContainer == Color.White && !colors.isDark ->
+      Color.Black.copy(alpha = 0.10f)
+    else -> Color.Unspecified
+  }
+  val resolvedInk = LiuliToolbarDefaults.resolveInkColor(
+    material = material,
+    containerColor = resolvedContainer,
+    isDark = colors.isDark,
+    override = contentColor,
+  )
+  val style = resolveLiuliButtonStyle(
+    material = material,
+    tint = tint,
+    containerColor = resolvedContainer,
+    borderColor = resolvedBorder,
+    enabled = enabled,
+  )
+
+  val buttonSlotWidth = when (size) {
+    LiuliButtonSize.Sm -> 32.dp
+    LiuliButtonSize.Md -> 38.dp
+    LiuliButtonSize.Lg, LiuliButtonSize.Xl -> 44.dp
+  }
+  val valueMinWidth = when (size) {
+    LiuliButtonSize.Sm -> 34.dp
+    LiuliButtonSize.Md -> 40.dp
+    LiuliButtonSize.Lg, LiuliButtonSize.Xl -> 46.dp
+  }
+  val dividerHeight = (size.iconSize).coerceAtLeast(14.dp)
+  val valueTextStyle = remember(resolvedInk, size) {
+    TextStyle(
+      color = resolvedInk,
+      fontSize = size.fontSize,
+      fontWeight = FontWeight.SemiBold,
+      textAlign = TextAlign.Center,
+      fontFeatureSettings = "tnum",
+    )
+  }
 
   LiuliSurface(
-    modifier = modifier.height(36.dp),
+    modifier = modifier
+      .height(size.height)
+      .alpha(if (enabled) 1f else 0.42f)
+      .liuliInteractiveFeedback(
+        state = interactiveState,
+        enabled = enabled,
+        accessibility = a11y,
+        pressScale = 1.08f,
+        enableDragSquish = true,
+      ),
     shape = LiuliTheme.shapes.capsule,
-    style = LiuliStyle.Control.copy(
-      rimStyle = LiuliRimStyle.Field,
-      shadowElevation = 6.dp,
-    ),
+    style = style,
     backdrop = backdrop,
+    interactiveState = interactiveState,
     contentAlignment = Alignment.Center,
   ) {
     Row(
-      modifier = Modifier.padding(horizontal = 4.dp),
+      modifier = Modifier.padding(horizontal = 3.dp),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-      Box(
-        modifier = Modifier
-          .size(30.dp)
-          .clip(CircleShape)
-          .clickable(
-            enabled = canDec,
-            role = Role.Button,
-            onClick = { onValueChange(stepClamped(value, -step, valueRange)) },
-          ),
-        contentAlignment = Alignment.Center,
-      ) {
-        BasicText(
-          text = "−",
-          style = TextStyle(
-            color = if (canDec) colors.inkPrimary else colors.inkTertiary,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-          ),
-        )
-      }
-
-      BasicText(
-        text = value.toString(),
-        modifier = Modifier.widthIn(min = 34.dp),
-        style = TextStyle(
-          color = colors.inkPrimary,
-          fontSize = 14.sp,
-          fontWeight = FontWeight.SemiBold,
-          textAlign = TextAlign.Center,
-          fontFeatureSettings = "tnum",
-        ),
+      StepperIconSlot(
+        isPlus = false,
+        enabled = canDec,
+        slotWidth = buttonSlotWidth,
+        slotHeight = size.height - 6.dp,
+        iconSize = size.iconSize - 2.dp,
+        ink = resolvedInk,
+        reduceMotion = a11y.reduceMotion,
+        description = "Decrease",
+        onClick = { onValueChange(stepClamped(value, -step, valueRange)) },
       )
 
       Box(
         modifier = Modifier
-          .size(30.dp)
-          .clip(CircleShape)
-          .clickable(
-            enabled = canInc,
-            role = Role.Button,
-            onClick = { onValueChange(stepClamped(value, step, valueRange)) },
-          ),
+          .width(1.dp)
+          .height(dividerHeight)
+          .background(resolvedInk.copy(alpha = 0.16f)),
+      )
+
+      Box(
+        modifier = Modifier
+          .widthIn(min = valueMinWidth)
+          .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center,
       ) {
-        BasicText(
-          text = "+",
-          style = TextStyle(
-            color = if (canInc) colors.inkPrimary else colors.inkTertiary,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-          ),
+        if (valueFormatter != null) {
+          BasicText(
+            text = valueFormatter(value),
+            maxLines = 1,
+            style = valueTextStyle,
+          )
+        } else {
+          LiuliCounter(
+            value = value.toDouble(),
+            style = valueTextStyle,
+            maximumFractionDigits = 0,
+          )
+        }
+      }
+
+      Box(
+        modifier = Modifier
+          .width(1.dp)
+          .height(dividerHeight)
+          .background(resolvedInk.copy(alpha = 0.16f)),
+      )
+
+      StepperIconSlot(
+        isPlus = true,
+        enabled = canInc,
+        slotWidth = buttonSlotWidth,
+        slotHeight = size.height - 6.dp,
+        iconSize = size.iconSize - 2.dp,
+        ink = resolvedInk,
+        reduceMotion = a11y.reduceMotion,
+        description = "Increase",
+        onClick = { onValueChange(stepClamped(value, step, valueRange)) },
+      )
+    }
+  }
+}
+
+@Composable
+private fun StepperIconSlot(
+  isPlus: Boolean,
+  enabled: Boolean,
+  slotWidth: androidx.compose.ui.unit.Dp,
+  slotHeight: androidx.compose.ui.unit.Dp,
+  iconSize: androidx.compose.ui.unit.Dp,
+  ink: Color,
+  reduceMotion: Boolean,
+  description: String,
+  onClick: () -> Unit,
+) {
+  val interactionSource = remember { MutableInteractionSource() }
+  val isPressed by interactionSource.collectIsPressedAsState()
+  val scale by animateFloatAsState(
+    targetValue = if (isPressed && enabled && !reduceMotion) 0.92f else 1f,
+    animationSpec = tween(90),
+    label = "stepperIconScale",
+  )
+
+  Box(
+    modifier = Modifier
+      .width(slotWidth)
+      .height(slotHeight)
+      .graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+      }
+      .alpha(if (enabled) 1f else 0.34f)
+      .clip(ContinuousRoundedCornerShape.Capsule)
+      .clickable(
+        interactionSource = interactionSource,
+        indication = null,
+        enabled = enabled,
+        role = Role.Button,
+        onClick = onClick,
+      )
+      .semantics { contentDescription = description },
+    contentAlignment = Alignment.Center,
+  ) {
+    Canvas(modifier = Modifier.size(iconSize)) {
+      val s = size.minDimension / 24f
+      val stroke = 2.15f * s
+      drawLine(
+        color = ink,
+        start = Offset(5.5f * s, 12f * s),
+        end = Offset(18.5f * s, 12f * s),
+        strokeWidth = stroke,
+        cap = StrokeCap.Round,
+      )
+      if (isPlus) {
+        drawLine(
+          color = ink,
+          start = Offset(12f * s, 5.5f * s),
+          end = Offset(12f * s, 18.5f * s),
+          strokeWidth = stroke,
+          cap = StrokeCap.Round,
         )
       }
     }

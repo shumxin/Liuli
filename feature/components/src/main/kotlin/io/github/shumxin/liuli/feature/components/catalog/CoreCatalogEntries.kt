@@ -34,11 +34,15 @@ import io.github.shumxin.liuli.core.designsystem.LiuliButton
 import io.github.shumxin.liuli.core.designsystem.LiuliButtonGroup
 import io.github.shumxin.liuli.core.designsystem.LiuliButtonMaterial
 import io.github.shumxin.liuli.core.designsystem.LiuliButtonSize
+import io.github.shumxin.liuli.core.designsystem.LiuliCircularProgress
 import io.github.shumxin.liuli.core.designsystem.LiuliFab
 import io.github.shumxin.liuli.core.designsystem.LiuliFloatingToolbar
 import io.github.shumxin.liuli.core.designsystem.LiuliInsetCard
 import io.github.shumxin.liuli.core.designsystem.LiuliProgressBar
+import io.github.shumxin.liuli.core.designsystem.LiuliProgressPill
+import io.github.shumxin.liuli.core.designsystem.LiuliProgressSize
 import io.github.shumxin.liuli.core.designsystem.LiuliSpinner
+import io.github.shumxin.liuli.core.designsystem.LiuliSpinnerStyle
 import io.github.shumxin.liuli.core.designsystem.LiuliStepper
 import io.github.shumxin.liuli.core.designsystem.LiuliTheme
 import io.github.shumxin.liuli.core.designsystem.LiuliToastKind
@@ -480,67 +484,274 @@ private fun pickersAndProgressSpec(): LiuliComponentSpec = LiuliComponentSpec(
   verb = "PICK",
   name = "LiuliWheelPicker & Progress",
   category = LiuliComponentCategory.Selection,
-  summary = "磁吸滚轮选择器、步进器、玻璃进度条与加载指示器组合。",
-  aligned = false,
-  keywords = "picker wheel stepper progress spinner loading",
-  useFor = listOf("离散数值微调、滚轮单选与任务进度反馈。"),
-  avoidFor = listOf("超过百项的无过滤长列表选择。"),
-  specNotes = listOf("Wheel Snap" to "Fling snapping + center highlight"),
+  summary = "单块折射玻璃步进器、悬浮玻璃进度胶囊、苹果系 12 瓣/单色弧加载珠与玻璃透镜滚轮选择器；克制单色原子指示器与实时折射玻璃载体深度融合。",
+  aligned = true,
+  keywords = "picker wheel stepper progress pill spinner activity loading",
+  useFor = listOf(
+    "离散步进微调（LiuliStepper）、下载/导出/同步浮层（LiuliProgressPill）与页面加载反馈。",
+    "浮在图片/画布上方时用折射玻璃圆珠或状态胶囊承托，嵌在纯色面板内时使用克制细轨与单色指示器。",
+  ),
+  avoidFor = listOf(
+    "给细进度条或加载环强加多色霓虹渐变（与 Liquid Glass 物理折射美学冲突）。",
+    "超过百项的无过滤长列表滚轮选择。",
+  ),
+  specNotes = listOf(
+    "Stepper Scale" to "Sm 32 · Md 40 · Lg 48 dp · directional glow",
+    "Linear Track" to "4 / 6 / 8 dp recessed vibrancy · solid fill",
+    "Spinner" to "Monochrome 12-petal Activity or 270° Arc",
+    "Glass Carrier" to "LiuliProgressPill & inGlassDisc floating bead",
+  ),
   preview = {
     val colors = LiuliTheme.colors
     var progress by remember { mutableIntStateOf(65) }
-    LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Plain, minHeight = 148.dp, cornerRadius = LiuliSpecimenPreviewCornerRadius) {
+    LiuliSpecimenStage(
+      backdropKind = LiuliStageBackdrop.Grid,
+      minHeight = 160.dp,
+      cornerRadius = LiuliSpecimenPreviewCornerRadius,
+    ) {
       Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
       ) {
-        LiuliStepper(value = progress, onValueChange = { progress = it }, valueRange = 0..100, step = 5)
-        LiuliProgressBar(progress = progress / 100f, accentColor = colors.accentBlue)
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          LiuliStepper(
+            value = progress,
+            onValueChange = { progress = it },
+            valueRange = 0..100,
+            step = 5,
+            size = LiuliButtonSize.Md,
+          )
+          LiuliSpinner(
+            size = 18.dp,
+            inGlassDisc = true,
+          )
+        }
+        LiuliProgressPill(
+          title = "Rendering glass",
+          progress = progress / 100f,
+          accentColor = colors.accentBlue,
+        )
       }
     }
   },
   detailContent = {
-    val colors = LiuliTheme.colors
-    var stage by remember { mutableStateOf(LiuliStageBackdrop.Plain) }
-    var progress by remember { mutableIntStateOf(65) }
-    var wheelIdx by remember { mutableIntStateOf(2) }
-    val presets = remember { listOf("8 dp", "16 dp", "24 dp", "32 dp", "48 dp · Kawase", "64 dp · Kawase") }
+    PickersAndProgressDetailShowcase()
+  },
+)
 
-    LiuliHeroStageCard(
-      backdropKind = stage,
-      onBackdropChange = { stage = it },
-      caption = "Selected: ${presets[wheelIdx]}",
+@Composable
+private fun PickersAndProgressDetailShowcase() {
+  val colors = LiuliTheme.colors
+  var heroBackdrop by remember { mutableStateOf(LiuliStageBackdrop.Grid) }
+  var material by remember { mutableStateOf(LiuliButtonMaterial.Clear) }
+  var stepperSize by remember { mutableStateOf(LiuliButtonSize.Md) }
+  var spinnerStyle by remember { mutableStateOf(LiuliSpinnerStyle.Activity) }
+  var indeterminate by remember { mutableStateOf(false) }
+  var accentSwatchIdx by remember { mutableIntStateOf(0) }
+  var progress by remember { mutableIntStateOf(65) }
+  var wheelIdx by remember { mutableIntStateOf(2) }
+
+  val stepperSizes = remember { listOf(LiuliButtonSize.Sm, LiuliButtonSize.Md, LiuliButtonSize.Lg) }
+  val accentSwatches = remember {
+    listOf(
+      "Blue" to Color(0xFF2563EB),
+      "Violet" to Color(0xFF7C3AED),
+      "Emerald" to Color(0xFF059669),
+      "Coral" to Color(0xFFE11D48),
+    )
+  }
+  val accentColor = accentSwatches[accentSwatchIdx].second
+  val presets = remember { listOf("8 dp", "16 dp", "24 dp", "32 dp", "48 dp · Kawase", "64 dp · Kawase") }
+
+  // 1. Hero Stage: Unified Stepper + Floating Glass Activity Bead + Floating Glass Progress Pill
+  LiuliHeroStageCard(
+    backdropKind = heroBackdrop,
+    onBackdropChange = { heroBackdrop = it },
+    caption = "Single-body Stepper · Floating Activity Bead · Glass Progress Pill",
+  ) {
+    Column(
+      modifier = Modifier.fillMaxWidth(),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      LiuliWheelPicker(items = presets, selectedIndex = wheelIdx, onSelect = { wheelIdx = it })
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        LiuliStepper(
+          value = progress,
+          onValueChange = { progress = it },
+          valueRange = 0..100,
+          step = 5,
+          size = stepperSize,
+          material = material,
+        )
+        LiuliSpinner(
+          size = when (stepperSize) {
+            LiuliButtonSize.Sm -> 16.dp
+            LiuliButtonSize.Md -> 18.dp
+            LiuliButtonSize.Lg, LiuliButtonSize.Xl -> 20.dp
+          },
+          style = spinnerStyle,
+          inGlassDisc = true,
+          material = material,
+        )
+      }
+      LiuliProgressPill(
+        title = if (indeterminate) "Syncing optical shaders" else "Exporting canvas",
+        progress = if (indeterminate) null else progress / 100f,
+        statusText = if (indeterminate) "Live" else null,
+        accentColor = accentColor,
+        material = material,
+        spinnerStyle = spinnerStyle,
+      )
     }
+  }
 
-    LiuliDetailSection(title = "Stepper, ProgressBar & Spinners") {
+  // 2. Interactive Playground
+  LiuliPlaygroundCard {
+    LiuliPlaygroundOptionRow(
+      label = "Glass Material",
+      options = LiuliButtonMaterial.entries,
+      selected = material,
+      labelOf = { it.name },
+      onSelect = { material = it },
+    )
+    LiuliPlaygroundOptionRow(
+      label = "Stepper Size",
+      options = stepperSizes,
+      selected = stepperSize,
+      labelOf = { "${it.name} (${it.height.value.toInt()}dp)" },
+      onSelect = { stepperSize = it },
+    )
+    LiuliPlaygroundOptionRow(
+      label = "Spinner Style",
+      options = LiuliSpinnerStyle.entries,
+      selected = spinnerStyle,
+      labelOf = { it.name },
+      onSelect = { spinnerStyle = it },
+    )
+    LiuliColorSwatchRow(
+      label = "Progress Accent",
+      swatches = accentSwatches,
+      selectedIndex = accentSwatchIdx,
+      onSelect = { accentSwatchIdx = it },
+    )
+    LiuliPlaygroundSwitchRow(
+      label = "Indeterminate Mode",
+      checked = indeterminate,
+      onCheckedChange = { indeterminate = it },
+    )
+  }
+
+  // 3. Floating over Aurora & Restrained Bare Atomic Controls
+  LiuliDetailSection(title = "Floating Glass Carrier & Bare Atomic Controls") {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Aurora, minHeight = 148.dp) {
+        Column(
+          modifier = Modifier.fillMaxWidth(),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+          horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            LiuliSpinner(size = 18.dp, style = LiuliSpinnerStyle.Activity, inGlassDisc = true, material = material)
+            LiuliSpinner(size = 18.dp, style = LiuliSpinnerStyle.Arc, inGlassDisc = true, material = material)
+          }
+          LiuliProgressPill(
+            title = "Preparing Liquid Glass layer",
+            progress = if (indeterminate) null else progress / 100f,
+            accentColor = accentColor,
+            material = material,
+            spinnerStyle = spinnerStyle,
+          )
+        }
+      }
+
       LiuliInsetCard(modifier = Modifier.fillMaxWidth()) {
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          BasicText("Optical blend: $progress%", style = TextStyle(color = colors.inkPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold))
-          LiuliStepper(value = progress, onValueChange = { progress = it }, valueRange = 0..100, step = 5)
+          BasicText(
+            "Inline tracks (4 / 6 / 8 dp)",
+            style = TextStyle(color = colors.inkPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+          )
+          BasicText(
+            if (indeterminate) "Indeterminate" else "$progress%",
+            style = TextStyle(
+              color = colors.inkSecondary,
+              fontSize = 12.sp,
+              fontWeight = FontWeight.Medium,
+              fontFeatureSettings = "tnum",
+            ),
+          )
         }
-        Spacer(Modifier.height(12.dp))
-        LiuliProgressBar(progress = progress / 100f, accentColor = colors.accentBlue)
+        Spacer(Modifier.height(10.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          LiuliProgressBar(
+            progress = if (indeterminate) null else progress / 100f,
+            height = LiuliProgressSize.Sm.trackHeight,
+            accentColor = accentColor,
+          )
+          LiuliProgressBar(
+            progress = if (indeterminate) null else progress / 100f,
+            height = LiuliProgressSize.Md.trackHeight,
+            accentColor = accentColor,
+          )
+          LiuliProgressBar(
+            progress = if (indeterminate) null else progress / 100f,
+            height = LiuliProgressSize.Lg.trackHeight,
+            accentColor = accentColor,
+          )
+        }
         Spacer(Modifier.height(14.dp))
         Row(
           modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally),
+          horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          LiuliSpinner(size = 24.dp, accentColor = colors.accentCyan)
-          LiuliSpinner(size = 30.dp, accentColor = colors.accentBlue)
-          LiuliSpinner(size = 24.dp, accentColor = colors.accentViolet)
+          LiuliSpinner(size = 20.dp, style = LiuliSpinnerStyle.Activity)
+          LiuliSpinner(size = 20.dp, style = LiuliSpinnerStyle.Arc)
+          LiuliCircularProgress(progress = progress / 100f, size = 22.dp, accentColor = accentColor)
         }
       }
     }
-  },
-)
+  }
+
+  // 4. LiuliWheelPicker with central Liquid Glass refractive lens
+  LiuliDetailSection(title = "LiuliWheelPicker") {
+    LiuliSpecimenStage(backdropKind = heroBackdrop, minHeight = 206.dp) {
+      Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        LiuliWheelPicker(
+          items = presets,
+          selectedIndex = wheelIdx,
+          onSelect = { wheelIdx = it },
+          material = material,
+        )
+        BasicText(
+          text = "Selected: ${presets[wheelIdx]}",
+          style = TextStyle(
+            color = colors.inkSecondary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+          ),
+        )
+      }
+    }
+  }
+}
 
 private fun bottomSheetSpec(): LiuliComponentSpec = LiuliComponentSpec(
   id = "bottom-sheet",
