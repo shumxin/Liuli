@@ -75,7 +75,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.shumxin.liuli.core.model.LiuliCapabilities
 import io.github.shumxin.liuli.core.model.LiuliOpticsSpec
+import io.github.shumxin.liuli.core.model.LiuliRenderTier
 import io.github.shumxin.liuli.core.model.LiuliRimStyle
 import io.github.shumxin.liuli.core.model.LiuliStyle
 import io.github.shumxin.liuli.core.motion.LiuliDampedSpring
@@ -470,10 +472,16 @@ fun LiuliSlideToConfirm(
 
   var paddedLayerSize by remember { mutableStateOf(IntSize.Zero) }
   val useClearLens = pressClamped > 0.03f && dissolve < 0.85f
+  val lensCapable = LiuliCapabilities.resolveTier(
+    sdkInt = Build.VERSION.SDK_INT,
+    performanceMode = LiuliTheme.performanceMode,
+    accessibility = LiuliTheme.accessibility,
+    shaderCompileFailed = LiuliTabsLensEffect.isAgslCompileFailed,
+  ) == LiuliRenderTier.FullAgsl
 
   val agslLensEffect = if (
     useClearLens &&
-    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+    lensCapable &&
     paddedLayerSize.width > 0 &&
     paddedLayerSize.height > 0 &&
     tick >= 0
@@ -507,10 +515,12 @@ fun LiuliSlideToConfirm(
   val shimmerActive = shimmer && !failed && enabled && !a11y.reduceMotion && slideState == LiuliSlideState.Idle
   val collapsedLeftPx = collapse * travelPx
 
+  // The icon only inverts against the fill when the AGSL clear lens is actually rendering the
+  // thumb; on fallback tiers the thumb stays opaque white, so the icon must keep its resting ink.
   val iconColor = when {
     dissolve > 0.01f -> lerp(restIconInk, resolvedFillInk, dissolve)
-    useClearLens && currentShowFill && progress > 0.08f -> resolvedFillInk
-    useClearLens && !currentShowFill -> colors.inkPrimary
+    agslLensEffect != null && currentShowFill && progress > 0.08f -> resolvedFillInk
+    agslLensEffect != null && !currentShowFill -> colors.inkPrimary
     else -> restIconInk
   }
 

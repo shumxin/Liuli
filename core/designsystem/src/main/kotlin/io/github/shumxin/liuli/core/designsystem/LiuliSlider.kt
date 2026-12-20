@@ -58,6 +58,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import io.github.shumxin.liuli.core.model.LiuliCapabilities
+import io.github.shumxin.liuli.core.model.LiuliRenderTier
 import io.github.shumxin.liuli.core.motion.LiuliDampedSpring
 import io.github.shumxin.liuli.core.motion.LiuliEngineSprings
 import io.github.shumxin.liuli.core.motion.LiuliSpringParams
@@ -211,6 +213,16 @@ fun LiuliSlider(
   val pRaw = pressSpring.value.coerceIn(-0.10f, 1.08f)
   val displayFraction = valueSpring.value.coerceIn(0f, 1f)
 
+  // The held-lens swell & end overhang are rendered by the AGSL lens, which only runs on the
+  // FullAgsl tier; every other tier (pre-API 33, ReduceTransparency, Minimal) keeps the resting
+  // thumb geometry so a solid fallback pill never engulfs the track or pokes past its ends.
+  val lensCapable = LiuliCapabilities.resolveTier(
+    sdkInt = Build.VERSION.SDK_INT,
+    performanceMode = LiuliTheme.performanceMode,
+    accessibility = LiuliTheme.accessibility,
+    shaderCompileFailed = LiuliTabsLensEffect.isAgslCompileFailed,
+  ) == LiuliRenderTier.FullAgsl
+
   val restWPx = with(density) { size.restThumbWidth.toPx() }
   val restHPx = with(density) { size.restThumbHeight.toPx() }
   val rawHeldWPx = with(density) { size.heldLensWidth.toPx() } * clampedLensScale
@@ -224,16 +236,23 @@ fun LiuliSlider(
   val heldWPx = rawHeldWPx * fitCap
   val heldHPx = rawHeldHPx * fitCap
 
-  val curW = (restWPx + (heldWPx - restWPx) * pRaw) * (1f + abs(velocityStretch))
-  val curH = (restHPx + (heldHPx - restHPx) * pRaw) * (1f - abs(velocityStretch) * 0.45f)
+  val lensWPx = if (lensCapable) restWPx + (heldWPx - restWPx) * pRaw else restWPx
+  val lensHPx = if (lensCapable) restHPx + (heldHPx - restHPx) * pRaw else restHPx
+  val curW = lensWPx * (1f + abs(velocityStretch))
+  val curH = lensHPx * (1f - abs(velocityStretch) * 0.45f)
   val halfW = max(curW * 0.5f, 4f)
   val halfH = max(curH * 0.5f, 4f)
 
   val areaHeightDp = (size.restThumbHeight + 10.dp).coerceAtLeast(30.dp)
   val areaHPx = with(density) { areaHeightDp.toPx() }
 
-  // Exact RangeSlider.tsx inset: uses live swollen halfW so left/right overhang is symmetric and gentle
-  val insetPx = resolveSliderInsetPx(lensHalfWidthPx = halfW, pressProgress = pc)
+  // Exact RangeSlider.tsx inset: uses live swollen halfW so left/right overhang is symmetric
+  // and gentle; non-lens tiers stay flush with the track ends for the whole drag.
+  val insetPx = if (lensCapable) {
+    resolveSliderInsetPx(lensHalfWidthPx = halfW, pressProgress = pc)
+  } else {
+    halfW
+  }
   val clampedCenterX = if (trackWidthPx > insetPx * 2f) {
     (displayFraction * trackWidthPx).coerceIn(insetPx, trackWidthPx - insetPx)
   } else {
@@ -250,7 +269,7 @@ fun LiuliSlider(
 
   var paddedSize by remember { mutableStateOf(IntSize.Zero) }
   val effectiveClarity = max(pc, 1f - clampedRestFrost)
-  val useAgslLens = effectiveClarity > 0.02f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+  val useAgslLens = effectiveClarity > 0.02f && lensCapable
 
   val agslLens = if (
     useAgslLens &&
@@ -445,13 +464,7 @@ fun LiuliSlider(
                       spotColor = Color.Black.copy(alpha = if (colors.isDark) 0.50f else 0.22f),
                     )
                     .clip(pillShape)
-                    .background(
-                      if (effectiveClarity > 0.15f) {
-                        Color.White.copy(alpha = (1f - effectiveClarity * 0.72f).coerceIn(0.20f, 1f))
-                      } else {
-                        Color.White
-                      },
-                    )
+                    .background(Color.White)
                     .border(
                       width = 0.75.dp,
                       color = if (colors.isDark) Color.White.copy(alpha = 0.28f) else Color.Black.copy(alpha = 0.08f),

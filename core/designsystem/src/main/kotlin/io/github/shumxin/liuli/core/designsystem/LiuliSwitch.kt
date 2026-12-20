@@ -53,6 +53,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.shumxin.liuli.core.model.LiuliCapabilities
+import io.github.shumxin.liuli.core.model.LiuliRenderTier
 import io.github.shumxin.liuli.core.motion.LiuliDampedSpring
 import io.github.shumxin.liuli.core.motion.LiuliEngineSprings
 import io.github.shumxin.liuli.core.motion.LiuliSpringParams
@@ -199,7 +201,16 @@ fun LiuliSwitch(
   val pos = posSpring.value.coerceIn(-0.08f, 1.08f)
   val pc = pressSpring.value.coerceIn(0f, 1f)
   val pRaw = pressSpring.value.coerceIn(-0.10f, 1.12f)
-  val scale = 1f + (clampedLensScale - 1f) * pRaw
+  // The press swell hands the knob off to the AGSL magnifying lens; the lens only runs on the
+  // FullAgsl tier, so every other tier (pre-API 33, ReduceTransparency, Minimal) keeps the
+  // resting crisp knob geometry while dragged.
+  val lensCapable = LiuliCapabilities.resolveTier(
+    sdkInt = Build.VERSION.SDK_INT,
+    performanceMode = LiuliTheme.performanceMode,
+    accessibility = LiuliTheme.accessibility,
+    shaderCompileFailed = LiuliTabsLensEffect.isAgslCompileFailed,
+  ) == LiuliRenderTier.FullAgsl
+  val scale = if (lensCapable) 1f + (clampedLensScale - 1f) * pRaw else 1f
 
   val curHalfW = max(knobWPx * 0.5f * scale, 4f)
   val curHalfH = max(knobHPx * 0.5f * scale, 4f)
@@ -218,7 +229,7 @@ fun LiuliSwitch(
   var paddedSize by remember { mutableStateOf(IntSize.Zero) }
   val agslLens = if (
     pc > 0.02f &&
-    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+    lensCapable &&
     paddedSize.width > 0 &&
     paddedSize.height > 0 &&
     tick >= 0
@@ -361,7 +372,7 @@ fun LiuliSwitch(
                     spotColor = Color.Black.copy(alpha = 0.28f),
                   )
                   .clip(pillShape)
-                  .background(Color.White.copy(alpha = (1f - pc * 0.72f).coerceIn(0.22f, 1f)))
+                  .background(Color.White)
                   .border(
                     width = 0.6.dp,
                     color = Color.Black.copy(alpha = 0.08f),
