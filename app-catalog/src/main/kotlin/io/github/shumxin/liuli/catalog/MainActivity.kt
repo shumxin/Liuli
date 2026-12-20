@@ -213,8 +213,8 @@ private fun LiuliCatalogApp() {
       toastHost = {
         LiuliToastHost(hostState = toastHostState)
       },
-      bottomBar = {
-        if (activeDetailId == null) {
+      bottomBar = if (activeDetailId == null) {
+        {
           LiuliTabBar(
             items = tabs,
             selectedIndex = selectedTab,
@@ -249,6 +249,8 @@ private fun LiuliCatalogApp() {
             },
           )
         }
+      } else {
+        null
       },
     ) {
       when (selectedTab) {

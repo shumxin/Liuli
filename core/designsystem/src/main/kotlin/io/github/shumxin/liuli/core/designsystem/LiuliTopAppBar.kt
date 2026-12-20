@@ -4,10 +4,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -15,10 +22,29 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.shumxin.liuli.core.backdrop.LiuliBackdropState
 import io.github.shumxin.liuli.core.model.LiuliStyle
+
+/**
+ * Geometry tokens for content scrolling beneath a floating [LiuliTopAppBar].
+ */
+object LiuliTopAppBarDefaults {
+  /**
+   * Top content padding to add on top of the status-bar/cutout inset: 10dp bar padding +
+   * 46dp capsule + 24dp clearance below the capsule's bottom edge (clearing its 10dp resting
+   * elevation shadow with balanced breathing room on both standard and tall-status-bar displays).
+   */
+  val ContentTopPadding: Dp = 80.dp
+
+  /**
+   * Height of the companion [LiuliScrollEdgeEffect] below the status-bar/cutout inset so the
+   * top scroll-fade always extends past the capsule bottom edge regardless of status-bar height.
+   */
+  val ScrollEdgeHeight: Dp = 80.dp
+}
 
 /**
  * Floating Liquid Glass TopAppBar paired with a scroll-reactive [LiuliScrollEdgeEffect].
@@ -34,18 +60,22 @@ fun LiuliTopAppBar(
   actions: @Composable RowScope.() -> Unit = {},
 ) {
   val colors = LiuliTheme.colors
+  val topBarInsets = WindowInsets.statusBars
+    .union(WindowInsets.displayCutout)
+    .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+  val statusBarTop = topBarInsets.asPaddingValues().calculateTopPadding()
 
   Box(modifier = modifier.fillMaxWidth()) {
     LiuliScrollEdgeEffect(
       scrollProgress = scrollEdgeProgress,
       edge = LiuliScrollEdge.Top,
-      height = 104.dp,
+      height = statusBarTop + LiuliTopAppBarDefaults.ScrollEdgeHeight,
     )
 
     Row(
       modifier = Modifier
         .fillMaxWidth()
-        .statusBarsPadding()
+        .windowInsetsPadding(topBarInsets)
         .padding(horizontal = 16.dp, vertical = 10.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(10.dp),

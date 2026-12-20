@@ -13,11 +13,13 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -41,7 +43,9 @@ import io.github.shumxin.liuli.core.backdrop.LiuliBackdropState
 import io.github.shumxin.liuli.core.backdrop.rememberLiuliBackdropState
 import io.github.shumxin.liuli.core.designsystem.LiuliIconButton
 import io.github.shumxin.liuli.core.designsystem.LiuliSurface
+import io.github.shumxin.liuli.core.designsystem.LiuliTabBarDefaults
 import io.github.shumxin.liuli.core.designsystem.LiuliTheme
+import io.github.shumxin.liuli.core.designsystem.LiuliTopAppBarDefaults
 import io.github.shumxin.liuli.core.model.LiuliNeighbor
 import io.github.shumxin.liuli.core.model.LiuliRimStyle
 import io.github.shumxin.liuli.core.model.LiuliStyle
@@ -207,9 +211,9 @@ fun LiuliMaterialScaffold(
   modifier: Modifier = Modifier,
   containerColor: Color = MaterialTheme.colorScheme.background,
   contentColor: Color = MaterialTheme.colorScheme.onBackground,
-  contentWindowInsets: WindowInsets = WindowInsets.systemBars,
-  topBarClearance: Dp = 76.dp,
-  bottomBarClearance: Dp = 88.dp,
+  contentWindowInsets: WindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
+  topBarClearance: Dp = LiuliTopAppBarDefaults.ContentTopPadding,
+  bottomBarClearance: Dp = LiuliTabBarDefaults.ContentBottomPadding,
   backdrop: LiuliBackdropState = rememberLiuliBackdropState(backgroundColor = containerColor),
   topBar: (@Composable () -> Unit)? = null,
   bottomBar: (@Composable () -> Unit)? = null,

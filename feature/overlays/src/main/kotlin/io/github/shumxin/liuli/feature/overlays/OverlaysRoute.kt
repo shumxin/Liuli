@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -50,6 +54,7 @@ import io.github.shumxin.liuli.core.designsystem.LiuliSlider
 import io.github.shumxin.liuli.core.designsystem.LiuliSwitch
 import io.github.shumxin.liuli.core.designsystem.LiuliTheme
 import io.github.shumxin.liuli.core.designsystem.LiuliToastKind
+import io.github.shumxin.liuli.core.designsystem.LocalLiuliScaffoldPadding
 import io.github.shumxin.liuli.core.optics.ContinuousRoundedCornerShape
 
 /**
@@ -73,11 +78,20 @@ fun OverlaysRoute(
   var sheetIntensity by remember { mutableFloatStateOf(0.72f) }
 
   val qualityOptions = remember { listOf("Ultra (1.0x)", "Balanced (60fps)", "Battery Saver", "Minimal Scrim") }
+  val scaffoldPadding = LocalLiuliScaffoldPadding.current
+  val layoutDirection = LocalLayoutDirection.current
 
   LazyColumn(
     state = listState,
-    modifier = modifier.fillMaxSize(),
-    contentPadding = PaddingValues(top = 112.dp, bottom = 124.dp, start = 16.dp, end = 16.dp),
+    modifier = modifier
+      .fillMaxSize()
+      .consumeWindowInsets(scaffoldPadding),
+    contentPadding = PaddingValues(
+      start = scaffoldPadding.calculateStartPadding(layoutDirection) + 16.dp,
+      top = scaffoldPadding.calculateTopPadding(),
+      end = scaffoldPadding.calculateEndPadding(layoutDirection) + 16.dp,
+      bottom = scaffoldPadding.calculateBottomPadding(),
+    ),
     verticalArrangement = Arrangement.spacedBy(16.dp),
   ) {
     item(key = "overlays_hero") {

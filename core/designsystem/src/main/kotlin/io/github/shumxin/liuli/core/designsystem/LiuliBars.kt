@@ -21,7 +21,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
@@ -87,18 +94,22 @@ fun LiuliCollapsingTopAppBar(
 ) {
   val colors = LiuliTheme.colors
   val p = collapseProgress().coerceIn(0f, 1f)
+  val topBarInsets = WindowInsets.statusBars
+    .union(WindowInsets.displayCutout)
+    .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+  val statusBarTop = topBarInsets.asPaddingValues().calculateTopPadding()
 
   Box(modifier = modifier.fillMaxWidth()) {
     LiuliScrollEdgeEffect(
       scrollProgress = collapseProgress,
       edge = LiuliScrollEdge.Top,
-      height = (118 - 18 * p).dp,
+      height = statusBarTop + (94f - 14f * p).dp,
     )
 
     Column(
       modifier = Modifier
         .fillMaxWidth()
-        .statusBarsPadding()
+        .windowInsetsPadding(topBarInsets)
         .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
       Row(

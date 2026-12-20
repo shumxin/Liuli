@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -51,6 +54,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -181,14 +185,17 @@ fun Material3AdapterRoute(
           )
         },
       ) { innerPadding ->
+        val layoutDirection = LocalLayoutDirection.current
         LazyColumn(
           state = listState,
-          modifier = Modifier.fillMaxSize(),
+          modifier = Modifier
+            .fillMaxSize()
+            .consumeWindowInsets(innerPadding),
           contentPadding = PaddingValues(
-            top = innerPadding.calculateTopPadding() + 8.dp,
+            start = innerPadding.calculateStartPadding(layoutDirection) + 16.dp,
+            top = innerPadding.calculateTopPadding(),
+            end = innerPadding.calculateEndPadding(layoutDirection) + 16.dp,
             bottom = innerPadding.calculateBottomPadding() + 32.dp,
-            start = 16.dp,
-            end = 16.dp,
           ),
           verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {

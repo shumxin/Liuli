@@ -10,15 +10,21 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -41,6 +47,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -49,6 +56,17 @@ import io.github.shumxin.liuli.core.model.LiuliRimStyle
 import io.github.shumxin.liuli.core.model.LiuliStyle
 import io.github.shumxin.liuli.core.motion.LiuliSprings
 import kotlin.math.roundToInt
+
+/**
+ * Geometry tokens for content scrolling beneath a floating [LiuliTabBar].
+ */
+object LiuliTabBarDefaults {
+  /**
+   * Bottom content padding to add on top of the navigation-bar inset: 14dp bottom margin +
+   * 56dp capsule + 14dp top margin + 16dp breathing clearance above the capsule's top edge.
+   */
+  val ContentBottomPadding: Dp = 100.dp
+}
 
 @Immutable
 data class LiuliTabItem(
@@ -138,10 +156,14 @@ fun LiuliTabBar(
     label = "tabLensScale",
   )
 
+  val bottomBarInsets = WindowInsets.navigationBars
+    .union(WindowInsets.displayCutout)
+    .only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
+
   Row(
     modifier = modifier
       .fillMaxWidth()
-      .navigationBarsPadding()
+      .windowInsetsPadding(bottomBarInsets)
       .padding(horizontal = 20.dp, vertical = 14.dp),
     horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
     verticalAlignment = Alignment.CenterVertically,
