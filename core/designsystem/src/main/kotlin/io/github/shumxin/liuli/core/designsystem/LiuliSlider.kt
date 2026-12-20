@@ -65,6 +65,7 @@ import io.github.shumxin.liuli.core.motion.LiuliEngineSprings
 import io.github.shumxin.liuli.core.motion.LiuliSpringParams
 import io.github.shumxin.liuli.core.optics.ContinuousRoundedCornerShape
 import io.github.shumxin.liuli.core.optics.LiuliTabsLensEffect
+import kotlinx.coroutines.channels.Channel
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -159,12 +160,17 @@ fun LiuliSlider(
   val pressSpring = remember { LiuliDampedSpring(value = 0f) }
   var isPressed by remember { mutableStateOf(false) }
   var velocityStretch by remember { mutableFloatStateOf(0f) }
-  var simTrigger by remember { mutableIntStateOf(0) }
+  val wakeChannel = remember { Channel<Unit>(Channel.CONFLATED) }
   var frameTick by remember { mutableIntStateOf(0) }
   var trackWidthPx by remember { mutableFloatStateOf(0f) }
+  // True only while every spring sits at rest. The AGSL lens keeps rendering the thumb
+  // through the whole press settle and hands back to the crisp composed thumb once nothing
+  // is moving — swapping renderers mid-shrink reads as a size jitter (RangeSlider.tsx renders
+  // one continuous canvas pipeline instead).
+  var simIdle by remember { mutableStateOf(true) }
 
   fun wakeSim() {
-    simTrigger++
+    wakeChannel.trySend(Unit)
   }
 
   // Wake spring whenever value changes externally
@@ -172,39 +178,51 @@ fun LiuliSlider(
     if (a11y.reduceMotion) {
       valueSpring.snapTo(targetFraction)
       velocityStretch = 0f
+      simIdle = true
       frameTick++
     } else if (abs(valueSpring.value - targetFraction) > 1e-4f) {
       wakeSim()
     }
   }
 
-  // 60/120fps physics loop (stops completely at rest)
-  LaunchedEffect(simTrigger, isPressed, a11y.reduceMotion) {
+  // Single persistent 60/120fps physics loop (stops completely at rest; never cancels/restarts
+  // mid-drag or on release so real frame dt is preserved and mount never flashes the lens).
+  LaunchedEffect(a11y.reduceMotion) {
     if (a11y.reduceMotion) {
-      valueSpring.snapTo(currentFraction)
-      pressSpring.snapTo(if (isPressed) 1f else 0f)
-      velocityStretch = 0f
-      frameTick++
-      return@LaunchedEffect
+      while (true) {
+        wakeChannel.receive()
+        valueSpring.snapTo(currentFraction)
+        pressSpring.snapTo(if (isPressed) 1f else 0f)
+        velocityStretch = 0f
+        simIdle = true
+        frameTick++
+      }
     }
 
-    var lastNanos = 0L
     while (true) {
-      val keepGoing = withFrameNanos { now ->
-        val dt = if (lastNanos == 0L) 1f / 60f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
-        lastNanos = now
+      wakeChannel.receive()
+      simIdle = false
+      var lastNanos = 0L
+      while (true) {
+        wakeChannel.tryReceive()
+        val keepGoing = withFrameNanos { now ->
+          val dt = if (lastNanos == 0L) 1f / 60f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+          lastNanos = now
 
-        val mVal = valueSpring.step(currentFraction, SliderFollowSpring, dt)
-        val mPress = pressSpring.step(if (isPressed) 1f else 0f, LiuliEngineSprings.Press, dt)
+          val mVal = valueSpring.step(currentFraction, SliderFollowSpring, dt)
+          val mPress = pressSpring.step(if (isPressed) 1f else 0f, LiuliEngineSprings.Press, dt)
 
-        val speedPx = valueSpring.velocity * max(trackWidthPx, 1f)
-        val desiredStretch = (speedPx * 3e-5f).coerceIn(-0.04f, 0.04f)
-        velocityStretch += (desiredStretch - velocityStretch) * min(1f, dt * 18f)
+          val speedPx = valueSpring.velocity * max(trackWidthPx, 1f)
+          val desiredStretch = (speedPx * 3e-5f).coerceIn(-0.04f, 0.04f)
+          velocityStretch += (desiredStretch - velocityStretch) * min(1f, dt * 18f)
 
-        frameTick++
-        isPressed || mVal || mPress || abs(velocityStretch) > 5e-4f
+          frameTick++
+          isPressed || mVal || mPress || abs(velocityStretch) > 5e-4f
+        }
+        if (!keepGoing) break
       }
-      if (!keepGoing) break
+      simIdle = true
+      frameTick++
     }
   }
 
@@ -269,7 +287,7 @@ fun LiuliSlider(
 
   var paddedSize by remember { mutableStateOf(IntSize.Zero) }
   val effectiveClarity = max(pc, 1f - clampedRestFrost)
-  val useAgslLens = effectiveClarity > 0.02f && lensCapable
+  val useAgslLens = (effectiveClarity > 0.02f || !simIdle) && lensCapable
 
   val agslLens = if (
     useAgslLens &&
@@ -367,9 +385,9 @@ fun LiuliSlider(
               .onSizeChanged { paddedSize = it }
               .graphicsLayer {
                 clip = false
-                if (agslLens != null) {
-                  renderEffect = agslLens
-                }
+                // Assign unconditionally: GraphicsLayerScope properties are differential, so a
+                // guarded assignment would leave the retired lens RenderEffect stuck on the layer.
+                renderEffect = agslLens
               }
               .padding(start = padXDp, end = padXDp, top = padTopDp, bottom = padBottomDp),
           ) {

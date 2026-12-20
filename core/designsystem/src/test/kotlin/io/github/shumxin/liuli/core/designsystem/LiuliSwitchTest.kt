@@ -1,6 +1,7 @@
 package io.github.shumxin.liuli.core.designsystem
 
 import androidx.compose.ui.unit.dp
+import io.github.shumxin.liuli.core.motion.LiuliSpringParams
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -29,5 +30,87 @@ class LiuliSwitchTest {
     // Quick flick wins even before midpoint
     assertTrue(resolveSwitchReleaseState(currentChecked = false, moved = true, dragFraction = 0.2f, velocityPxPerMs = 0.25f))
     assertFalse(resolveSwitchReleaseState(currentChecked = true, moved = true, dragFraction = 0.8f, velocityPxPerMs = -0.25f))
+  }
+
+  @Test
+  fun flickVelocity_ignoresStaleTrailAfterHoldingAtEdge() {
+    // Quick flick within 2 * FLICK.window (160ms) registers velocity
+    val flick = resolveSwitchFlickVelocity(
+      firstX = 10f,
+      firstTimeMs = 1000L,
+      releaseX = 50f,
+      releaseTimeMs = 1050L,
+    )
+    assertEquals(0.8f, flick, 1e-4f)
+
+    // Holding still at the edge past 160ms zeros out flick velocity (matching Switch.tsx)
+    val stale = resolveSwitchFlickVelocity(
+      firstX = 10f,
+      firstTimeMs = 1000L,
+      releaseX = 50f,
+      releaseTimeMs = 1400L,
+    )
+    assertEquals(0f, stale, 1e-4f)
+  }
+
+  @Test
+  fun dragToEdgeHoldThenRelease_neverPullsBackOrReswellsBeforeRecomposition() {
+    val sim = LiuliSwitchSimState(initialChecked = false)
+    val flipSpring = LiuliSpringParams(omega = 15f, zeta = 0.7f)
+    val dt = 1f / 60f
+
+    // 1. Press, drag all the way to the opposite edge (1.0f), and hold until settled
+    sim.beginPress()
+    sim.updateDrag(1f)
+    repeat(60) {
+      sim.step(committedChecked = false, flipSpring = flipSpring, dtSeconds = dt)
+    }
+    assertEquals(1f, sim.posSpring.value, 1e-3f)
+    assertEquals(1f, sim.pressSpring.value, 1e-3f)
+
+    // 2. Release while parent `checked` is still `false` for 2 frames before recomposition catches up
+    sim.commitRelease(nextChecked = true, committedChecked = false)
+
+    var prevPress = sim.pressSpring.value
+    var crossedZero = false
+    repeat(40) { frame ->
+      val committed = frame >= 2 // simulate 1-2 frame recomposition delay
+      if (committed) sim.syncExternalChecked(true)
+      sim.step(committedChecked = committed, flipSpring = flipSpring, dtSeconds = dt)
+
+      // Position must stay anchored at the edge (zero backward kick toward 0f)
+      assertEquals(1f, sim.posSpring.value, 1e-3f)
+
+      // Press must shrink monotonically down to 0 without reversing back toward 1f mid-shrink
+      val curPress = sim.pressSpring.value
+      if (!crossedZero) {
+        assertTrue(
+          "pressSpring reversed upward mid-shrink on frame $frame: $prevPress -> $curPress",
+          curPress <= prevPress + 1e-4f,
+        )
+        if (curPress <= 0f) crossedZero = true
+      }
+      prevPress = curPress
+    }
+    assertTrue("pressSpring should have completed its shrink to 0", crossedZero)
+  }
+
+  @Test
+  fun rejectedControlledToggle_returnsSmoothlyAfterOptimisticGraceWindow() {
+    val sim = LiuliSwitchSimState(initialChecked = false)
+    val flipSpring = LiuliSpringParams(omega = 15f, zeta = 0.7f)
+    val dt = 1f / 60f
+
+    sim.beginPress()
+    sim.updateDrag(1f)
+    repeat(40) { sim.step(committedChecked = false, flipSpring = flipSpring, dtSeconds = dt) }
+    sim.commitRelease(nextChecked = true, committedChecked = false)
+
+    // Parent ignores onCheckedChange (`committedChecked` stays false forever)
+    repeat(90) {
+      sim.step(committedChecked = false, flipSpring = flipSpring, dtSeconds = dt)
+    }
+    assertEquals(0f, sim.posSpring.value, 1e-2f)
+    assertEquals(0f, sim.pressSpring.value, 1e-2f)
   }
 }

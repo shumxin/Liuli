@@ -59,6 +59,7 @@ import io.github.shumxin.liuli.core.motion.LiuliEngineSprings
 import io.github.shumxin.liuli.core.motion.LiuliSpringParams
 import io.github.shumxin.liuli.core.optics.ContinuousRoundedCornerShape
 import io.github.shumxin.liuli.core.optics.LiuliTabsLensEffect
+import kotlinx.coroutines.channels.Channel
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -88,6 +89,22 @@ enum class LiuliSwitchLabelSide {
 
 internal const val SWITCH_DEFAULT_LENS_SCALE = 1.55f
 internal const val SWITCH_FLICK_SPEED_PX_PER_MS = 0.11f
+internal const val SWITCH_FLICK_WINDOW_MS = 80L
+internal const val SWITCH_OPTIMISTIC_GRACE_FRAMES = 6
+
+internal fun resolveSwitchFlickVelocity(
+  firstX: Float,
+  firstTimeMs: Long,
+  releaseX: Float,
+  releaseTimeMs: Long,
+): Float {
+  val span = releaseTimeMs - firstTimeMs
+  return if (span > 0L && span <= SWITCH_FLICK_WINDOW_MS * 2L) {
+    (releaseX - firstX) / span.toFloat()
+  } else {
+    0f
+  }
+}
 
 internal fun resolveSwitchReleaseState(
   currentChecked: Boolean,
@@ -98,6 +115,105 @@ internal fun resolveSwitchReleaseState(
   if (!moved) return !currentChecked
   if (abs(velocityPxPerMs) >= SWITCH_FLICK_SPEED_PX_PER_MS) return velocityPxPerMs > 0f
   return dragFraction > 0.5f
+}
+
+/**
+ * Mutable spring & gesture simulation state matching `Switch.tsx`'s `sim` ref.
+ *
+ * Locking [optimisticChecked] synchronously on release (before [dragPos] clears and before the
+ * parent recomposes `checked`) prevents the 1-frame pull-back where `posSpring` gets kicked
+ * back toward the old side, crosses the `0.08` travelling threshold mid-shrink, and causes
+ * `pressSpring` to reverse from shrinking back to swelling.
+ */
+internal class LiuliSwitchSimState(initialChecked: Boolean) {
+  val posSpring = LiuliDampedSpring(value = if (initialChecked) 1f else 0f)
+  val pressSpring = LiuliDampedSpring(value = 0f)
+  var isPressed: Boolean = false
+  var dragPos: Float? = null
+  var optimisticChecked: Boolean? = null
+  var optimisticFramesRemaining: Int = 0
+  var lastObservedChecked: Boolean = initialChecked
+
+  fun syncExternalChecked(checked: Boolean) {
+    if (lastObservedChecked != checked) {
+      lastObservedChecked = checked
+      optimisticChecked = null
+      optimisticFramesRemaining = 0
+    } else if (optimisticChecked == checked) {
+      optimisticChecked = null
+      optimisticFramesRemaining = 0
+    }
+  }
+
+  fun effectiveChecked(committedChecked: Boolean): Boolean =
+    optimisticChecked ?: committedChecked
+
+  fun beginPress() {
+    isPressed = true
+  }
+
+  fun updateDrag(fraction: Float) {
+    dragPos = fraction.coerceIn(0f, 1f)
+  }
+
+  fun commitRelease(nextChecked: Boolean, committedChecked: Boolean) {
+    if (nextChecked != committedChecked) {
+      optimisticChecked = nextChecked
+      optimisticFramesRemaining = SWITCH_OPTIMISTIC_GRACE_FRAMES
+    } else {
+      optimisticChecked = null
+      optimisticFramesRemaining = 0
+    }
+    dragPos = null
+    isPressed = false
+  }
+
+  fun cancelGesture() {
+    dragPos = null
+    isPressed = false
+  }
+
+  fun snapReducedMotion(committedChecked: Boolean) {
+    val target = dragPos ?: if (effectiveChecked(committedChecked)) 1f else 0f
+    posSpring.snapTo(target)
+    pressSpring.snapTo(if (isPressed) 1f else 0f)
+  }
+
+  /** Advances springs by [dtSeconds] and returns `true` while animation should keep ticking. */
+  fun step(
+    committedChecked: Boolean,
+    flipSpring: LiuliSpringParams,
+    dtSeconds: Float,
+  ): Boolean {
+    val opt = optimisticChecked
+    if (opt != null) {
+      if (opt == committedChecked) {
+        optimisticChecked = null
+        optimisticFramesRemaining = 0
+      } else {
+        optimisticFramesRemaining -= 1
+        if (optimisticFramesRemaining <= 0) {
+          optimisticChecked = null
+          optimisticFramesRemaining = 0
+        }
+      }
+    }
+
+    val curDrag = dragPos
+    val target = curDrag ?: if (effectiveChecked(committedChecked)) 1f else 0f
+    val travelling = curDrag == null && abs(posSpring.value - target) > 0.08f
+    val mPos = posSpring.step(
+      target = target,
+      params = if (curDrag != null) LiuliEngineSprings.Drag else flipSpring,
+      dtSeconds = dtSeconds,
+    )
+    val mPress = pressSpring.step(
+      target = if (isPressed || travelling) 1f else 0f,
+      params = LiuliEngineSprings.Press,
+      dtSeconds = dtSeconds,
+    )
+    return isPressed || mPos || mPress || optimisticChecked != null
+  }
 }
 
 /**
@@ -131,61 +247,66 @@ fun LiuliSwitch(
 
   val currentChecked by rememberUpdatedState(checked)
   val currentOnCheckedChange by rememberUpdatedState(onCheckedChange)
+  val currentFlipSpring by rememberUpdatedState(flipSpring)
 
-  val posSpring = remember { LiuliDampedSpring(value = if (checked) 1f else 0f) }
-  val pressSpring = remember { LiuliDampedSpring(value = 0f) }
-  var isPressed by remember { mutableStateOf(false) }
-  var dragFraction by remember { mutableStateOf<Float?>(null) }
-  var simTrigger by remember { mutableIntStateOf(0) }
+  val sim = remember { LiuliSwitchSimState(initialChecked = checked) }
+  sim.syncExternalChecked(checked)
+
+  val wakeChannel = remember { Channel<Unit>(Channel.CONFLATED) }
   var frameTick by remember { mutableIntStateOf(0) }
+  // True only while every spring sits at rest. The AGSL lens keeps rendering the knob through
+  // the whole press settle (including the spring's elastic undershoot) and hands back to the
+  // crisp composed knob once nothing is moving (Switch.tsx renders one continuous pipeline).
+  var simIdle by remember { mutableStateOf(true) }
 
   fun wakeSim() {
-    simTrigger++
+    wakeChannel.trySend(Unit)
   }
 
   LaunchedEffect(checked, a11y.reduceMotion) {
     val target = if (checked) 1f else 0f
     if (a11y.reduceMotion) {
-      posSpring.snapTo(target)
-      pressSpring.snapTo(0f)
+      sim.snapReducedMotion(checked)
+      simIdle = true
       frameTick++
-    } else if (abs(posSpring.value - target) > 1e-3f) {
+    } else if (abs(sim.posSpring.value - target) > 1e-3f) {
       wakeSim()
     }
   }
 
-  LaunchedEffect(simTrigger, isPressed, a11y.reduceMotion) {
+  // Single persistent physics loop (never cancels/restarts mid-drag or on release, preserving
+  // real frame dt on 60/90/120Hz displays and avoiding initial-mount lens flashes).
+  LaunchedEffect(a11y.reduceMotion) {
     if (a11y.reduceMotion) {
-      posSpring.snapTo(dragFraction ?: if (currentChecked) 1f else 0f)
-      pressSpring.snapTo(if (isPressed) 1f else 0f)
-      frameTick++
-      return@LaunchedEffect
+      while (true) {
+        wakeChannel.receive()
+        sim.snapReducedMotion(currentChecked)
+        simIdle = true
+        frameTick++
+      }
     }
 
-    var lastNanos = 0L
     while (true) {
-      val keepGoing = withFrameNanos { now ->
-        val dt = if (lastNanos == 0L) 1f / 60f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
-        lastNanos = now
-
-        val curDrag = dragFraction
-        val target = curDrag ?: if (currentChecked) 1f else 0f
-        val travelling = curDrag == null && abs(posSpring.value - target) > 0.08f
-        val mPos = posSpring.step(
-          target = target,
-          params = if (curDrag != null) LiuliEngineSprings.Drag else flipSpring,
-          dtSeconds = dt,
-        )
-        val mPress = pressSpring.step(
-          target = if (isPressed || travelling) 1f else 0f,
-          params = LiuliEngineSprings.Press,
-          dtSeconds = dt,
-        )
-
-        frameTick++
-        isPressed || mPos || mPress
+      wakeChannel.receive()
+      simIdle = false
+      var lastNanos = 0L
+      while (true) {
+        wakeChannel.tryReceive()
+        val keepGoing = withFrameNanos { now ->
+          val dt = if (lastNanos == 0L) 1f / 60f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+          lastNanos = now
+          val active = sim.step(
+            committedChecked = currentChecked,
+            flipSpring = currentFlipSpring,
+            dtSeconds = dt,
+          )
+          frameTick++
+          active
+        }
+        if (!keepGoing) break
       }
-      if (!keepGoing) break
+      simIdle = true
+      frameTick++
     }
   }
 
@@ -197,9 +318,9 @@ fun LiuliSwitch(
   val padPx = with(density) { size.pad.toPx() }
   val travelPx = (trackWPx - knobWPx - padPx * 2f).coerceAtLeast(1f)
 
-  val pos = posSpring.value.coerceIn(-0.08f, 1.08f)
-  val pc = pressSpring.value.coerceIn(0f, 1f)
-  val pRaw = pressSpring.value.coerceIn(-0.10f, 1.12f)
+  val pos = sim.posSpring.value.coerceIn(-0.08f, 1.08f)
+  val pc = sim.pressSpring.value.coerceIn(0f, 1f)
+  val pRaw = sim.pressSpring.value.coerceIn(-0.10f, 1.12f)
   // The press swell hands the knob off to the AGSL magnifying lens; the lens only runs on the
   // FullAgsl tier, so every other tier (pre-API 33, ReduceTransparency, Minimal) keeps the
   // resting crisp knob geometry while dragged.
@@ -227,7 +348,7 @@ fun LiuliSwitch(
 
   var paddedSize by remember { mutableStateOf(IntSize.Zero) }
   val agslLens = if (
-    pc > 0.02f &&
+    (pc > 0.02f || !simIdle) &&
     lensCapable &&
     paddedSize.width > 0 &&
     paddedSize.height > 0 &&
@@ -273,9 +394,9 @@ fun LiuliSwitch(
             .onSizeChanged { paddedSize = it }
             .graphicsLayer {
               clip = false
-              if (agslLens != null) {
-                renderEffect = agslLens
-              }
+              // Assign unconditionally: GraphicsLayerScope properties are differential, so a
+              // guarded assignment would leave the retired lens RenderEffect stuck on the layer.
+              renderEffect = agslLens
             }
             .padding(start = padXDp, end = padXDp, top = padTopDp, bottom = padBottomDp),
         ) {
@@ -286,14 +407,17 @@ fun LiuliSwitch(
                 if (!enabled) return@pointerInput
                 awaitEachGesture {
                   val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
-                  val startFrac = if (currentChecked) 1f else 0f
+                  val startChecked = sim.effectiveChecked(currentChecked)
+                  val startFrac = if (startChecked) 1f else 0f
                   val trail = ArrayDeque<Pair<Float, Long>>()
                   trail.addLast(down.position.x to down.uptimeMillis)
                   val touchSlop = with(density) { 3.dp.toPx() }
                   var moved = false
                   var released = false
+                  var releaseX = down.position.x
+                  var releaseTimeMs = down.uptimeMillis
 
-                  isPressed = true
+                  sim.beginPress()
                   wakeSim()
 
                   while (true) {
@@ -301,6 +425,8 @@ fun LiuliSwitch(
                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
                     if (!change.pressed) {
                       released = true
+                      releaseX = change.position.x
+                      releaseTimeMs = change.uptimeMillis
                       break
                     }
                     if (change.isConsumed) break
@@ -312,33 +438,40 @@ fun LiuliSwitch(
                     change.consume()
                     val nowMs = change.uptimeMillis
                     trail.addLast(change.position.x to nowMs)
-                    while (trail.size > 2 && nowMs - trail.first().second > 80L) {
+                    while (trail.size > 2 && nowMs - trail.first().second > SWITCH_FLICK_WINDOW_MS) {
                       trail.removeFirst()
                     }
-                    dragFraction = (startFrac + dx / travelPx).coerceIn(0f, 1f)
+                    sim.updateDrag(startFrac + dx / travelPx)
                     wakeSim()
                   }
 
-                  val finalDrag = dragFraction ?: startFrac
-                  dragFraction = null
-                  isPressed = false
-
+                  val finalDrag = sim.dragPos ?: startFrac
                   if (released) {
-                    val vel = if (trail.size >= 2) {
-                      val dtMs = (trail.last().second - trail.first().second).coerceAtLeast(1L)
-                      (trail.last().first - trail.first().first) / dtMs.toFloat()
+                    val vel = if (trail.isNotEmpty()) {
+                      val first = trail.first()
+                      resolveSwitchFlickVelocity(
+                        firstX = first.first,
+                        firstTimeMs = first.second,
+                        releaseX = releaseX,
+                        releaseTimeMs = releaseTimeMs,
+                      )
                     } else {
                       0f
                     }
                     val next = resolveSwitchReleaseState(
-                      currentChecked = currentChecked,
+                      currentChecked = startChecked,
                       moved = moved,
                       dragFraction = finalDrag,
                       velocityPxPerMs = vel,
                     )
+                    // Lock optimistic target synchronously BEFORE clearing dragPos so the live
+                    // physics loop never pulls posSpring backward for 1 frame before recomposition.
+                    sim.commitRelease(nextChecked = next, committedChecked = currentChecked)
                     if (next != currentChecked) {
                       currentOnCheckedChange(next)
                     }
+                  } else {
+                    sim.cancelGesture()
                   }
                   wakeSim()
                 }
