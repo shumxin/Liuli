@@ -28,7 +28,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -349,8 +348,7 @@ fun LiuliSwitch(
             Box(
               modifier = Modifier
                 .fillMaxSize()
-                .clip(pillShape)
-                .background(trackColor),
+                .background(trackColor, pillShape),
             )
 
             // Resting crisp white knob pill (yields to AGSL magnifying lens while open)
@@ -371,8 +369,7 @@ fun LiuliSwitch(
                     ambientColor = Color.Black.copy(alpha = 0.22f),
                     spotColor = Color.Black.copy(alpha = 0.28f),
                   )
-                  .clip(pillShape)
-                  .background(Color.White)
+                  .background(Color.White, pillShape)
                   .border(
                     width = 0.6.dp,
                     color = Color.Black.copy(alpha = 0.08f),

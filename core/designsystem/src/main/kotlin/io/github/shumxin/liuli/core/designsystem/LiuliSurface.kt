@@ -94,9 +94,9 @@ fun LiuliInsetCard(
 
   Column(
     modifier = modifier
-      .clip(shape)
-      .background(fill)
+      .background(fill, shape)
       .border(width = 0.5.dp, color = borderColor, shape = shape)
+      .clip(shape)
       .padding(contentPadding),
     content = content,
   )

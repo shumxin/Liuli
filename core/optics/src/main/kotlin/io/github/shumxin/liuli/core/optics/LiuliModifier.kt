@@ -12,6 +12,7 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -235,6 +236,9 @@ private class LiuliSurfaceNode(
   private var cachedPathShape: ContinuousRoundedCornerShape? = null
   private var cachedPathLayoutDir: LayoutDirection? = null
   private var cachedPath: Path? = null
+  private var cachedOutline: Outline? = null
+  private var cachedInsetPath: Path? = null
+  private var cachedInsetPathWidth: Float = -1f
 
   private var standaloneShader: Any? = null
   private var standaloneBrush: ShaderBrush? = null
@@ -276,6 +280,9 @@ private class LiuliSurfaceNode(
     cachedBlurRadiusPx = -1f
     cachedRecordKey = null
     cachedPath = null
+    cachedOutline = null
+    cachedInsetPath = null
+    cachedInsetPathWidth = -1f
     standaloneShader = null
     standaloneBrush = null
   }
@@ -512,6 +519,10 @@ private class LiuliSurfaceNode(
       }
     }
 
+    if (layer.clip) {
+      layer.clip = false
+    }
+
     // For regular G2 continuous shapes, clip with the cached Kyant0 cubic Bézier path so the
     // outer glass silhouette matches Compose `.clip(shape)` pixel-for-pixel along the tangent lead-in.
     // For active droplets / gooey cohesion neighbors, keep the safe bleed clipRect so smin bridges never clip.
@@ -735,32 +746,72 @@ private class LiuliSurfaceNode(
       }
     }
 
-    val clipPath = obtainClipPath()
-    clipPath(clipPath) {
+    // Confine the blurred backdrop to the glass silhouette. Uniform round rects (the only
+    // outline shape on API 31-32 after the low-API circular fallback) get the native
+    // hardware-AA `clipToOutline` on the layer itself; anything else keeps the canvas clip.
+    val outline = obtainOutline()
+    val uniformRoundRect = (outline as? Outline.Rounded)?.roundRect?.takeIf { isUniformRoundRect(it) }
+    if (uniformRoundRect != null) {
+      layer.clip = true
+      layer.setRoundRectOutline(
+        topLeft = Offset(padPx * scale, padPx * scale),
+        size = Size(size.width * scale, size.height * scale),
+        cornerRadius = radiusPx * scale,
+      )
       translate(left = -padPx, top = -padPx) {
         scale(scaleX = 1f / scale, scaleY = 1f / scale, pivot = Offset.Zero) {
           drawLayer(layer)
         }
       }
-      drawSurfaceOverlaysAndRim(clipPath = clipPath, isOpaqueFallback = false)
+    } else {
+      if (layer.clip) {
+        layer.clip = false
+      }
+      val canvasClipPath = obtainClipPath()
+      clipPath(canvasClipPath) {
+        translate(left = -padPx, top = -padPx) {
+          scale(scaleX = 1f / scale, scaleY = 1f / scale, pivot = Offset.Zero) {
+            drawLayer(layer)
+          }
+        }
+      }
     }
+    drawSurfaceOverlaysAndRim(isOpaqueFallback = false)
     return true
   }
 
   /**
    * 4-layer lightweight glass fallback (API 26-30 / ReduceTransparency / Nested glass):
    * Neutral translucent fill + top-lit sheen + press feedback + 1px adaptive white hairline.
+   * All layers draw through anti-aliased `drawRoundRect` / `drawPath` — no `clipPath` stencil.
    */
   private fun ContentDrawScope.drawScrimFallbackTier(
     @Suppress("UNUSED_PARAMETER") radiusPx: Float,
   ) {
-    val clipPath = obtainClipPath()
-    clipPath(clipPath) {
-      drawSurfaceOverlaysAndRim(clipPath = clipPath, isOpaqueFallback = true)
-    }
+    drawSurfaceOverlaysAndRim(isOpaqueFallback = true)
   }
 
-  private fun ContentDrawScope.obtainClipPath(): Path {
+  private fun DrawScope.obtainOutline(): Outline {
+    val existing = cachedOutline
+    if (existing != null &&
+      cachedPathSize == size &&
+      cachedPathShape == params.shape &&
+      cachedPathLayoutDir == layoutDirection
+    ) {
+      return existing
+    }
+    val outline = params.shape.createOutline(size, layoutDirection, this)
+    cachedOutline = outline
+    cachedPath = null
+    cachedInsetPath = null
+    cachedInsetPathWidth = -1f
+    cachedPathSize = size
+    cachedPathShape = params.shape
+    cachedPathLayoutDir = layoutDirection
+    return outline
+  }
+
+  private fun DrawScope.obtainClipPath(): Path {
     val existing = cachedPath
     if (existing != null &&
       cachedPathSize == size &&
@@ -769,16 +820,151 @@ private class LiuliSurfaceNode(
     ) {
       return existing
     }
-    val path = buildOutlinePath(params.shape.createOutline(size, layoutDirection, this))
+    val path = buildOutlinePath(obtainOutline())
     cachedPath = path
-    cachedPathSize = size
-    cachedPathShape = params.shape
-    cachedPathLayoutDir = layoutDirection
     return path
   }
 
+  /**
+   * Inset round-rect path for per-corner outlines, cached alongside [obtainOutline].
+   */
+  private fun DrawScope.obtainInsetRoundRectPath(roundRect: RoundRect, halfStrokePx: Float): Path {
+    val existing = cachedInsetPath
+    if (existing != null &&
+      cachedInsetPathWidth == halfStrokePx &&
+      cachedPathSize == size &&
+      cachedPathShape == params.shape &&
+      cachedPathLayoutDir == layoutDirection
+    ) {
+      return existing
+    }
+    val inset = RoundRect(
+      left = roundRect.left + halfStrokePx,
+      top = roundRect.top + halfStrokePx,
+      right = roundRect.right - halfStrokePx,
+      bottom = roundRect.bottom - halfStrokePx,
+      topLeftCornerRadius = CornerRadius(
+        (roundRect.topLeftCornerRadius.x - halfStrokePx).coerceAtLeast(0f),
+        (roundRect.topLeftCornerRadius.y - halfStrokePx).coerceAtLeast(0f),
+      ),
+      topRightCornerRadius = CornerRadius(
+        (roundRect.topRightCornerRadius.x - halfStrokePx).coerceAtLeast(0f),
+        (roundRect.topRightCornerRadius.y - halfStrokePx).coerceAtLeast(0f),
+      ),
+      bottomRightCornerRadius = CornerRadius(
+        (roundRect.bottomRightCornerRadius.x - halfStrokePx).coerceAtLeast(0f),
+        (roundRect.bottomRightCornerRadius.y - halfStrokePx).coerceAtLeast(0f),
+      ),
+      bottomLeftCornerRadius = CornerRadius(
+        (roundRect.bottomLeftCornerRadius.x - halfStrokePx).coerceAtLeast(0f),
+        (roundRect.bottomLeftCornerRadius.y - halfStrokePx).coerceAtLeast(0f),
+      ),
+    )
+    val path = Path().apply { addRoundRect(inset) }
+    cachedInsetPath = path
+    cachedInsetPathWidth = halfStrokePx
+    return path
+  }
+
+  /**
+   * Anti-aliased shape fill: uniform round rects take the fast `drawRoundRect` path, per-corner
+   * round rects & G2 generic paths go through Skia's `drawPath` (Paint ANTI_ALIAS_FLAG). Never
+   * relies on `Canvas.clipPath`, whose 1-bit stencil mask aliases on API < 33.
+   */
+  private fun DrawScope.fillShapeOutline(color: Color? = null, brush: Brush? = null) {
+    when (val outline = obtainOutline()) {
+      is Outline.Rounded -> {
+        val rr = outline.roundRect
+        if (isUniformRoundRect(rr)) {
+          val topLeft = Offset(rr.left, rr.top)
+          val sizePx = Size(rr.width, rr.height)
+          if (brush != null) {
+            drawRoundRect(brush = brush, topLeft = topLeft, size = sizePx, cornerRadius = rr.topLeftCornerRadius)
+          } else {
+            drawRoundRect(color = color!!, topLeft = topLeft, size = sizePx, cornerRadius = rr.topLeftCornerRadius)
+          }
+        } else {
+          if (brush != null) drawPath(path = obtainClipPath(), brush = brush) else drawPath(path = obtainClipPath(), color = color!!)
+        }
+      }
+      is Outline.Rectangle -> {
+        val rect = outline.rect
+        val topLeft = Offset(rect.left, rect.top)
+        val sizePx = Size(rect.width, rect.height)
+        if (brush != null) {
+          drawRect(brush = brush, topLeft = topLeft, size = sizePx)
+        } else {
+          drawRect(color = color!!, topLeft = topLeft, size = sizePx)
+        }
+      }
+      is Outline.Generic -> {
+        if (brush != null) drawPath(path = outline.path, brush = brush) else drawPath(path = outline.path, color = color!!)
+      }
+    }
+  }
+
+  /**
+   * Anti-aliased inset stroke: strokes are inlined by half the stroke width so no outer
+   * `clipPath` truncation is needed. G2 generic paths (API 33+ nested glass) cannot be inset
+   * cheaply, so they keep the legacy clip + double-width stroke for an identical silhouette.
+   */
+  private fun DrawScope.strokeShapeOutline(color: Color? = null, brush: Brush? = null, width: Float) {
+    val half = width * 0.5f
+    when (val outline = obtainOutline()) {
+      is Outline.Rounded -> {
+        val rr = outline.roundRect
+        if (isUniformRoundRect(rr)) {
+          val topLeft = Offset(rr.left + half, rr.top + half)
+          val sizePx = Size((rr.width - half * 2f).coerceAtLeast(0f), (rr.height - half * 2f).coerceAtLeast(0f))
+          val radius = CornerRadius(
+            (rr.topLeftCornerRadius.x - half).coerceAtLeast(0f),
+            (rr.topLeftCornerRadius.y - half).coerceAtLeast(0f),
+          )
+          if (brush != null) {
+            drawRoundRect(brush = brush, topLeft = topLeft, size = sizePx, cornerRadius = radius, style = Stroke(width))
+          } else {
+            drawRoundRect(color = color!!, topLeft = topLeft, size = sizePx, cornerRadius = radius, style = Stroke(width))
+          }
+        } else {
+          val insetPath = obtainInsetRoundRectPath(rr, half)
+          if (brush != null) {
+            drawPath(path = insetPath, brush = brush, style = Stroke(width))
+          } else {
+            drawPath(path = insetPath, color = color!!, style = Stroke(width))
+          }
+        }
+      }
+      is Outline.Rectangle -> {
+        val rect = outline.rect
+        val topLeft = Offset(rect.left + half, rect.top + half)
+        val sizePx = Size((rect.width - half * 2f).coerceAtLeast(0f), (rect.height - half * 2f).coerceAtLeast(0f))
+        if (brush != null) {
+          drawRect(brush = brush, topLeft = topLeft, size = sizePx, style = Stroke(width))
+        } else {
+          drawRect(color = color!!, topLeft = topLeft, size = sizePx, style = Stroke(width))
+        }
+      }
+      is Outline.Generic -> {
+        val path = outline.path
+        clipPath(path) {
+          if (brush != null) {
+            drawPath(path = path, brush = brush, style = Stroke(width * 2f))
+          } else {
+            drawPath(path = path, color = color!!, style = Stroke(width * 2f))
+          }
+        }
+      }
+    }
+  }
+
+  private fun isUniformRoundRect(roundRect: RoundRect): Boolean {
+    val tl = roundRect.topLeftCornerRadius
+    return tl == roundRect.topRightCornerRadius &&
+      tl == roundRect.bottomRightCornerRadius &&
+      tl == roundRect.bottomLeftCornerRadius
+  }
+
   private fun DrawScope.drawSurfaceOverlaysAndRim(
-    clipPath: Path,
     isOpaqueFallback: Boolean,
   ) {
     val isDark = params.isDark
@@ -791,7 +977,7 @@ private class LiuliSurfaceNode(
       isOpaqueFallback -> max(0.76f, params.style.scrimOpacity)
       else -> max(0.14f, params.style.scrimOpacity)
     }
-    drawRect(baseFill.copy(alpha = fillAlpha))
+    fillShapeOutline(color = baseFill.copy(alpha = fillAlpha))
 
     val tint = params.style.tintColor
     if (tint != Color.Unspecified && tint.alpha > 0.001f) {
@@ -800,11 +986,11 @@ private class LiuliSurfaceNode(
       } else {
         (tint.alpha * if (reduceTransparency) 0.35f else 0.75f).coerceIn(0f, 0.9f)
       }
-      drawRect(tint.copy(alpha = tintAlpha))
+      fillShapeOutline(color = tint.copy(alpha = tintAlpha))
     }
 
     if (!reduceTransparency) {
-      drawRect(
+      fillShapeOutline(
         brush = Brush.verticalGradient(
           colors = if (isDark) {
             listOf(Color.White.copy(alpha = 0.12f), Color.Transparent, Color.Black.copy(alpha = 0.10f))
@@ -818,7 +1004,7 @@ private class LiuliSurfaceNode(
     val press = params.interactiveState?.pressProgress ?: 0f
     if (press > 0.01f) {
       val origin = params.interactiveState?.touchOrigin ?: Offset(0.5f, 0.5f)
-      drawRect(
+      fillShapeOutline(
         brush = Brush.radialGradient(
           colors = listOf(
             Color.White.copy(alpha = press * (if (isDark) 0.22f else 0.36f)),
@@ -832,10 +1018,9 @@ private class LiuliSurfaceNode(
 
     val explicitBorder = params.style.borderColor
     if (explicitBorder != Color.Unspecified && explicitBorder.alpha > 0.005f) {
-      drawPath(
-        path = clipPath,
+      strokeShapeOutline(
         color = explicitBorder,
-        style = Stroke(width = max(1f, params.style.borderWidth.toPx())),
+        width = max(1f, params.style.borderWidth.toPx()),
       )
     } else {
       val strokeAlpha = when {
@@ -844,8 +1029,7 @@ private class LiuliSurfaceNode(
         else -> if (isDark) 0.26f else 0.65f
       }
       val strokeWidth = if (params.accessibility.highContrast) 1.5.dp.toPx() else max(1f, 0.75.dp.toPx())
-      drawPath(
-        path = clipPath,
+      strokeShapeOutline(
         brush = Brush.verticalGradient(
           colors = listOf(
             Color.White.copy(alpha = strokeAlpha),
@@ -853,7 +1037,7 @@ private class LiuliSurfaceNode(
             Color.White.copy(alpha = strokeAlpha * 0.55f),
           )
         ),
-        style = Stroke(width = strokeWidth),
+        width = strokeWidth,
       )
     }
   }

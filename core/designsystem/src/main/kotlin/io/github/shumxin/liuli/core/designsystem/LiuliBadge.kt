@@ -226,52 +226,56 @@ fun LiuliBadge(
             )
           }
 
-          clipPath(capsulePath) {
-            // 1. Underlying backdrop (when sibling LiuliBackdropState is available & tint < 1)
-            // Read revision inside the Canvas draw scope so pure re-placements invalidate draw only.
-            backdropOffsetRevision
-            val bd = activeBackdrop
-            val coords = offsetTracker.consumerCoordinates
-            val bdLayer = bd?.graphicsLayer
-            val relativeOffset = if (
-              bd != null &&
-              !bd.isRecording &&
-              bdLayer != null &&
-              coords != null
-            ) {
-              bd.offsetToConsumer(coords)
-            } else {
-              null
-            }
-            if (bd != null) {
-              offsetTracker.recordDrawnOffset(relativeOffset)
-            }
-            val drawnBackdrop = if (bdLayer != null && relativeOffset != null) {
+          // 1. Underlying backdrop (when sibling LiuliBackdropState is available & tint < 1).
+          // Read revision inside the Canvas draw scope so pure re-placements invalidate draw only.
+          // Clipped to the capsule — arbitrary recorded content cannot be shape-drawn.
+          backdropOffsetRevision
+          val bd = activeBackdrop
+          val coords = offsetTracker.consumerCoordinates
+          val bdLayer = bd?.graphicsLayer
+          val relativeOffset = if (
+            bd != null &&
+            !bd.isRecording &&
+            bdLayer != null &&
+            coords != null
+          ) {
+            bd.offsetToConsumer(coords)
+          } else {
+            null
+          }
+          if (bd != null) {
+            offsetTracker.recordDrawnOffset(relativeOffset)
+          }
+          val drawnBackdrop = bdLayer != null && relativeOffset != null
+          if (drawnBackdrop) {
+            clipPath(capsulePath) {
               translate(left = -relativeOffset.x, top = -relativeOffset.y) {
                 drawLayer(bdLayer)
               }
-              true
-            } else {
-              false
             }
+          }
 
-            if (!drawnBackdrop && resolvedTint < 0.99f) {
-              drawRect(color = colors.surfaceBase)
-            }
+          // 2. Flat base + badge tint wash — anti-aliased drawRoundRect, no stencil clip
+          if (!drawnBackdrop && resolvedTint < 0.99f) {
+            drawRoundRect(color = colors.surfaceBase, cornerRadius = CornerRadius(r, r))
+          }
+          drawRoundRect(
+            color = accentColor.copy(alpha = resolvedTint),
+            cornerRadius = CornerRadius(r, r),
+          )
 
-            // 2. Badge tint wash
-            drawRect(color = accentColor.copy(alpha = resolvedTint))
-
-            // 3. Flowing marquee text + 4dp square dot separators (or centered static text)
-            val textW = measuredText.size.width.toFloat()
-            val textH = measuredText.size.height.toFloat()
-            val textTop = (h - textH) * 0.5f
-            if (!isFlowing) {
-              drawText(
-                textLayoutResult = measuredText,
-                topLeft = Offset((w - textW) * 0.5f, textTop),
-              )
-            } else {
+          // 3. Flowing marquee text + 4dp square dot separators (or centered static text).
+          // Only the scrolling marquee needs the capsule clip; the static text fits centered.
+          val textW = measuredText.size.width.toFloat()
+          val textH = measuredText.size.height.toFloat()
+          val textTop = (h - textH) * 0.5f
+          if (!isFlowing) {
+            drawText(
+              textLayoutResult = measuredText,
+              topLeft = Offset((w - textW) * 0.5f, textTop),
+            )
+          } else {
+            clipPath(capsulePath) {
               val repeatW = (textW + gapPx).coerceAtLeast(16f)
               var x = -(phase * repeatW) - repeatW
               while (x < w + repeatW) {
@@ -289,8 +293,11 @@ fun LiuliBadge(
             }
           }
 
-          // Pre-API 33 glass rim highlight fallback
+          // Pre-API 33 glass rim highlight fallback (inset by half stroke so it stays strictly inside the capsule)
           if (agslEffect == null) {
+            val strokeWidth = 1.25f
+            val halfStroke = strokeWidth * 0.5f
+            val insetR = (r - halfStroke).coerceAtLeast(0f)
             drawRoundRect(
               brush = Brush.linearGradient(
                 colors = listOf(
@@ -301,8 +308,10 @@ fun LiuliBadge(
                 start = Offset.Zero,
                 end = Offset(w, h),
               ),
-              cornerRadius = CornerRadius(r, r),
-              style = Stroke(width = 1.25f),
+              topLeft = Offset(halfStroke, halfStroke),
+              size = Size((w - strokeWidth).coerceAtLeast(0f), (h - strokeWidth).coerceAtLeast(0f)),
+              cornerRadius = CornerRadius(insetR, insetR),
+              style = Stroke(width = strokeWidth),
             )
           }
         }

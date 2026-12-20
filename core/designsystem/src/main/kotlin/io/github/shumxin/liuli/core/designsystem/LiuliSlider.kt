@@ -432,8 +432,8 @@ fun LiuliSlider(
                 modifier = Modifier
                   .fillMaxWidth()
                   .height(size.trackHeight)
-                  .clip(ContinuousRoundedCornerShape.Capsule)
-                  .background(colors.trackInactive),
+                  .background(colors.trackInactive, ContinuousRoundedCornerShape.Capsule)
+                  .clip(ContinuousRoundedCornerShape.Capsule),
               ) {
                 Box(
                   modifier = Modifier
@@ -463,8 +463,7 @@ fun LiuliSlider(
                       ambientColor = Color.Black.copy(alpha = if (colors.isDark) 0.45f else 0.18f),
                       spotColor = Color.Black.copy(alpha = if (colors.isDark) 0.50f else 0.22f),
                     )
-                    .clip(pillShape)
-                    .background(Color.White)
+                    .background(Color.White, pillShape)
                     .border(
                       width = 0.75.dp,
                       color = if (colors.isDark) Color.White.copy(alpha = 0.28f) else Color.Black.copy(alpha = 0.08f),
