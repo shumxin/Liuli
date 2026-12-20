@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
+import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.requireGraphicsContext
 import androidx.compose.ui.platform.InspectorInfo
@@ -42,6 +43,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.kyant.shapes.RoundedCornerStyle
+import io.github.shumxin.liuli.core.backdrop.LiuliBackdropOffsetTracker
 import io.github.shumxin.liuli.core.backdrop.LiuliBackdropState
 import io.github.shumxin.liuli.core.backdrop.LocalLiuliBackdropState
 import io.github.shumxin.liuli.core.backdrop.RetainLiuliBackdrop
@@ -219,8 +221,8 @@ private class LiuliSurfaceNode(
   private var params: LiuliSurfaceElement,
 ) : Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode {
 
-  private var consumerCoords: LayoutCoordinates? = null
   private var glassLayer: GraphicsLayer? = null
+  private val offsetTracker = LiuliBackdropOffsetTracker { invalidateDraw() }
 
   // Per-node caches: zero JNI uniform calls / RenderEffect rebuilds / Path allocations on scroll!
   private var cachedAgslKey: AgslEffectCacheKey? = null
@@ -242,18 +244,32 @@ private class LiuliSurfaceNode(
   }
   private var cachedShadowBlurPx: Float = -1f
 
+  private fun activeBackdrop(): LiuliBackdropState? {
+    val backdrop = params.backdrop ?: return null
+    if (params.style.isTintedMaterial) return null
+    return when {
+      params.tier == LiuliRenderTier.FullAgsl && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> backdrop
+      params.tier == LiuliRenderTier.BlurFallback && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> backdrop
+      else -> null
+    }
+  }
+
   fun updateParams(newParams: LiuliSurfaceElement) {
     params = newParams
+    if (isAttached) {
+      offsetTracker.updateBackdrop(activeBackdrop())
+    }
   }
 
   override fun onAttach() {
     glassLayer = requireGraphicsContext().createGraphicsLayer()
+    offsetTracker.updateBackdrop(activeBackdrop())
   }
 
   override fun onDetach() {
     glassLayer?.let { requireGraphicsContext().releaseGraphicsLayer(it) }
     glassLayer = null
-    consumerCoords = null
+    offsetTracker.detach()
     cachedAgslKey = null
     cachedAgslEffect = null
     cachedBlurEffect = null
@@ -265,9 +281,7 @@ private class LiuliSurfaceNode(
   }
 
   override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
-    if (coordinates.isAttached) {
-      consumerCoords = coordinates
-    }
+    offsetTracker.onConsumerPositioned(coordinates)
   }
 
   override fun ContentDrawScope.draw() {
@@ -299,11 +313,14 @@ private class LiuliSurfaceNode(
       params.backdrop?.takeUnless { it.isRecording }
     }
     val sourceLayer = sampleBackdrop?.graphicsLayer
-    val coords = consumerCoords
+    val coords = offsetTracker.consumerCoordinates
     val relativeOffset = if (sampleBackdrop != null && coords != null) {
       sampleBackdrop.offsetToConsumer(coords)
     } else {
       null
+    }
+    if (activeBackdrop() != null) {
+      offsetTracker.recordDrawnOffset(relativeOffset)
     }
 
     val renderedGpuBackdrop = when {

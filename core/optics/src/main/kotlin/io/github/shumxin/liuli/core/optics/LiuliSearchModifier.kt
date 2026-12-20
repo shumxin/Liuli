@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
+import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.requireGraphicsContext
 import androidx.compose.ui.platform.InspectorInfo
@@ -25,6 +26,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import io.github.shumxin.liuli.core.backdrop.LiuliBackdropOffsetTracker
 import io.github.shumxin.liuli.core.backdrop.LiuliBackdropState
 import io.github.shumxin.liuli.core.backdrop.LocalLiuliBackdropState
 import io.github.shumxin.liuli.core.backdrop.RetainLiuliBackdrop
@@ -129,27 +131,36 @@ private class LiuliSearchGlassNode(
   private var params: LiuliSearchGlassElement,
 ) : Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode {
 
-  private var consumerCoords: LayoutCoordinates? = null
   private var glassLayer: GraphicsLayer? = null
+  private val offsetTracker = LiuliBackdropOffsetTracker { invalidateDraw() }
+
+  private fun activeBackdrop(): LiuliBackdropState? =
+    if (params.tier == LiuliRenderTier.FullAgsl && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      params.backdrop
+    } else {
+      null
+    }
 
   fun updateParams(newParams: LiuliSearchGlassElement) {
     params = newParams
+    if (isAttached) {
+      offsetTracker.updateBackdrop(activeBackdrop())
+    }
   }
 
   override fun onAttach() {
     glassLayer = requireGraphicsContext().createGraphicsLayer()
+    offsetTracker.updateBackdrop(activeBackdrop())
   }
 
   override fun onDetach() {
     glassLayer?.let { requireGraphicsContext().releaseGraphicsLayer(it) }
     glassLayer = null
-    consumerCoords = null
+    offsetTracker.detach()
   }
 
   override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
-    if (coordinates.isAttached) {
-      consumerCoords = coordinates
-    }
+    offsetTracker.onConsumerPositioned(coordinates)
   }
 
   override fun ContentDrawScope.draw() {
@@ -213,11 +224,14 @@ private class LiuliSearchGlassNode(
 
     val sampleBackdrop = params.backdrop?.takeUnless { it.isRecording }
     val sourceLayer = sampleBackdrop?.graphicsLayer
-    val coords = consumerCoords
+    val coords = offsetTracker.consumerCoordinates
     val relativeOffset = if (sampleBackdrop != null && coords != null) {
       sampleBackdrop.offsetToConsumer(coords)
     } else {
       null
+    }
+    if (activeBackdrop() != null) {
+      offsetTracker.recordDrawnOffset(relativeOffset)
     }
     val fallbackBg = if (params.isDark) Color(0xFF10131C) else Color(0xFFEEEEF0)
 

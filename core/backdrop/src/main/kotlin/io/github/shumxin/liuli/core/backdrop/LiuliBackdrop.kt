@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
@@ -31,6 +32,8 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.requireGraphicsContext
 import androidx.compose.ui.node.requireView
 import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 
 /**
  * Holds a live GPU-recorded [GraphicsLayer] representing the content behind glass overlays.
@@ -53,16 +56,40 @@ class LiuliBackdropState(
   var graphicsLayer: GraphicsLayer? by mutableStateOf(null)
     internal set
 
-  /** Last known layout coordinates of the backdrop source node. */
-  var sourceCoordinates: LayoutCoordinates? by mutableStateOf(null)
-    internal set
+  private val hasSourceCoordinatesState = mutableStateOf(false)
+  private var latestSourceCoordinates: LayoutCoordinates? = null
+
+  /**
+   * Last known layout coordinates of the backdrop source node.
+   *
+   * Snapshot observation tracks only availability (`null <-> non-null`), while actual coordinate
+   * movements are routed exclusively through [sourcePositionListeners] so replacing a coordinator
+   * instance without moving never triggers a coarse full-screen consumer redraw.
+   */
+  var sourceCoordinates: LayoutCoordinates?
+    get() = if (hasSourceCoordinatesState.value) latestSourceCoordinates else null
+    internal set(value) {
+      val hadCoords = latestSourceCoordinates != null
+      latestSourceCoordinates = value
+      val hasCoords = value != null
+      if (hadCoords != hasCoords) {
+        hasSourceCoordinatesState.value = hasCoords
+      }
+    }
+
+  private val isRecordedState = mutableStateOf(false)
+  private var latestIsRecorded: Boolean = false
 
   /**
    * Flips once from `false -> true` after the very first source recording so consumers that
    * laid out before the source drew wake up exactly once (never toggled again during scroll).
    */
-  var isRecorded: Boolean by mutableStateOf(false)
-    internal set
+  var isRecorded: Boolean
+    get() = isRecordedState.value
+    internal set(value) {
+      latestIsRecorded = value
+      isRecordedState.value = value
+    }
 
   /** Observed ONLY by cross-window consumers (Dialog/Popup); never read on same-window draws. */
   internal val crossWindowRedrawSignal = mutableStateOf(Unit, neverEqualPolicy())
@@ -77,6 +104,8 @@ class LiuliBackdropState(
   /** Reference count of active composed glass surfaces sampling this backdrop. */
   var activeConsumers: Int by mutableIntStateOf(0)
     private set
+
+  private val sourcePositionListeners = mutableListOf<() -> Unit>()
 
   val hasActiveConsumers: Boolean
     get() = activeConsumers > 0
@@ -96,6 +125,30 @@ class LiuliBackdropState(
   }
 
   /**
+   * Registers a callback invoked when the backdrop source's layout or screen position changes.
+   * Consumers should verify whether their relative offset actually changed before invalidating
+   * draw so sibling scrolling (source + consumer moving together) remains zero-cost.
+   */
+  fun addSourcePositionListener(listener: () -> Unit) {
+    if (listener !in sourcePositionListeners) {
+      sourcePositionListeners.add(listener)
+    }
+  }
+
+  /** Unregisters a previously added source-position callback. */
+  fun removeSourcePositionListener(listener: () -> Unit) {
+    sourcePositionListeners.remove(listener)
+  }
+
+  internal fun notifySourcePositionChanged() {
+    for (i in sourcePositionListeners.lastIndex downTo 0) {
+      if (i < sourcePositionListeners.size) {
+        sourcePositionListeners[i].invoke()
+      }
+    }
+  }
+
+  /**
    * Computes the translation offset from [sourceCoordinates] to [consumerCoordinates] in pixels.
    *
    * **Structural RenderNode cycle prevention**: Returns `null` whenever [consumerCoordinates]
@@ -106,25 +159,132 @@ class LiuliBackdropState(
     val src = sourceCoordinates ?: return null
     if (!isRecorded || !src.isAttached || !consumerCoordinates.isAttached) return null
     if (isSameOrDescendant(child = consumerCoordinates, ancestor = src)) return null
-    return runCatching {
-      val sameRoot = src.findRootCoordinates() === consumerCoordinates.findRootCoordinates()
-      if (sameRoot) {
-        src.localPositionOf(consumerCoordinates, Offset.Zero)
-      } else {
+    return computeRelativeOffset(src, consumerCoordinates, subscribeCrossWindow = true)
+  }
+
+  /**
+   * Pure, non-subscribing variant of [offsetToConsumer] safe to invoke during layout/positioning
+   * callbacks without reading snapshot states ([sourceCoordinates], [isRecorded],
+   * [crossWindowRedrawSignal]) or mutating [hasCrossWindowConsumers].
+   */
+  fun peekOffsetToConsumer(consumerCoordinates: LayoutCoordinates): Offset? {
+    val src = latestSourceCoordinates ?: return null
+    if (!latestIsRecorded || !src.isAttached || !consumerCoordinates.isAttached) return null
+    if (isSameOrDescendant(child = consumerCoordinates, ancestor = src)) return null
+    return computeRelativeOffset(src, consumerCoordinates, subscribeCrossWindow = false)
+  }
+
+  private fun computeRelativeOffset(
+    src: LayoutCoordinates,
+    consumerCoordinates: LayoutCoordinates,
+    subscribeCrossWindow: Boolean,
+  ): Offset? = runCatching {
+    val sameRoot = src.findRootCoordinates() === consumerCoordinates.findRootCoordinates()
+    val offset = if (sameRoot) {
+      src.localPositionOf(consumerCoordinates, Offset.Zero)
+    } else {
+      if (subscribeCrossWindow) {
         // Subscribe to PreDraw signal only across windows (Dialog / Popup / BottomSheet)
         hasCrossWindowConsumers = true
         crossWindowRedrawSignal.value
-        val consumerScreen = consumerCoordinates.localToScreen(Offset.Zero)
-        val sourceScreen = src.localToScreen(Offset.Zero)
-        if (consumerScreen.isFinite && sourceScreen.isFinite) {
-          consumerScreen - sourceScreen
-        } else {
-          consumerCoordinates.positionInWindow() - src.positionInWindow()
-        }
       }
-    }.getOrNull()
+      val consumerScreen = consumerCoordinates.localToScreen(Offset.Zero)
+      val sourceScreen = src.localToScreen(Offset.Zero)
+      if (consumerScreen.isFinite && sourceScreen.isFinite) {
+        consumerScreen - sourceScreen
+      } else {
+        consumerCoordinates.positionInWindow() - src.positionInWindow()
+      }
+    }
+    offset.takeIf { it.isFinite }
+  }.getOrNull()
+}
+
+/**
+ * Tracks a backdrop consumer's quantized relative offset ([IntOffset]) against its active
+ * [LiuliBackdropState] and invokes [onOffsetChanged] only when:
+ * 1. The consumer is actively sampling a live backdrop (so non-backdrop surfaces in scrolling
+ *    lists incur zero invalidations), AND
+ * 2. The rounded relative offset to the backdrop source actually differs from the last drawn
+ *    offset (so source + consumer scrolling together, e.g. inside `LiuliCatalogStage`, and
+ *    sub-pixel spring settle jitter incur zero invalidations).
+ *
+ * Also listens for independent backdrop source movements so stationary overlays re-anchor
+ * cleanly when the source container shifts.
+ */
+class LiuliBackdropOffsetTracker(
+  private val onOffsetChanged: () -> Unit,
+) {
+  var consumerCoordinates: LayoutCoordinates? = null
+    private set
+
+  private var activeBackdrop: LiuliBackdropState? = null
+  private var lastDrawnOffset: IntOffset? = null
+  private var drewWithoutAnchoredOffset: Boolean = false
+
+  private val sourceListener: () -> Unit = {
+    checkOffsetChange()
+  }
+
+  /**
+   * Sets the currently sampled backdrop, or `null` when this consumer does not sample a live
+   * backdrop (e.g. `backdrop == null`, tinted material, or `ScrimFallback`).
+   */
+  fun updateBackdrop(backdrop: LiuliBackdropState?) {
+    if (activeBackdrop === backdrop) return
+    activeBackdrop?.removeSourcePositionListener(sourceListener)
+    activeBackdrop = backdrop
+    lastDrawnOffset = null
+    drewWithoutAnchoredOffset = false
+    backdrop?.addSourcePositionListener(sourceListener)
+  }
+
+  /** Records the relative offset actually used during the consumer's `draw()` pass. */
+  fun recordDrawnOffset(relativeOffset: Offset?) {
+    if (relativeOffset != null && relativeOffset.isFinite) {
+      lastDrawnOffset = relativeOffset.toQuantizedIntOffset()
+      drewWithoutAnchoredOffset = false
+    } else {
+      lastDrawnOffset = null
+      drewWithoutAnchoredOffset = true
+    }
+  }
+
+  /** Handles consumer positioning callbacks and invalidates only on real relative-offset changes. */
+  fun onConsumerPositioned(coordinates: LayoutCoordinates) {
+    if (!coordinates.isAttached) return
+    consumerCoordinates = coordinates
+    checkOffsetChange()
+  }
+
+  /** Releases listener registrations and cached coordinates when the consumer detaches/disposes. */
+  fun detach() {
+    activeBackdrop?.removeSourcePositionListener(sourceListener)
+    activeBackdrop = null
+    consumerCoordinates = null
+    lastDrawnOffset = null
+    drewWithoutAnchoredOffset = false
+  }
+
+  private fun checkOffsetChange() {
+    val backdrop = activeBackdrop ?: return
+    val coords = consumerCoordinates ?: return
+    if (!coords.isAttached) return
+
+    val current = backdrop.peekOffsetToConsumer(coords)?.toQuantizedIntOffset() ?: return
+    val previous = lastDrawnOffset
+    if ((previous != null && current != previous) || drewWithoutAnchoredOffset) {
+      // Optimistically update lastDrawnOffset so back-to-back source + consumer callbacks
+      // within the same layout pass only trigger a single invalidation.
+      lastDrawnOffset = current
+      drewWithoutAnchoredOffset = false
+      onOffsetChanged()
+    }
   }
 }
+
+internal fun Offset.toQuantizedIntOffset(): IntOffset =
+  IntOffset(x.roundToInt(), y.roundToInt())
 
 /**
  * Walks up [child]'s parent chain to determine whether [ancestor] wraps [child].
@@ -237,16 +397,21 @@ private class LiuliBackdropSourceNode(
 
   private var ownedLayer: GraphicsLayer? = null
   private var observer: ViewTreeObserver? = null
+  private var lastSourceRootPosition: Offset? = null
+  private var lastSourceScreenPosition: Offset? = null
 
   fun updateState(newState: LiuliBackdropState) {
     if (state !== newState) {
       if (state.graphicsLayer === ownedLayer) {
         state.graphicsLayer = null
+        state.sourceCoordinates = null
         state.isRecorded = false
       }
       state = newState
       state.graphicsLayer = ownedLayer
       state.isRecorded = false
+      lastSourceRootPosition = null
+      lastSourceScreenPosition = null
     }
   }
 
@@ -257,6 +422,8 @@ private class LiuliBackdropSourceNode(
     ownedLayer = layer
     state.graphicsLayer = layer
     state.isRecorded = false
+    lastSourceRootPosition = null
+    lastSourceScreenPosition = null
     observer = requireView().viewTreeObserver.also { it.addOnPreDrawListener(this) }
   }
 
@@ -275,6 +442,8 @@ private class LiuliBackdropSourceNode(
     }
     state.sourceCoordinates = null
     state.isRecorded = false
+    lastSourceRootPosition = null
+    lastSourceScreenPosition = null
   }
 
   override fun onPreDraw(): Boolean {
@@ -286,8 +455,25 @@ private class LiuliBackdropSourceNode(
   }
 
   override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
-    if (coordinates.isAttached) {
-      state.sourceCoordinates = coordinates
+    if (!coordinates.isAttached) return
+    val hadSource = lastSourceRootPosition != null
+    state.sourceCoordinates = coordinates
+    val rootPos = runCatching { coordinates.positionInRoot() }.getOrNull()?.takeIf { it.isFinite }
+    val screenPos = if (state.hasCrossWindowConsumers) {
+      runCatching { coordinates.localToScreen(Offset.Zero) }.getOrNull()?.takeIf { it.isFinite }
+    } else {
+      null
+    }
+    val rootMoved = hadSource && rootPos != null && rootPos != lastSourceRootPosition
+    val screenMoved = screenPos != null && lastSourceScreenPosition != null && screenPos != lastSourceScreenPosition
+    if (rootPos != null) {
+      lastSourceRootPosition = rootPos
+    }
+    if (screenPos != null) {
+      lastSourceScreenPosition = screenPos
+    }
+    if (rootMoved || screenMoved) {
+      state.notifySourcePositionChanged()
     }
   }
 

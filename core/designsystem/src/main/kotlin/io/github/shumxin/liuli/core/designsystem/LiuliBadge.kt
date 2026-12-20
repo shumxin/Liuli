@@ -6,9 +6,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -28,7 +31,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -42,6 +44,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.shumxin.liuli.core.backdrop.LiuliBackdropOffsetTracker
 import io.github.shumxin.liuli.core.backdrop.LiuliBackdropState
 import io.github.shumxin.liuli.core.backdrop.LocalLiuliBackdropState
 import io.github.shumxin.liuli.core.backdrop.RetainLiuliBackdrop
@@ -149,7 +152,19 @@ fun LiuliBadge(
   val dotSizePx = with(density) { 4.dp.toPx() }
 
   var paddedSize by remember { mutableStateOf(IntSize.Zero) }
-  var badgeCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+  var backdropOffsetRevision by remember { mutableIntStateOf(0) }
+  val offsetTracker = remember {
+    LiuliBackdropOffsetTracker { backdropOffsetRevision += 1 }
+  }
+  val activeBackdrop = if (resolvedTint < 0.99f) resolvedBackdrop else null
+  SideEffect {
+    offsetTracker.updateBackdrop(activeBackdrop)
+  }
+  DisposableEffect(offsetTracker) {
+    onDispose {
+      offsetTracker.detach()
+    }
+  }
 
   val badgeW = (paddedSize.width - padXPx * 2).coerceAtLeast(0).toFloat()
   val badgeH = (paddedSize.height - padTopPx - padBottomPx).coerceAtLeast(0).toFloat()
@@ -192,7 +207,7 @@ fun LiuliBadge(
           modifier = Modifier
             .matchParentSize()
             .onGloballyPositioned { coords ->
-              if (coords.isAttached) badgeCoords = coords
+              offsetTracker.onConsumerPositioned(coords)
             },
         ) {
           val w = size.width
@@ -213,25 +228,29 @@ fun LiuliBadge(
 
           clipPath(capsulePath) {
             // 1. Underlying backdrop (when sibling LiuliBackdropState is available & tint < 1)
-            val bd = resolvedBackdrop
-            val coords = badgeCoords
+            // Read revision inside the Canvas draw scope so pure re-placements invalidate draw only.
+            backdropOffsetRevision
+            val bd = activeBackdrop
+            val coords = offsetTracker.consumerCoordinates
             val bdLayer = bd?.graphicsLayer
-            val drawnBackdrop = if (
+            val relativeOffset = if (
               bd != null &&
               !bd.isRecording &&
               bdLayer != null &&
-              coords != null &&
-              resolvedTint < 0.99f
+              coords != null
             ) {
-              val offset = bd.offsetToConsumer(coords)
-              if (offset != null) {
-                translate(left = -offset.x, top = -offset.y) {
-                  drawLayer(bdLayer)
-                }
-                true
-              } else {
-                false
+              bd.offsetToConsumer(coords)
+            } else {
+              null
+            }
+            if (bd != null) {
+              offsetTracker.recordDrawnOffset(relativeOffset)
+            }
+            val drawnBackdrop = if (bdLayer != null && relativeOffset != null) {
+              translate(left = -relativeOffset.x, top = -relativeOffset.y) {
+                drawLayer(bdLayer)
               }
+              true
             } else {
               false
             }
