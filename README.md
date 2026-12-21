@@ -38,3 +38,15 @@ Strictly follows [Now in Android Modularization](https://github.com/android/nowi
 ./gradlew testDebugUnitTest
 ./gradlew :app-catalog:assembleDebug :app-catalog:assembleRelease
 ```
+
+## Acknowledgements
+
+- **[Liquid Glass UI (`bilalgursen/liquid-glass`)](https://github.com/bilalgursen/liquid-glass)** ([docs](https://liquidglass.onemorethink.dev)) — MIT License (`Copyright (c) 2026 Bilal Abdullah Gürşen`). Liuli's AGSL optical lighting/refraction pipeline, spring physics constants, component interaction choreography, and portions of the catalog showcase are ported to Android/Jetpack Compose from or inspired by this project.
+- **[Kyant0/Shapes](https://github.com/Kyant0/Shapes)** — Apache License 2.0. Provides G2 continuous-curvature rounded rectangle and capsule geometry.
+- **[Now in Android](https://github.com/android/nowinandroid)** — Apache License 2.0. Reference for the downward-only Gradle modularization and `build-logic` convention plugin layout.
+
+## License
+
+Copyright 2026 shumxin.
+
+Licensed under the **Apache License, Version 2.0** — see [LICENSE](LICENSE) for the full license text and [NOTICE](NOTICE) for third-party copyright and license attributions.

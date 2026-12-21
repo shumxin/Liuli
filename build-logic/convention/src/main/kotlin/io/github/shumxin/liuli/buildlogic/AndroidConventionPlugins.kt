@@ -2,17 +2,65 @@ package io.github.shumxin.liuli.buildlogic
 
 import com.android.build.api.dsl.ApplicationExtension
 import com.android.build.api.dsl.LibraryExtension
+import com.android.build.api.variant.ApplicationAndroidComponentsExtension
+import com.android.build.api.variant.LibraryAndroidComponentsExtension
+import org.gradle.api.DefaultTask
 import org.gradle.api.JavaVersion
 import org.gradle.api.Plugin
 import org.gradle.api.Project
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.CacheableTask
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
 import org.gradle.kotlin.dsl.configure
 import org.gradle.kotlin.dsl.dependencies
+import org.gradle.kotlin.dsl.register
 
 internal object AndroidConfig {
   const val COMPILE_SDK = 37
   const val MIN_SDK = 26
   const val TARGET_SDK = 36
 }
+
+/**
+ * Packages the root `LICENSE` and `NOTICE` files into `META-INF/LIULI-LICENSE` and
+ * `META-INF/LIULI-NOTICE` so every published AAR and APK retains Apache-2.0 and upstream
+ * MIT attribution notices.
+ */
+@CacheableTask
+abstract class SyncLiuliNoticeResourcesTask : DefaultTask() {
+  @get:InputFile
+  @get:PathSensitive(PathSensitivity.NONE)
+  abstract val licenseFile: RegularFileProperty
+
+  @get:InputFile
+  @get:PathSensitive(PathSensitivity.NONE)
+  abstract val noticeFile: RegularFileProperty
+
+  @get:OutputDirectory
+  abstract val outputDir: DirectoryProperty
+
+  @TaskAction
+  fun sync() {
+    val metaInf = outputDir.get().asFile.resolve("META-INF")
+    metaInf.mkdirs()
+    licenseFile.get().asFile.copyTo(metaInf.resolve("LIULI-LICENSE"), overwrite = true)
+    noticeFile.get().asFile.copyTo(metaInf.resolve("LIULI-NOTICE"), overwrite = true)
+  }
+}
+
+private fun Project.registerLiuliNoticeResourcesTask(variantName: String) =
+  tasks.register<SyncLiuliNoticeResourcesTask>(
+    "sync${variantName.replaceFirstChar { it.uppercase() }}LiuliNoticeResources",
+  ) {
+    val rootDir = rootProject.layout.projectDirectory
+    licenseFile.set(rootDir.file("LICENSE"))
+    noticeFile.set(rootDir.file("NOTICE"))
+  }
 
 class AndroidLibraryConventionPlugin : Plugin<Project> {
   override fun apply(target: Project) {
@@ -32,6 +80,16 @@ class AndroidLibraryConventionPlugin : Plugin<Project> {
         compileOptions {
           sourceCompatibility = JavaVersion.VERSION_17
           targetCompatibility = JavaVersion.VERSION_17
+        }
+      }
+
+      extensions.configure<LibraryAndroidComponentsExtension> {
+        onVariants { variant ->
+          val taskProvider = registerLiuliNoticeResourcesTask(variant.name)
+          variant.sources.resources?.addGeneratedSourceDirectory(
+            taskProvider,
+            SyncLiuliNoticeResourcesTask::outputDir,
+          )
         }
       }
 
@@ -83,6 +141,22 @@ class AndroidApplicationConventionPlugin : Plugin<Project> {
         compileOptions {
           sourceCompatibility = JavaVersion.VERSION_17
           targetCompatibility = JavaVersion.VERSION_17
+        }
+
+        packaging {
+          resources {
+            pickFirsts += setOf("META-INF/LIULI-LICENSE", "META-INF/LIULI-NOTICE")
+          }
+        }
+      }
+
+      extensions.configure<ApplicationAndroidComponentsExtension> {
+        onVariants { variant ->
+          val taskProvider = registerLiuliNoticeResourcesTask(variant.name)
+          variant.sources.resources?.addGeneratedSourceDirectory(
+            taskProvider,
+            SyncLiuliNoticeResourcesTask::outputDir,
+          )
         }
       }
 
