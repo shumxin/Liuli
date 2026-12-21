@@ -67,6 +67,17 @@ class LiuliShadersTest {
   }
 
   @Test
+  fun pressGlow_appliesShadowToeMaskToAvoidAmplifyingDarkBackdropTint() {
+    listOf(
+      LiuliShaders.LIULI_SURFACE_AGSL,
+      LiuliShaders.LIULI_TINTED_GLASS_AGSL,
+    ).forEach { src ->
+      assertTrue(src.contains("float shadowMask = smoothstep("))
+      assertTrue(src.contains("liftedL = mix(glassL, liftedL, shadowMask);"))
+    }
+  }
+
+  @Test
   fun continuousShape_clampsRadiusToHalfMinDimension() {
     val shape = ContinuousRoundedCornerShape(cornerRadius = 100.dp)
     val density = Density(density = 2f)

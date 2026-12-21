@@ -192,7 +192,8 @@ object LiuliShaders {
 
     // Dual-layer press lighting calibrated to liquid-glass engine.ts (GLOW + LIGHT):
     // 1. GLOW: luminance-preserving lift L^(1/(1+glow)) / L (piecewise sqrt, zero transcendentals),
-    //    keeping black black and white white while richly brightening colored glass.
+    //    keeping near-black dark UI chrome neutral (shadow toe on peak channel) and white white
+    //    while richly brightening colored glass.
     // 2. LIGHT: anchored linear radial white highlight at the press landing point.
     half3 applyPressGlow(half3 rgb, float2 local) {
       float refH = max(min(resolution.x, resolution.y), 1.0);
@@ -202,19 +203,24 @@ object LiuliShaders {
         float d2 = dot(gd, gd);
         float glowHere = (glowProgress * 3.55) * exp(-min(d2, 12.0));
         if (glowHere > 0.005) {
-          float glassL = max(float(dot(rgb, half3(0.2126, 0.7152, 0.0722))), 0.002);
-          float e = 1.0 / (1.0 + glowHere);
-          float s1 = sqrt(glassL);
-          float s2 = sqrt(s1);
-          float liftedL;
-          if (e >= 0.5) {
-            liftedL = mix(glassL, s1, (1.0 - e) * 2.0);
-          } else if (e >= 0.25) {
-            liftedL = mix(s1, s2, (0.5 - e) * 4.0);
-          } else {
-            liftedL = mix(s2, 1.0, (0.25 - e) * 4.0);
+          float peak = max(float(rgb.r), max(float(rgb.g), float(rgb.b)));
+          float shadowMask = smoothstep(0.14, 0.44, peak);
+          if (shadowMask > 0.001) {
+            float glassL = max(float(dot(rgb, half3(0.2126, 0.7152, 0.0722))), 0.002);
+            float e = 1.0 / (1.0 + glowHere);
+            float s1 = sqrt(glassL);
+            float s2 = sqrt(s1);
+            float liftedL;
+            if (e >= 0.5) {
+              liftedL = mix(glassL, s1, (1.0 - e) * 2.0);
+            } else if (e >= 0.25) {
+              liftedL = mix(s1, s2, (0.5 - e) * 4.0);
+            } else {
+              liftedL = mix(s2, 1.0, (0.25 - e) * 4.0);
+            }
+            liftedL = mix(glassL, liftedL, shadowMask);
+            rgb = clamp(rgb * half(liftedL / glassL), half3(0.0), half3(1.0));
           }
-          rgb = clamp(rgb * half(liftedL / glassL), half3(0.0), half3(1.0));
         }
       }
       if (pressProgress > 0.004) {
@@ -601,7 +607,7 @@ object LiuliShaders {
         baseRgb = clamp(baseRgb + half3(rimAmt), half3(0.0), half3(1.0));
       }
 
-      // Dual-layer press lighting: GLOW (luminance-preserving lift) + LIGHT (anchored white highlight)
+      // Dual-layer press lighting: GLOW (luminance-preserving lift with shadow toe) + LIGHT (anchored white highlight)
       float refH = max(minDim, 1.0);
       if (glowProgress > 0.004) {
         float2 gPx = glowOrigin * resolution;
@@ -609,19 +615,24 @@ object LiuliShaders {
         float d2 = dot(gd, gd);
         float glowHere = (glowProgress * 3.55) * exp(-min(d2, 12.0));
         if (glowHere > 0.005) {
-          float glassL = max(float(dot(baseRgb, half3(0.2126, 0.7152, 0.0722))), 0.002);
-          float e = 1.0 / (1.0 + glowHere);
-          float s1 = sqrt(glassL);
-          float s2 = sqrt(s1);
-          float liftedL;
-          if (e >= 0.5) {
-            liftedL = mix(glassL, s1, (1.0 - e) * 2.0);
-          } else if (e >= 0.25) {
-            liftedL = mix(s1, s2, (0.5 - e) * 4.0);
-          } else {
-            liftedL = mix(s2, 1.0, (0.25 - e) * 4.0);
+          float peak = max(float(baseRgb.r), max(float(baseRgb.g), float(baseRgb.b)));
+          float shadowMask = smoothstep(0.14, 0.44, peak);
+          if (shadowMask > 0.001) {
+            float glassL = max(float(dot(baseRgb, half3(0.2126, 0.7152, 0.0722))), 0.002);
+            float e = 1.0 / (1.0 + glowHere);
+            float s1 = sqrt(glassL);
+            float s2 = sqrt(s1);
+            float liftedL;
+            if (e >= 0.5) {
+              liftedL = mix(glassL, s1, (1.0 - e) * 2.0);
+            } else if (e >= 0.25) {
+              liftedL = mix(s1, s2, (0.5 - e) * 4.0);
+            } else {
+              liftedL = mix(s2, 1.0, (0.25 - e) * 4.0);
+            }
+            liftedL = mix(glassL, liftedL, shadowMask);
+            baseRgb = clamp(baseRgb * half(liftedL / glassL), half3(0.0), half3(1.0));
           }
-          baseRgb = clamp(baseRgb * half(liftedL / glassL), half3(0.0), half3(1.0));
         }
       }
       if (pressProgress > 0.004) {
