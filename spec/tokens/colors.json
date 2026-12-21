@@ -1,0 +1,37 @@
+{
+  "description": "Dark-first and Light-mode semantic color tokens (ARGB hex format #AARRGGBB).",
+  "dark": {
+    "accentBlue": "#FF5C94FA",
+    "accentEmerald": "#FF4CDB90",
+    "accentAmber": "#FFFABE52",
+    "accentViolet": "#FFAD8FFF",
+    "accentCyan": "#FF52D1EB",
+    "accentCoral": "#FFFF7A75",
+    "inkPrimary": "#F5FFFFFF",
+    "inkSecondary": "#9EFFFFFF",
+    "inkTertiary": "#75FFFFFF",
+    "insetCard": "#38000000",
+    "insetCardReducedTransparency": "#66000000",
+    "hairline": "#14FFFFFF",
+    "trackInactive": "#4AFFFFFF",
+    "surfaceBase": "#FF0D1017",
+    "edgeFadeBase": "#FF0F1117"
+  },
+  "light": {
+    "accentBlue": "#FF007AFF",
+    "accentEmerald": "#FF28B968",
+    "accentAmber": "#FFE59500",
+    "accentViolet": "#FF7B5CFA",
+    "accentCyan": "#FF00A7CC",
+    "accentCoral": "#FFFF3B30",
+    "inkPrimary": "#E8111318",
+    "inkSecondary": "#99111318",
+    "inkTertiary": "#6E111318",
+    "insetCard": "#ADFFFFFF",
+    "insetCardReducedTransparency": "#EBFFFFFF",
+    "hairline": "#1A000000",
+    "trackInactive": "#33000000",
+    "surfaceBase": "#FFF2F4F8",
+    "edgeFadeBase": "#FFF4F6FA"
+  }
+}

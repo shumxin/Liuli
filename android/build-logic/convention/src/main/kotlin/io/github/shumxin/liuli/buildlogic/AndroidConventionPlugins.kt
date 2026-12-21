@@ -57,9 +57,9 @@ private fun Project.registerLiuliNoticeResourcesTask(variantName: String) =
   tasks.register<SyncLiuliNoticeResourcesTask>(
     "sync${variantName.replaceFirstChar { it.uppercase() }}LiuliNoticeResources",
   ) {
-    val rootDir = rootProject.layout.projectDirectory
-    licenseFile.set(rootDir.file("LICENSE"))
-    noticeFile.set(rootDir.file("NOTICE"))
+    val repoRootDir = rootProject.layout.projectDirectory.dir("..")
+    licenseFile.set(repoRootDir.file("LICENSE"))
+    noticeFile.set(repoRootDir.file("NOTICE"))
   }
 
 class AndroidLibraryConventionPlugin : Plugin<Project> {

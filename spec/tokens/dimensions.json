@@ -1,0 +1,38 @@
+{
+  "description": "Shared geometry, shape scale, and component sizing tokens (in logical dp/pt/vp units).",
+  "cornerRadii": {
+    "xs": 8,
+    "sm": 10,
+    "md": 12,
+    "lg": 14,
+    "xl": 16,
+    "xxl": 22,
+    "xxxl": 26,
+    "capsule": "halfMinDimension"
+  },
+  "concentricRule": "max(0, outerRadius - inset)",
+  "button": {
+    "minGap": 8,
+    "disabledOpacity": 0.4,
+    "sizes": {
+      "sm": { "height": 32, "horizontalPadding": 16, "contentGap": 6, "fontSize": 13, "iconSize": 14 },
+      "md": { "height": 40, "horizontalPadding": 20, "contentGap": 8, "fontSize": 14, "iconSize": 16 },
+      "lg": { "height": 48, "horizontalPadding": 24, "contentGap": 8, "fontSize": 15, "iconSize": 18 },
+      "xl": { "height": 64, "horizontalPadding": 32, "contentGap": 10, "fontSize": 18, "iconSize": 20 }
+    }
+  },
+  "tabs": {
+    "trackPadding": 4,
+    "sizes": {
+      "sm": { "itemHeight": 28, "horizontalPadding": 12, "fontSize": 12, "iconSize": 14, "iconGap": 6, "verticalOuterCorner": 18 },
+      "md": { "itemHeight": 32, "horizontalPadding": 14, "fontSize": 13, "iconSize": 16, "iconGap": 6, "verticalOuterCorner": 20 },
+      "lg": { "itemHeight": 40, "horizontalPadding": 16, "fontSize": 14, "iconSize": 16, "iconGap": 8, "verticalOuterCorner": 24 }
+    }
+  },
+  "bars": {
+    "tabBarCapsuleHeight": 56,
+    "tabBarTrailingGap": 10,
+    "topAppBarContentTopPadding": 80,
+    "tabBarContentBottomPadding": 100
+  }
+}

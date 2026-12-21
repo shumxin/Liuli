@@ -1,0 +1,62 @@
+{
+  "description": "Cross-platform golden test vectors for Liuli motion & spring physics (Kotlin / Swift / ArkTS).",
+  "tolerance": 0.001,
+  "rubberBand": [
+    { "distance": 0.0, "limit": 24.0, "coefficient": 0.55, "expected": 0.0 },
+    { "distance": 12.0, "limit": 24.0, "coefficient": 0.55, "expected": 5.176471 },
+    { "distance": 48.0, "limit": 24.0, "coefficient": 0.55, "expected": 12.571429 },
+    { "distance": -48.0, "limit": 24.0, "coefficient": 0.55, "expected": -12.571429 },
+    { "distance": 240.0, "limit": 24.0, "coefficient": 0.55, "expected": 20.307692 }
+  ],
+  "dampedSpring": [
+    {
+      "name": "Slide_0_to_100_60fps",
+      "start": 0.0,
+      "target": 100.0,
+      "omega": 14.0,
+      "zeta": 0.75,
+      "dt": 0.016666666666666666,
+      "samples": [
+        { "step": 1, "value": 2.41984, "velocity": 273.13528 },
+        { "step": 5, "value": 37.16016, "velocity": 615.28311 },
+        { "step": 10, "value": 79.82651, "velocity": 367.67163 },
+        { "step": 20, "value": 102.82736, "velocity": 3.50612 },
+        { "step": 40, "value": 99.92069, "velocity": -0.21143 }
+      ]
+    },
+    {
+      "name": "Press_0_to_1_60fps",
+      "start": 0.0,
+      "target": 1.0,
+      "omega": 16.0,
+      "zeta": 0.6,
+      "dt": 0.016666666666666666,
+      "samples": [
+        { "step": 1, "value": 0.03186, "velocity": 3.6083 },
+        { "step": 5, "value": 0.48788, "velocity": 7.86861 },
+        { "step": 10, "value": 0.97959, "velocity": 3.4157 },
+        { "step": 20, "value": 1.04516, "velocity": -0.73559 },
+        { "step": 40, "value": 1.00007, "velocity": 0.02585 }
+      ]
+    },
+    {
+      "name": "Drag_0_to_100_60fps",
+      "start": 0.0,
+      "target": 100.0,
+      "omega": 40.0,
+      "zeta": 0.999,
+      "dt": 0.016666666666666666,
+      "samples": [
+        { "step": 1, "value": 14.43555, "velocity": 1369.82251 },
+        { "step": 5, "value": 84.58534, "velocity": 475.47668 },
+        { "step": 10, "value": 99.03687, "velocity": 33.66027 },
+        { "step": 20, "value": 99.99781, "velocity": 0.08244 },
+        { "step": 40, "value": 100.0, "velocity": 0.0 }
+      ]
+    }
+  ],
+  "tabArrivalThreshold": [
+    { "axisSize": 180.0, "travelSpan": 190.0, "expected": 11.4 },
+    { "axisSize": 180.0, "travelSpan": 661.0, "expected": 39.66 }
+  ]
+}

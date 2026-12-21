@@ -1,24 +1,53 @@
 # Gradle & Kotlin caches
 .gradle/
+**/.gradle/
 .kotlin/
+**/.kotlin/
 build/
 **/build/
 
-# Local environment & IDE files
+# Android / JetBrains IDE
 local.properties
+**/local.properties
 .idea/
+**/.idea/
 *.iml
 *.ipr
 *.iws
 .cxx/
+**/.cxx/
 captures/
-
-# Build outputs
 *.apk
 *.aab
 *.ap_
 *.dex
 *.class
+
+# iOS / Xcode / SwiftPM
+.build/
+**/.build/
+.swiftpm/
+**/.swiftpm/
+DerivedData/
+**/DerivedData/
+xcuserdata/
+**/xcuserdata/
+*.xcscmblueprint
+*.xccheckout
+*.moved-aside
+*.xcuserstate
+
+# HarmonyOS / DevEco Studio / Hvigor / OHPM
+harmony/.hvigor/
+harmony/**/.hvigor/
+harmony/oh_modules/
+harmony/**/oh_modules/
+harmony/.preview/
+harmony/**/.preview/
+*.har
+*.hap
+*.hsp
+*.app
 
 # macOS / OS metadata
 .DS_Store
