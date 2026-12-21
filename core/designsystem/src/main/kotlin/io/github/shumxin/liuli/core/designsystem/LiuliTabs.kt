@@ -196,6 +196,27 @@ internal fun tabsSmoothstep(edge0: Float, edge1: Float, x: Float): Float {
   return t * t * (3f - 2f * t)
 }
 
+internal fun computeTabArrivalThreshold(axisSize: Float, travelSpan: Float): Float =
+  max(axisSize, travelSpan) * 0.06f
+
+internal fun isTabLensTraveling(
+  dragging: Boolean,
+  alreadyArrived: Boolean,
+  distToGoal: Float,
+  arrivalThreshold: Float,
+): Boolean = !dragging && !alreadyArrived && distToGoal > arrivalThreshold
+
+internal fun resolveTabBaseLabelColor(
+  isDisplaySelected: Boolean,
+  restingPillAlpha: Float,
+  selectedColor: Color,
+  unselectedColor: Color,
+): Color = if (isDisplaySelected && restingPillAlpha > 0.35f) {
+  selectedColor
+} else {
+  unselectedColor
+}
+
 /**
  * Liquid Glass Tabs / Segmented Control whose selection travels as a magnifying, refracting
  * Liquid Glass lens (`https://liquidglass.onemorethink.dev/docs/tabs`).
@@ -336,6 +357,9 @@ fun <T> LiuliTabs(
     }
 
     var lastNanos = 0L
+    var lastGoalIndex = -1
+    var travelSpan = 0f
+    var travelArrived = false
     while (lensActive) {
       val stillRunning = withFrameNanos { now ->
         val dt = if (lastNanos == 0L) 1f / 60f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
@@ -346,11 +370,22 @@ fun <T> LiuliTabs(
         if (targetBox == null) {
           lensActive = false
           optimisticIndex = null
+          wasTraveling = false
           return@withFrameNanos false
         }
 
         val curDrag = dragPos
         val dragging = curDrag != null
+        if (dragging || isApart) {
+          lastGoalIndex = -1
+          travelSpan = 0f
+          travelArrived = false
+        } else if (lastGoalIndex != effectiveIndex) {
+          lastGoalIndex = effectiveIndex
+          travelSpan = hypot(mx.value - targetBox.cx, my.value - targetBox.cy)
+          travelArrived = false
+        }
+
         val goal = when {
           dragging -> {
             val nearIdx = findNearestTabIndex(curDrag.x, curDrag.y, optionBoxes, isVertical)
@@ -369,7 +404,16 @@ fun <T> LiuliTabs(
 
         val axisSize = if (isVertical) targetBox.height else targetBox.width
         val distToGoal = hypot(mx.value - goal.cx, my.value - goal.cy)
-        val traveling = !dragging && distToGoal > axisSize * 0.06f
+        val arrivalThreshold = computeTabArrivalThreshold(axisSize, travelSpan)
+        if (!dragging && !isApart && distToGoal <= arrivalThreshold) {
+          travelArrived = true
+        }
+        val traveling = isTabLensTraveling(
+          dragging = dragging || isApart,
+          alreadyArrived = travelArrived,
+          distToGoal = distToGoal,
+          arrivalThreshold = arrivalThreshold,
+        )
 
         if (wasTraveling && !traveling && !isPressed && !isApart && !isLeaving) {
           landingGlow = 1f
@@ -391,6 +435,7 @@ fun <T> LiuliTabs(
           isApart = false
           isLeaving = false
           optimisticIndex = null
+          wasTraveling = false
           pressSpring.snapTo(0f)
           budSpring.snapTo(1f)
           landingGlow = 0f
@@ -401,6 +446,7 @@ fun <T> LiuliTabs(
         if (!moving && !isPressed && !isApart) {
           snapLensTo(targetBox)
           optimisticIndex = null
+          wasTraveling = false
           lensActive = false
           return@withFrameNanos false
         }
@@ -647,11 +693,12 @@ fun <T> LiuliTabs(
           val itemContent: @Composable (Int, LiuliTabOption<T>, Modifier) -> Unit = { index, option, itemMod ->
             val isSelected = index == selectedIndex
             val showsRestingPill = index == displaySelectedIndex
-            val labelColor = if (showsRestingPill && (!lensActive || pressClamped < 0.35f)) {
-              resolvedSelectedColor
-            } else {
-              resolvedUnselectedColor
-            }
+            val labelColor = resolveTabBaseLabelColor(
+              isDisplaySelected = showsRestingPill,
+              restingPillAlpha = restingPillAlpha,
+              selectedColor = resolvedSelectedColor,
+              unselectedColor = resolvedUnselectedColor,
+            )
             Box(
               modifier = itemMod
                 .height(size.itemHeight)

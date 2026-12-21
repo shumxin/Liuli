@@ -1,7 +1,12 @@
 package io.github.shumxin.liuli.core.designsystem
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import io.github.shumxin.liuli.core.motion.LiuliDampedSpring
+import io.github.shumxin.liuli.core.motion.LiuliEngineSprings
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LiuliTabsTest {
@@ -55,5 +60,85 @@ class LiuliTabsTest {
     assertEquals(0.5f, tabsSmoothstep(0.04f, 0.40f, 0.22f), 1e-4f)
     assertEquals(1f, tabsSmoothstep(0.04f, 0.40f, 0.40f), 1e-5f)
     assertEquals(1f, tabsSmoothstep(0.04f, 0.40f, 1.0f), 1e-5f)
+  }
+
+  @Test
+  fun farTabJump_transitionsTravelingOnceWithoutOvershootReopenOrDoubleGlow() {
+    // 4-tab layout (Day, Week, Month, Year): jumping 0 -> 3 spans >3x destination width.
+    // Underdamped Slide spring overshoots past 6% of a single tab width, so arrival must be
+    // span-scaled and latched so pressSpring & landingGlow never double-trigger.
+    val startCx = 90f
+    val targetCx = 751f
+    val targetWidth = 180f
+    val mx = LiuliDampedSpring(value = startCx)
+    val press = LiuliDampedSpring(value = 0f)
+
+    val travelSpan = abs(startCx - targetCx)
+    val threshold = computeTabArrivalThreshold(axisSize = targetWidth, travelSpan = travelSpan)
+    var arrived = false
+    var wasTraveling = false
+    var travelingFalseToTrue = 0
+    var travelingTrueToFalse = 0
+    var pressReopenedAfterClosing = false
+    var sawClosing = false
+    var prevPress = 0f
+
+    val dt = 1f / 60f
+    repeat(120) {
+      mx.step(targetCx, LiuliEngineSprings.Slide, dt)
+      val dist = abs(mx.value - targetCx)
+      if (dist <= threshold) {
+        arrived = true
+      }
+      val traveling = isTabLensTraveling(
+        dragging = false,
+        alreadyArrived = arrived,
+        distToGoal = dist,
+        arrivalThreshold = threshold,
+      )
+      if (!wasTraveling && traveling) travelingFalseToTrue++
+      if (wasTraveling && !traveling) travelingTrueToFalse++
+      wasTraveling = traveling
+
+      press.step(if (traveling) 1f else 0f, LiuliEngineSprings.Press, dt)
+      if (!traveling && press.value < prevPress) {
+        sawClosing = true
+      }
+      if (sawClosing && traveling) {
+        pressReopenedAfterClosing = true
+      }
+      prevPress = press.value
+    }
+
+    assertEquals("Traveling should start exactly once", 1, travelingFalseToTrue)
+    assertEquals("Landing should trigger exactly once (no overshoot reopen)", 1, travelingTrueToFalse)
+    assertTrue("Lens must not re-open after starting to close", !pressReopenedAfterClosing)
+  }
+
+  @Test
+  fun baseLabelColor_staysUnselectedWhileTravelingLensHidesRestingPill() {
+    val selected = Color.White
+    val unselected = Color.Gray
+    // At rest (resting pill visible): selected tab uses selected ink
+    assertEquals(
+      selected,
+      resolveTabBaseLabelColor(
+        isDisplaySelected = true,
+        restingPillAlpha = 1f,
+        selectedColor = selected,
+        unselectedColor = unselected,
+      ),
+    )
+    // During travel (resting pill hidden while lens is active): destination tab stays unselected
+    // on the base track so it never flashes selected color before the lens arrives
+    assertEquals(
+      unselected,
+      resolveTabBaseLabelColor(
+        isDisplaySelected = true,
+        restingPillAlpha = 0f,
+        selectedColor = selected,
+        unselectedColor = unselected,
+      ),
+    )
   }
 }
