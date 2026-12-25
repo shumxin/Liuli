@@ -34,6 +34,8 @@ dependencyResolutionManagement {
   }
 }
 
+include(":third-party:shapes")
+
 include(":shared:core:model")
 include(":shared:core:motion")
 include(":shared:core:backdrop")

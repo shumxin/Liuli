@@ -67,3 +67,14 @@ THIRD-PARTY NOTICES AND ATTRIBUTIONS
 
    Modularization structure follows Google's "Now in Android" architecture
    guidance (Apache License, Version 2.0).
+
+--------------------------------------------------------------------------------
+
+5. Kyant0/Shapes
+   https://github.com/Kyant0/Shapes
+   Copyright (C) 2026 Kyant
+   Licensed under the Apache License, Version 2.0.
+
+   Vendored from `io.github.kyant0:shapes:1.2.1` (`commonMain` sources) into
+   `third-party/shapes` and adapted for this repository's Compose Multiplatform
+   (`androidTarget` + `ohosArm64`) build matrix.
