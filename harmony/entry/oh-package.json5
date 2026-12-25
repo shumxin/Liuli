@@ -1,0 +1,13 @@
+{
+  "name": "entry",
+  "version": "0.1.0",
+  "description": "Liuli Catalog HarmonyOS host module.",
+  "main": "",
+  "author": "",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "libentry.so": "file:./src/main/cpp/types/libentry",
+    "compose": "file:./libs/compose.har",
+    "skikobridge": "file:./libs/skikobridge.har"
+  }
+}

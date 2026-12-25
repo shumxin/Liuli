@@ -12,7 +12,7 @@ THIRD-PARTY NOTICES AND ATTRIBUTIONS
    https://github.com/bilalgursen/liquid-glass
    https://liquidglass.onemorethink.dev
 
-   Portions of Liuli's optical shader pipeline (AGSL refraction, inner bevel
+   Portions of Liuli's optical shader pipeline (AGSL/SkSL refraction, inner bevel
    shading, Fresnel rim lighting, press glow/light, metaball stretch/morph
    geometry, and lens optics), damped spring physics parameters, component
    interaction choreography, and catalog showcase examples are ported from or
@@ -42,16 +42,25 @@ THIRD-PARTY NOTICES AND ATTRIBUTIONS
 
 --------------------------------------------------------------------------------
 
-2. Kyant0/Shapes (io.github.kyant0:shapes)
-   https://github.com/Kyant0/Shapes
+2. Tencent ovCompose / Compose Multiplatform for OpenHarmony
+   https://github.com/Tencent-TDS/ovCompose-sample
+   Copyright (C) 2025 THL A29 Limited, a Tencent company. All rights reserved.
    Licensed under the Apache License, Version 2.0.
 
-   Used in `:core:optics` for G2 continuous-curvature rounded rectangle and
-   capsule outlines (`ContinuousRoundedCornerShape`).
+   Used for HarmonyOS (`ohosArm64`) Compose Multiplatform rendering, Skiko
+   runtime bridging (`compose.har`, `skikobridge.har`), and ArkUI host wiring.
 
 --------------------------------------------------------------------------------
 
-3. AndroidX / Jetpack Compose
+3. JetBrains Compose Multiplatform & Skiko
+   https://github.com/JetBrains/compose-multiplatform
+   https://github.com/JetBrains/skiko
+   Copyright (C) JetBrains s.r.o.
+   Licensed under the Apache License, Version 2.0.
+
+--------------------------------------------------------------------------------
+
+4. AndroidX / Jetpack Compose
    https://developer.android.com/jetpack/androidx
    Copyright (C) The Android Open Source Project
    Licensed under the Apache License, Version 2.0.

@@ -7,6 +7,6 @@ android {
 }
 
 dependencies {
-  api(projects.core.designsystem)
+  api(projects.shared.core.designsystem)
   api(libs.androidx.compose.material3)
 }

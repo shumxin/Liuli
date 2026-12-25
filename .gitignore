@@ -40,11 +40,18 @@ xcuserdata/
 # HarmonyOS / DevEco Studio / Hvigor / OHPM
 harmony/.hvigor/
 harmony/**/.hvigor/
+harmony/.appanalyzer/
+harmony/.clang-tidy
+harmony/.clangd
 harmony/oh_modules/
 harmony/**/oh_modules/
 harmony/.preview/
 harmony/**/.preview/
+harmony/entry/libs/arm64-v8a/*.so
+harmony/entry/src/main/cpp/include/lib*_api.h
 *.har
+!harmony/entry/libs/compose.har
+!harmony/entry/libs/skikobridge.har
 *.hap
 *.hsp
 *.app

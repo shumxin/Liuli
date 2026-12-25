@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Liuli Catalog HarmonyOS host"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Liuli LiquidGlass Catalog"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Liuli Catalog"
+    }
+  ]
+}

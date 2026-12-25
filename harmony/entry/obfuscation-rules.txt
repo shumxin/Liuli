@@ -1,0 +1,1 @@
+# Keep native JNI/NAPI bridge symbols intact.

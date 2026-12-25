@@ -1,5 +1,5 @@
 plugins {
-  alias(libs.plugins.liuli.android.feature)
+  alias(libs.plugins.liuli.android.library.compose)
 }
 
 android {
@@ -7,5 +7,10 @@ android {
 }
 
 dependencies {
-  implementation(projects.adapter.material3)
+  implementation(projects.shared.core.model)
+  implementation(projects.shared.core.motion)
+  implementation(projects.shared.core.backdrop)
+  implementation(projects.shared.core.optics)
+  implementation(projects.shared.core.designsystem)
+  implementation(projects.android.adapter.material3)
 }

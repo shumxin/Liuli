@@ -20,14 +20,6 @@ android {
 }
 
 dependencies {
-  implementation(projects.core.model)
-  implementation(projects.core.motion)
-  implementation(projects.core.backdrop)
-  implementation(projects.core.optics)
-  implementation(projects.core.designsystem)
-  implementation(projects.feature.gallery)
-  implementation(projects.feature.components)
-  implementation(projects.feature.overlays)
-  implementation(projects.feature.controls)
-  implementation(projects.feature.m3demo)
+  implementation(projects.shared.catalog)
+  implementation(projects.android.feature.m3demo)
 }
