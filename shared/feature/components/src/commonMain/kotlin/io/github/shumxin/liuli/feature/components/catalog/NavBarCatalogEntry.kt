@@ -265,6 +265,7 @@ private fun NavBarDetailShowcase(ctx: LiuliDetailContext) {
             {
               LiuliIconButton(
                 size = LiuliNavBarDefaults.CapsuleHeight,
+                style = LiuliNavBarDefaults.style(),
                 onClick = {
                   unreadCount = (unreadCount + 1).coerceAtMost(120)
                   ctx.onShowToast("Trailing action: +1 unread ($unreadCount)", LiuliToastKind.Info)

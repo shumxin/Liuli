@@ -222,14 +222,23 @@ fun LiuliCatalogApp(
           visible = activeDetailId == null,
           collapsed = navCollapseState.isCollapsed,
           onExpand = { navCollapseState.expand() },
-          style = LiuliNavBarDefaults.Style.copy(
-            rimStyle = LiuliRimStyle.Field,
-            scrimOpacity = activeControls.scrimOpacity,
-            shadowElevation = 14.dp,
+          style = LiuliNavBarDefaults.style(isDark = activeControls.darkTheme).copy(
+            scrimOpacity = if (activeControls.darkTheme) {
+              activeControls.scrimOpacity
+            } else {
+              maxOf(activeControls.scrimOpacity, 0.42f)
+            },
           ),
           trailingAction = {
             LiuliIconButton(
               size = LiuliNavBarDefaults.CapsuleHeight,
+              style = LiuliNavBarDefaults.style(isDark = activeControls.darkTheme).copy(
+                scrimOpacity = if (activeControls.darkTheme) {
+                  activeControls.scrimOpacity
+                } else {
+                  maxOf(activeControls.scrimOpacity, 0.42f)
+                },
+              ),
               onClick = {
                 scope.launch { activeListState.animateScrollToItem(0) }
                 navCollapseState.expand()

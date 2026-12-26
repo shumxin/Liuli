@@ -112,8 +112,43 @@ object LiuliNavBarDefaults {
   /** Default frosted Liquid Glass style tuned for floating bottom navigation bars. */
   val Style: LiuliStyle = LiuliStyle.Regular.copy(
     rimStyle = LiuliRimStyle.Field,
-    scrimOpacity = 0.14f,
+    scrimOpacity = 0.22f,
     shadowElevation = 14.dp,
+  )
+
+  /**
+   * Theme-aware Liquid Glass style for [LiuliNavBar].
+   * Light mode raises frosted diffusion (`0.44f`) so dark/saturated backdrops (photos, Aurora)
+   * stay translucent while guaranteeing high contrast for dark charcoal & blue labels.
+   */
+  @Composable
+  fun style(isDark: Boolean = LiuliTheme.colors.isDark): LiuliStyle = LiuliStyle.Regular.copy(
+    rimStyle = LiuliRimStyle.Field,
+    scrimOpacity = if (isDark) 0.16f else 0.44f,
+    shadowElevation = 14.dp,
+  )
+
+  /**
+   * Theme-aware color tokens for [LiuliNavBar] calibrated for both light plain/grid surfaces
+   * and dark/saturated photographic or Aurora backdrops.
+   */
+  @Composable
+  fun colors(
+    selectedIconColor: Color = LiuliTheme.colors.accentBlue,
+    selectedTextColor: Color = LiuliTheme.colors.accentBlue,
+    unselectedIconColor: Color = if (LiuliTheme.colors.isDark) Color(0xBDFFFFFF) else Color(0xD9111318),
+    unselectedTextColor: Color = if (LiuliTheme.colors.isDark) Color(0xB3FFFFFF) else Color(0xCC111318),
+    indicatorColor: Color = if (LiuliTheme.colors.isDark) Color.White.copy(alpha = 0.21f) else Color.White.copy(alpha = 0.86f),
+    indicatorBorderColor: Color = if (LiuliTheme.colors.isDark) Color.White.copy(alpha = 0.20f) else Color.Black.copy(alpha = 0.08f),
+    capsuleTintColor: Color = if (LiuliTheme.colors.isDark) Color.Transparent else Color(0x100F172A),
+  ): LiuliNavBarColors = LiuliNavBarColors(
+    selectedIconColor = selectedIconColor,
+    selectedTextColor = selectedTextColor,
+    unselectedIconColor = unselectedIconColor,
+    unselectedTextColor = unselectedTextColor,
+    indicatorColor = indicatorColor,
+    indicatorBorderColor = indicatorBorderColor,
+    capsuleTintColor = capsuleTintColor,
   )
 
   /**
@@ -154,6 +189,20 @@ object LiuliNavBarDefaults {
     return scrubPosition.roundToInt().coerceIn(0, itemCount - 1)
   }
 }
+
+/**
+ * Semantic foreground and active-indicator color tokens for [LiuliNavBar].
+ */
+@Immutable
+data class LiuliNavBarColors(
+  val selectedIconColor: Color,
+  val selectedTextColor: Color,
+  val unselectedIconColor: Color,
+  val unselectedTextColor: Color,
+  val indicatorColor: Color,
+  val indicatorBorderColor: Color,
+  val capsuleTintColor: Color,
+)
 
 /**
  * Strongly-typed top-level destination descriptor for [LiuliNavBar].
@@ -243,7 +292,8 @@ fun <K> LiuliNavBar(
   collapsed: Boolean = false,
   onExpand: () -> Unit = {},
   applySystemInsets: Boolean = true,
-  style: LiuliStyle = LiuliNavBarDefaults.Style,
+  style: LiuliStyle = LiuliNavBarDefaults.style(),
+  navColors: LiuliNavBarColors = LiuliNavBarDefaults.colors(),
   backdrop: LiuliBackdropState? = null,
   trailingAction: (@Composable () -> Unit)? = null,
 ) {
@@ -280,6 +330,7 @@ fun <K> LiuliNavBar(
       onExpand = onExpand,
       applySystemInsets = applySystemInsets,
       style = style,
+      navColors = navColors,
       backdrop = backdrop,
       trailingAction = trailingAction,
     )
@@ -297,6 +348,7 @@ private fun <K> LiuliNavBarContent(
   onExpand: () -> Unit,
   applySystemInsets: Boolean,
   style: LiuliStyle,
+  navColors: LiuliNavBarColors,
   backdrop: LiuliBackdropState?,
   trailingAction: (@Composable () -> Unit)?,
 ) {
@@ -588,7 +640,7 @@ private fun <K> LiuliNavBarContent(
             NavItemGlyphWithBadge(
               item = active,
               active = true,
-              tint = colors.accentBlue,
+              tint = navColors.selectedIconColor,
               isDark = colors.isDark,
             )
           }
@@ -605,12 +657,6 @@ private fun <K> LiuliNavBarContent(
           val maxIdxF = (items.size - 1).coerceAtLeast(0).toFloat()
           val currentLensIdx = (if (lensActive) lensIndexSpring.value else selectedIndex.toFloat())
             .coerceIn(0f, maxIdxF)
-
-          val restingPillFill = if (colors.isDark) {
-            Color.White.copy(alpha = 0.16f)
-          } else {
-            Color.Black.copy(alpha = 0.08f)
-          }
 
           val supportsRealtime = liuliSupportsRealtimeShaders()
           val drawCrystalLens = lensActive && pressClamped > 0.01f && !a11y.reduceMotion
@@ -639,9 +685,16 @@ private fun <K> LiuliNavBarContent(
           Box(
             modifier = Modifier
               .fillMaxSize()
-              .clip(CircleShape),
+              .clip(CircleShape)
+              .then(
+                if (navColors.capsuleTintColor.alpha > 0.005f) {
+                  Modifier.background(navColors.capsuleTintColor)
+                } else {
+                  Modifier
+                },
+              ),
           ) {
-            // Layer 1 (behind shader): resting selection capsule
+            // Layer 1 (behind shader): luminous elevated resting selection capsule
             if (restingAlpha > 0.01f) {
               Box(
                 modifier = Modifier
@@ -654,7 +707,12 @@ private fun <K> LiuliNavBarContent(
                   .size(width = tabWidth, height = capsuleHeight - inset * 2)
                   .graphicsLayer { alpha = restingAlpha }
                   .clip(CircleShape)
-                  .background(restingPillFill),
+                  .background(navColors.indicatorColor)
+                  .border(
+                    width = 0.5.dp,
+                    color = navColors.indicatorBorderColor,
+                    shape = CircleShape,
+                  ),
               )
             }
 
@@ -742,7 +800,8 @@ private fun <K> LiuliNavBarContent(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
                   ) {
-                    val iconTint = if (active) colors.accentBlue else colors.inkSecondary
+                    val iconTint = if (active) navColors.selectedIconColor else navColors.unselectedIconColor
+                    val textColor = if (active) navColors.selectedTextColor else navColors.unselectedTextColor
                     NavItemGlyphWithBadge(
                       item = item,
                       active = active,
@@ -754,7 +813,7 @@ private fun <K> LiuliNavBarContent(
                       maxLines = 1,
                       overflow = TextOverflow.Ellipsis,
                       style = TextStyle(
-                        color = if (active) colors.inkPrimary else colors.inkSecondary,
+                        color = textColor,
                         fontSize = 10.sp,
                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                         shadow = liuliTextShadow(),

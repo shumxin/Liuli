@@ -59,7 +59,7 @@ fun LiuliTabBar(
   modifier: Modifier = Modifier,
   collapsed: Boolean = false,
   onExpand: () -> Unit = {},
-  style: LiuliStyle = LiuliNavBarDefaults.Style,
+  style: LiuliStyle = LiuliNavBarDefaults.style(),
   backdrop: LiuliBackdropState? = null,
   trailingAction: (@Composable () -> Unit)? = null,
 ) {
