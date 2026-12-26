@@ -77,6 +77,7 @@ internal object LiuliComponentRegistry {
       buttonCatalogSpec(),
       actionButtonCatalogSpec(),
       tabsCatalogSpec(),
+      navBarCatalogSpec(),
       badgeCatalogSpec(),
       slideToConfirmCatalogSpec(),
       cardCatalogSpec(),

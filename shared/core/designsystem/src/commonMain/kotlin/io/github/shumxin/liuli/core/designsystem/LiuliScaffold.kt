@@ -33,7 +33,7 @@ import io.github.shumxin.liuli.core.backdrop.rememberLiuliBackdropState
 
 /**
  * Ambient inset-aware content padding published by [LiuliScaffold], combining system bar &
- * display cutout insets with active floating [LiuliTopAppBar] / [LiuliTabBar] clearance.
+ * display cutout insets with active floating [LiuliTopAppBar] / [LiuliNavBar] clearance.
  */
 val LocalLiuliScaffoldPadding = compositionLocalOf { PaddingValues(0.dp) }
 
@@ -64,7 +64,7 @@ fun LiuliScaffold(
   containerColor: Color = LiuliTheme.colors.surfaceBase,
   contentWindowInsets: WindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
   topBarClearance: Dp = LiuliTopAppBarDefaults.ContentTopPadding,
-  bottomBarClearance: Dp = LiuliTabBarDefaults.ContentBottomPadding,
+  bottomBarClearance: Dp = LiuliNavBarDefaults.ContentBottomPadding,
   backdrop: LiuliBackdropState = rememberLiuliBackdropState(backgroundColor = containerColor),
   sweepState: LiuliSweepState = rememberLiuliSweepState(),
   topBar: (@Composable () -> Unit)? = null,

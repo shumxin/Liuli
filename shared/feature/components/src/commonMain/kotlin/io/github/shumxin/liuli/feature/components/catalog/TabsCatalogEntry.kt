@@ -69,7 +69,7 @@ internal fun tabsCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
     "需要拖拽连续滑动选区并实时折射掠过文字的精细切换场景。",
   ),
   avoidFor = listOf(
-    "跨页面全局主导航（请用 LiuliTabBar）。",
+    "跨页面全局主导航（请用 LiuliNavBar）。",
     "选项超过 5 项的长列表（请用下拉选择或 LiuliWheelPicker）。",
   ),
   specNotes = listOf(

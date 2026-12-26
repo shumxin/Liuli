@@ -400,6 +400,7 @@ actual fun Modifier.liuliTabsLensEffect(
   magnify: Float,
   transparentLens: Boolean,
   bendScale: Float,
+  shadowScale: Float,
 ): Modifier = this.graphicsLayer {
   if (!enabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || liuliShaderCompileFailed) {
     renderEffect = null
@@ -424,6 +425,7 @@ actual fun Modifier.liuliTabsLensEffect(
       setFloatUniform("magnify", magnify.coerceIn(0f, 0.25f))
       setFloatUniform("transparentLens", if (transparentLens) 1f else 0f)
       setFloatUniform("bendScale", bendScale.coerceIn(0f, 1.5f))
+      setFloatUniform("shadowScale", shadowScale.coerceIn(0f, 1.5f))
     }
     AndroidRenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect()
   }.getOrNull()

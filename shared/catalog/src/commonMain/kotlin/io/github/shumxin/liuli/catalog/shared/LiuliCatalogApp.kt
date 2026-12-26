@@ -15,7 +15,6 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -27,14 +26,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.shumxin.liuli.core.designsystem.LiuliIconButton
+import io.github.shumxin.liuli.core.designsystem.LiuliNavBar
+import io.github.shumxin.liuli.core.designsystem.LiuliNavBarDefaults
+import io.github.shumxin.liuli.core.designsystem.LiuliNavItem
 import io.github.shumxin.liuli.core.designsystem.LiuliScaffold
-import io.github.shumxin.liuli.core.designsystem.LiuliTabBar
-import io.github.shumxin.liuli.core.designsystem.LiuliTabItem
 import io.github.shumxin.liuli.core.designsystem.LiuliTheme
 import io.github.shumxin.liuli.core.designsystem.LiuliToastHost
 import io.github.shumxin.liuli.core.designsystem.LiuliTopAppBar
+import io.github.shumxin.liuli.core.designsystem.rememberLiuliNavBarCollapseState
 import io.github.shumxin.liuli.core.designsystem.rememberLiuliScrollEdgeProgress
-import io.github.shumxin.liuli.core.designsystem.rememberLiuliTabBarCollapseState
 import io.github.shumxin.liuli.core.designsystem.rememberLiuliToastHostState
 import io.github.shumxin.liuli.core.model.LiuliCapabilities
 import io.github.shumxin.liuli.core.model.LiuliRimStyle
@@ -57,6 +57,12 @@ expect fun LiuliPlatformBackHandler(enabled: Boolean, onBack: () -> Unit)
 
 private val DetailEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
+private enum class CatalogNavKey(val label: String, val appBarTitle: String) {
+  Components("Components", "Liuli"),
+  Gallery("Gallery", "Gallery"),
+  Controls("Controls", "Controls Lab"),
+}
+
 /**
  * Shared Liquid Glass Catalog app rendered identically on Android (AGSL `RenderNode`) and
  * HarmonyOS (`ovCompose` Skiko `RuntimeEffect`).
@@ -75,16 +81,16 @@ fun LiuliCatalogApp(
     onControlsStateChange?.invoke(next)
   }
 
-  var selectedTab by remember { mutableIntStateOf(0) }
+  var selectedTab by remember { mutableStateOf(CatalogNavKey.Components) }
   var selectedComponentId by remember { mutableStateOf<String?>(null) }
 
   val componentsListState = rememberLazyListState()
   val galleryListState = rememberLazyListState()
   val controlsListState = rememberLazyListState()
-  val tabCollapseState = rememberLiuliTabBarCollapseState()
+  val navCollapseState = rememberLiuliNavBarCollapseState()
   val toastHostState = rememberLiuliToastHostState()
 
-  val activeDetailId = if (selectedTab == 0) selectedComponentId else null
+  val activeDetailId = if (selectedTab == CatalogNavKey.Components) selectedComponentId else null
   val activeDetailHeader = remember(activeDetailId) {
     activeDetailId?.let { findLiuliComponentHeader(it) }
   }
@@ -100,24 +106,27 @@ fun LiuliCatalogApp(
 
   val activeListState = when {
     activeDetailId != null -> detailListState
-    selectedTab == 0 -> componentsListState
-    selectedTab == 1 -> galleryListState
+    selectedTab == CatalogNavKey.Components -> componentsListState
+    selectedTab == CatalogNavKey.Gallery -> galleryListState
     else -> controlsListState
   }
   val scope = rememberCoroutineScope()
 
-  val tabs = remember {
+  val navItems = remember {
     listOf(
-      LiuliTabItem(
-        label = "Components",
+      LiuliNavItem(
+        key = CatalogNavKey.Components,
+        label = CatalogNavKey.Components.label,
         icon = { tint -> CatalogIcon(CatalogIcons.LayoutGrid, tint = tint, size = 18.dp) },
       ),
-      LiuliTabItem(
-        label = "Gallery",
+      LiuliNavItem(
+        key = CatalogNavKey.Gallery,
+        label = CatalogNavKey.Gallery.label,
         icon = { tint -> CatalogIcon(CatalogIcons.Sparkles, tint = tint, size = 18.dp) },
       ),
-      LiuliTabItem(
-        label = "Controls",
+      LiuliNavItem(
+        key = CatalogNavKey.Controls,
+        label = CatalogNavKey.Controls.label,
         icon = { tint -> CatalogIcon(CatalogIcons.SlidersHorizontal, tint = tint, size = 18.dp) },
       ),
     )
@@ -138,15 +147,12 @@ fun LiuliCatalogApp(
     val scrollEdgeProgress = rememberLiuliScrollEdgeProgress(activeListState)
 
     LiuliScaffold(
-      modifier = Modifier.nestedScroll(tabCollapseState.nestedScrollConnection),
+      modifier = Modifier.nestedScroll(navCollapseState.nestedScrollConnection),
       containerColor = colors.surfaceBase,
+      bottomBarClearance = if (activeDetailId == null) LiuliNavBarDefaults.ContentBottomPadding else 0.dp,
       topBar = {
         val subtitleText = activeDetailHeader?.subtitle ?: liuliPlatformBanner(activeTier)
-        val titleText = activeDetailHeader?.name ?: when (selectedTab) {
-          0 -> "Liuli"
-          1 -> "Gallery"
-          else -> "Controls Lab"
-        }
+        val titleText = activeDetailHeader?.name ?: selectedTab.appBarTitle
 
         val themeToggleAction: @Composable RowScope.() -> Unit = {
           if (activeDetailId == null && onOpenMaterial3Demo != null) {
@@ -201,45 +207,46 @@ fun LiuliCatalogApp(
       toastHost = {
         LiuliToastHost(hostState = toastHostState)
       },
-      bottomBar = if (activeDetailId == null) {
-        {
-          LiuliTabBar(
-            items = tabs,
-            selectedIndex = selectedTab,
-            onSelect = { idx ->
-              selectedTab = idx
-              tabCollapseState.isCollapsed = false
-            },
-            collapsed = tabCollapseState.isCollapsed,
-            onExpand = { tabCollapseState.isCollapsed = false },
-            style = LiuliStyle.Regular.copy(
-              rimStyle = LiuliRimStyle.Field,
-              scrimOpacity = activeControls.scrimOpacity,
-              shadowElevation = 14.dp,
-            ),
-            trailingAction = {
-              LiuliIconButton(
-                size = 56.dp,
-                onClick = {
-                  scope.launch { activeListState.animateScrollToItem(0) }
-                  tabCollapseState.isCollapsed = false
-                },
-              ) {
-                CatalogIcon(
-                  imageVector = CatalogIcons.ArrowUp,
-                  tint = colors.inkPrimary,
-                  size = 20.dp,
-                )
-              }
-            },
-          )
-        }
-      } else {
-        null
+      bottomBar = {
+        LiuliNavBar(
+          items = navItems,
+          selectedKey = selectedTab,
+          onSelect = { key ->
+            selectedTab = key
+            navCollapseState.expand()
+          },
+          onReselect = {
+            scope.launch { activeListState.animateScrollToItem(0) }
+            navCollapseState.expand()
+          },
+          visible = activeDetailId == null,
+          collapsed = navCollapseState.isCollapsed,
+          onExpand = { navCollapseState.expand() },
+          style = LiuliNavBarDefaults.Style.copy(
+            rimStyle = LiuliRimStyle.Field,
+            scrimOpacity = activeControls.scrimOpacity,
+            shadowElevation = 14.dp,
+          ),
+          trailingAction = {
+            LiuliIconButton(
+              size = LiuliNavBarDefaults.CapsuleHeight,
+              onClick = {
+                scope.launch { activeListState.animateScrollToItem(0) }
+                navCollapseState.expand()
+              },
+            ) {
+              CatalogIcon(
+                imageVector = CatalogIcons.ArrowUp,
+                tint = colors.inkPrimary,
+                size = 20.dp,
+              )
+            }
+          },
+        )
       },
     ) {
       when (selectedTab) {
-        0 -> {
+        CatalogNavKey.Components -> {
           AnimatedContent(
             targetState = selectedComponentId,
             transitionSpec = {
@@ -262,7 +269,7 @@ fun LiuliCatalogApp(
                 listState = componentsListState,
                 onOpenComponent = { id ->
                   selectedComponentId = id
-                  tabCollapseState.isCollapsed = false
+                  navCollapseState.expand()
                 },
                 onShowToast = { msg, kind -> toastHostState.show(message = msg, kind = kind) },
               )
@@ -276,9 +283,9 @@ fun LiuliCatalogApp(
           }
         }
 
-        1 -> GalleryRoute(listState = galleryListState)
+        CatalogNavKey.Gallery -> GalleryRoute(listState = galleryListState)
 
-        else -> ControlsRoute(
+        CatalogNavKey.Controls -> ControlsRoute(
           uiState = activeControls,
           onUiStateChange = updateControls,
           listState = controlsListState,

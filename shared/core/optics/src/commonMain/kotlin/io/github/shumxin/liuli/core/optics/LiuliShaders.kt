@@ -807,6 +807,7 @@ object LiuliShaders {
     uniform float magnify;
     uniform float transparentLens;
     uniform float bendScale;
+    uniform float shadowScale;
 
     float sdRoundedRect(float2 p, float2 b, float r) {
       float cr = clamp(r, 0.0, min(b.x, b.y));
@@ -856,11 +857,15 @@ object LiuliShaders {
 
       // Soft floating drop shadow outside the swollen lens
       if (dist > 0.75) {
+        float sc = clamp(shadowScale, 0.0, 1.5);
+        if (sc <= 0.005) {
+          return base;
+        }
         float shadowOffset = lensHalfSize.y * 0.24 * mix(0.45, 1.0, pc);
         float sDist = sdRoundedRect(p - float2(0.0, shadowOffset), lensHalfSize * 0.96, r);
         float soft = max(lensHalfSize.y * 0.52, 6.0);
         float falloff = fastGauss(max(sDist, 0.0) / soft);
-        float shAlpha = (isDark > 0.5 ? 0.30 : 0.16) * pc * strength * falloff;
+        float shAlpha = (isDark > 0.5 ? 0.30 : 0.16) * pc * strength * falloff * sc;
         if (shAlpha <= 0.003) {
           return base;
         }
@@ -968,8 +973,9 @@ object LiuliShaders {
         clearPremul = clamp(clearPremul + half3(1.0, 0.97, 0.90) * half(caustic * 1.25), half3(0.0), half3(1.0));
         clearA = clamp(clearA + half(caustic) * (half(1.0) - clearA), half(0.0), half(1.0));
 
-        // Blend smoothly into opaque frosted resting pill as frostFill -> 1
-        half4 frostedPremul = half4(highlightColor.rgb, half(1.0));
+        // Blend smoothly into frosted resting pill (or crisp unrefracted base when highlightColor.a == 0)
+        half hA = half(highlightColor.a);
+        half4 frostedPremul = half4(highlightColor.rgb * hA, hA) + base * (half(1.0) - hA);
         half4 clearOut = half4(clamp(clearPremul, half3(0.0), half3(1.0)), clearA);
         half4 lensPremul = mix(clearOut, frostedPremul, half(frostFill));
         return mix(base, lensPremul, mask);

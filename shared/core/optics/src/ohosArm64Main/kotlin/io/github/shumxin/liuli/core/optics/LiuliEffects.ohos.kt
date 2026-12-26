@@ -375,6 +375,7 @@ actual fun Modifier.liuliTabsLensEffect(
   magnify: Float,
   transparentLens: Boolean,
   bendScale: Float,
+  shadowScale: Float,
 ): Modifier = composed {
   val surfBox = remember { OhosReusableSurface() }
   drawWithContent {
@@ -411,6 +412,7 @@ actual fun Modifier.liuliTabsLensEffect(
     builder.uniform("magnify", magnify.coerceIn(0f, 0.25f))
     builder.uniform("transparentLens", if (transparentLens) 1f else 0f)
     builder.uniform("bendScale", bendScale.coerceIn(0f, 1.5f))
+    builder.uniform("shadowScale", shadowScale.coerceIn(0f, 1.5f))
     builder.child("content", contentShader)
 
     val paint = Paint().apply { shader = builder.makeShader() }

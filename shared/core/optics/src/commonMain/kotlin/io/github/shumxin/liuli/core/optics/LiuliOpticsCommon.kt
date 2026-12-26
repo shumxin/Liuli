@@ -218,6 +218,7 @@ expect fun Modifier.liuliTabsLensEffect(
   magnify: Float = 0.12f,
   transparentLens: Boolean = false,
   bendScale: Float = 1f,
+  shadowScale: Float = 1f,
 ): Modifier
 
 /**
