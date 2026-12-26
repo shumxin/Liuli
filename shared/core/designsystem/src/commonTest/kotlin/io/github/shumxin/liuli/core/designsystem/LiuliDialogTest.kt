@@ -38,5 +38,20 @@ class LiuliDialogTest {
     assertEquals(448.dp, LiuliDialogDefaults.DialogMaxWidth)
     assertEquals(320.dp, LiuliDialogDefaults.AlertMaxWidth)
     assertEquals(48.dp, LiuliDialogDefaults.ActionHeight)
+    assertEquals(32.dp, LiuliDialogDefaults.LoadingHudCornerRadius)
+  }
+
+  @Test
+  fun loadingHelpers_clampNonFiniteAndFormatPercent() {
+    assertEquals(null, LiuliDialogDefaults.resolveLoadingProgress(null))
+    assertEquals(null, LiuliDialogDefaults.resolveLoadingProgress(Float.NaN))
+    assertEquals(null, LiuliDialogDefaults.resolveLoadingProgress(Float.POSITIVE_INFINITY))
+    assertEquals(0f, LiuliDialogDefaults.resolveLoadingProgress(-0.25f)!!, 1e-4f)
+    assertEquals(0.42f, LiuliDialogDefaults.resolveLoadingProgress(0.42f)!!, 1e-4f)
+    assertEquals(1f, LiuliDialogDefaults.resolveLoadingProgress(1.8f)!!, 1e-4f)
+
+    assertEquals("0%", LiuliDialogDefaults.formatLoadingPercent(0f))
+    assertEquals("64%", LiuliDialogDefaults.formatLoadingPercent(0.642f))
+    assertEquals("100%", LiuliDialogDefaults.formatLoadingPercent(1.2f))
   }
 }

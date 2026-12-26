@@ -1,9 +1,13 @@
 package io.github.shumxin.liuli.feature.components.catalog
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -23,6 +27,7 @@ import io.github.shumxin.liuli.core.designsystem.LiuliDialogIcon
 import io.github.shumxin.liuli.core.designsystem.LiuliDialogTitle
 import io.github.shumxin.liuli.core.designsystem.LiuliInput
 import io.github.shumxin.liuli.core.designsystem.LiuliInputSize
+import io.github.shumxin.liuli.core.designsystem.LiuliLoadingDialog
 import io.github.shumxin.liuli.core.designsystem.LiuliToastKind
 import io.github.shumxin.liuli.feature.components.LiuliComponentCategory
 import io.github.shumxin.liuli.feature.components.LiuliComponentSpec
@@ -33,29 +38,32 @@ import io.github.shumxin.liuli.feature.components.LiuliSpecimenStage
 import io.github.shumxin.liuli.feature.components.LiuliStageBackdrop
 import io.github.shumxin.liuli.feature.icons.CatalogIcon
 import io.github.shumxin.liuli.feature.icons.CatalogIcons
+import kotlinx.coroutines.delay
 
+@OptIn(ExperimentalLayoutApi::class)
 internal fun dialogCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
   id = "dialog",
   indexLabel = "17",
   verb = "RISE",
   name = "LiuliDialog",
   category = LiuliComponentCategory.Overlays,
-  summary = "遵循 Apple HIG 同心圆角（38dp）规范的跨窗口液态玻璃弹窗：页面渐暗后弹窗居中弹性浮现，支持普通表单弹窗与窄幅不可误触关闭的 Alert 模式，按钮 2 枚并排、3 枚自动翻转堆叠。",
+  summary = "遵循 Apple HIG 同心圆角（38dp）规范的跨窗口液态玻璃弹窗：支持表单弹窗、不可误触关闭的 Alert 警示框以及紧凑液态玻璃加载弹窗（LiuliLoadingDialog，含循环光弧与百分比进度环）。",
   aligned = true,
-  keywords = "dialog alert modal rise confirm rename hig footer destructive stacked",
+  keywords = "dialog alert modal rise confirm rename hig footer destructive stacked loading progress hud",
   useFor = listOf(
     "需要暂停整页交互的短表单（如重命名看板）或不可撤销操作的显式确认。",
     "需要 2 枚等宽并排或 3 枚垂直堆叠（主操作置顶、Cancel 置底）的标准警示框。",
+    "提交保存、上传或导出等需模态等待的异步任务提示（LiuliLoadingDialog）。",
   ),
   avoidFor = listOf(
     "轻量、不阻断页面的控件补充浮层（请使用 LiuliPopover）。",
     "可撤回的普通结果反馈通知（请使用 LiuliToast）。",
   ),
   specNotes = listOf(
-    "Concentric Corners" to "38dp radius (14dp inset + 24dp button radius)",
-    "Width Tiers" to "Dialog 448dp max · Alert 320dp max (no outside dismiss)",
+    "Concentric Corners" to "38dp dialog / alert · 32dp compact loading HUD",
+    "Width Tiers" to "Dialog 448dp · Alert 320dp · Loading HUD 184–236dp",
     "Optics" to "60% frosted tint · 10.25dp blur · 30% backdrop dim",
-    "Action Order" to "Row: Cancel → Main · Stack (3+): Main → Destructive → Cancel",
+    "Loading Modes" to "Indeterminate comet arc · determinate % ring · optional Cancel",
   ),
   preview = { ctx ->
     var show by remember { mutableStateOf(false) }
@@ -209,6 +217,103 @@ internal fun dialogCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
               ),
             )
           }
+        }
+      }
+    }
+
+    LiuliDetailSection(
+      title = "Loading Dialogs (HUD & Progress)",
+      subtitle = "Compact frosted glass loading HUD for blocking tasks, cancelable upload modal, and determinate radial progress ring.",
+    ) {
+      var hudOpen by remember { mutableStateOf(false) }
+      var cancelableOpen by remember { mutableStateOf(false) }
+      var progressOpen by remember { mutableStateOf(false) }
+      var exportProgress by remember { mutableFloatStateOf(0f) }
+
+      LaunchedEffect(hudOpen) {
+        if (hudOpen) {
+          delay(2000L)
+          hudOpen = false
+          ctx.onShowToast("Workspace synced", LiuliToastKind.Success)
+        }
+      }
+
+      LaunchedEffect(cancelableOpen) {
+        if (cancelableOpen) {
+          delay(3600L)
+          cancelableOpen = false
+          ctx.onShowToast("Upload complete", LiuliToastKind.Success)
+        }
+      }
+
+      LaunchedEffect(progressOpen) {
+        if (progressOpen) {
+          exportProgress = 0f
+          val steps = 25
+          for (i in 1..steps) {
+            delay(90L)
+            exportProgress = i / steps.toFloat()
+          }
+          delay(220L)
+          progressOpen = false
+          ctx.onShowToast("Exported 4K reel", LiuliToastKind.Success)
+        }
+      }
+
+      LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Grid, minHeight = 160.dp) {
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          LiuliButton(
+            text = "Loading HUD",
+            material = LiuliButtonMaterial.Clear,
+            size = LiuliButtonSize.Md,
+            onClick = { hudOpen = true },
+          )
+          LiuliButton(
+            text = "Cancelable",
+            material = LiuliButtonMaterial.Clear,
+            size = LiuliButtonSize.Md,
+            onClick = { cancelableOpen = true },
+          )
+          LiuliButton(
+            text = "Progress Ring",
+            material = LiuliButtonMaterial.Clear,
+            size = LiuliButtonSize.Md,
+            onClick = { progressOpen = true },
+          )
+        }
+
+        if (hudOpen) {
+          LiuliLoadingDialog(
+            message = "Syncing…",
+          )
+        }
+
+        if (cancelableOpen) {
+          LiuliLoadingDialog(
+            message = "Uploading Assets",
+            description = "Packaging 12 Liquid Glass layers…",
+            cancelText = "Cancel",
+            onCancel = {
+              cancelableOpen = false
+              ctx.onShowToast("Upload cancelled", LiuliToastKind.Warning)
+            },
+          )
+        }
+
+        if (progressOpen) {
+          LiuliLoadingDialog(
+            message = "Exporting Video",
+            description = "Rendering refraction passes…",
+            progress = exportProgress,
+            cancelText = "Cancel",
+            onCancel = {
+              progressOpen = false
+              ctx.onShowToast("Export cancelled", LiuliToastKind.Warning)
+            },
+          )
         }
       }
     }
