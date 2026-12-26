@@ -2,6 +2,7 @@ package io.github.shumxin.liuli.core.backdrop
 
 import android.graphics.RenderNode
 import android.os.Build
+import android.view.View
 import android.view.ViewTreeObserver
 import androidx.annotation.RequiresApi
 import androidx.compose.ui.Modifier
@@ -49,6 +50,22 @@ actual class LiuliPlatformBackdropBuffer actual constructor() {
   }
 }
 
+/**
+ * Returns the screen-space origin of this [View]'s hosting window (`screenPos - posInWindow`),
+ * enabling exact cross-window coordinate translation between Activity and Popup/Dialog windows.
+ */
+fun View.liuliWindowScreenOrigin(
+  screenLoc: IntArray = IntArray(2),
+  windowLoc: IntArray = IntArray(2),
+): Offset {
+  getLocationOnScreen(screenLoc)
+  getLocationInWindow(windowLoc)
+  return Offset(
+    x = (screenLoc[0] - windowLoc[0]).toFloat(),
+    y = (screenLoc[1] - windowLoc[1]).toFloat(),
+  )
+}
+
 internal actual fun LayoutCoordinates.liuliLocalToScreenOrNull(): Offset? =
   runCatching { positionInWindow() }.getOrNull()?.takeIf { it.isFinite }
 
@@ -91,6 +108,15 @@ private class AndroidLiuliBackdropSourceNode(
   private var observer: ViewTreeObserver? = null
   private var lastSourceRootPosition: Offset? = null
   private var lastSourceScreenPosition: Offset? = null
+  private val tmpScreenLoc = IntArray(2)
+  private val tmpWindowLoc = IntArray(2)
+  private val windowOriginProvider: () -> Offset? = {
+    if (isAttached) {
+      runCatching { currentValueOf(LocalView).liuliWindowScreenOrigin(tmpScreenLoc, tmpWindowLoc) }.getOrNull()
+    } else {
+      null
+    }
+  }
 
   fun updateState(newState: LiuliBackdropState) {
     if (state !== newState) {
@@ -99,10 +125,14 @@ private class AndroidLiuliBackdropSourceNode(
         state.sourceCoordinates = null
         state.isRecorded = false
       }
+      if (state.sourceWindowOriginProvider === windowOriginProvider) {
+        state.sourceWindowOriginProvider = null
+      }
       state = newState
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         state.platformBuffer.renderNode = ownedRenderNode
       }
+      state.sourceWindowOriginProvider = windowOriginProvider
       state.isRecorded = false
       lastSourceRootPosition = null
       lastSourceScreenPosition = null
@@ -117,6 +147,7 @@ private class AndroidLiuliBackdropSourceNode(
       ownedRenderNode = rn
       state.platformBuffer.renderNode = rn
     }
+    state.sourceWindowOriginProvider = windowOriginProvider
     state.isRecorded = false
     lastSourceRootPosition = null
     lastSourceScreenPosition = null
@@ -139,6 +170,9 @@ private class AndroidLiuliBackdropSourceNode(
         ownedRenderNode = null
       }
     }
+    if (state.sourceWindowOriginProvider === windowOriginProvider) {
+      state.sourceWindowOriginProvider = null
+    }
     state.sourceCoordinates = null
     state.isRecorded = false
     lastSourceRootPosition = null
@@ -158,7 +192,9 @@ private class AndroidLiuliBackdropSourceNode(
     state.sourceCoordinates = coordinates
     val rootPos = runCatching { coordinates.positionInRoot() }.getOrNull()?.takeIf { it.isFinite }
     val screenPos = if (state.hasCrossWindowConsumers) {
-      coordinates.liuliLocalToScreenOrNull()
+      val winOrigin = windowOriginProvider()
+      val posInWin = coordinates.liuliLocalToScreenOrNull()
+      if (winOrigin != null && posInWin != null) winOrigin + posInWin else posInWin
     } else {
       null
     }

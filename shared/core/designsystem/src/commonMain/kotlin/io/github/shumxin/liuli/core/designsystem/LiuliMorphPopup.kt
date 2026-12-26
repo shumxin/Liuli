@@ -327,7 +327,7 @@ internal fun LiuliMorphPopup(
   val a11y = LiuliTheme.accessibility
   val isDarkOverride = LocalLiuliIsDark.current
   val density = LocalDensity.current
-  val effectiveBackdrop = backdrop ?: LocalLiuliBackdropState.current ?: LocalLiuliWindowBackdropState.current
+  val effectiveBackdrop = backdrop ?: LocalLiuliWindowBackdropState.current ?: LocalLiuliBackdropState.current
 
   val physics = remember { LiuliMorphPhysics() }
   var mounted by remember { mutableStateOf(expanded) }

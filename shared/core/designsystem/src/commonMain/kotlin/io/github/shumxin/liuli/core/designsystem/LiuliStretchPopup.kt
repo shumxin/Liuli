@@ -467,7 +467,7 @@ internal fun LiuliStretchPopup(
   val a11y = LiuliTheme.accessibility
   val isDarkOverride = LocalLiuliIsDark.current
   val density = LocalDensity.current
-  val effectiveBackdrop = backdrop ?: LocalLiuliBackdropState.current ?: LocalLiuliWindowBackdropState.current
+  val effectiveBackdrop = backdrop ?: LocalLiuliWindowBackdropState.current ?: LocalLiuliBackdropState.current
 
   val physics = remember { LiuliStretchPhysics() }
   var mounted by remember { mutableStateOf(expanded) }

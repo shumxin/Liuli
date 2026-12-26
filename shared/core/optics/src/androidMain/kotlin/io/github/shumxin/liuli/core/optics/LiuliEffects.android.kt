@@ -21,17 +21,21 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.shumxin.liuli.core.backdrop.LiuliBackdropOffsetTracker
 import io.github.shumxin.liuli.core.backdrop.LiuliBackdropState
 import io.github.shumxin.liuli.core.backdrop.LocalLiuliBackdropState
 import io.github.shumxin.liuli.core.backdrop.RetainLiuliBackdrop
+import io.github.shumxin.liuli.core.backdrop.liuliWindowScreenOrigin
 import io.github.shumxin.liuli.core.model.LiuliAccessibility
 import io.github.shumxin.liuli.core.model.LiuliCapabilities
 import io.github.shumxin.liuli.core.model.LiuliPerformanceMode
@@ -80,10 +84,19 @@ private data class AndroidSearchGlassElement(
 
 private class AndroidSearchGlassNode(
   private var params: AndroidSearchGlassElement,
-) : Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode {
+) : Modifier.Node(), CompositionLocalConsumerModifierNode, DrawModifierNode, GlobalPositionAwareModifierNode {
 
   private var glassNode: RenderNode? = null
-  private val offsetTracker = LiuliBackdropOffsetTracker { invalidateDraw() }
+  private val tmpScreenLoc = IntArray(2)
+  private val tmpWindowLoc = IntArray(2)
+  private val consumerWindowOriginProvider: () -> Offset? = {
+    if (isAttached) {
+      runCatching { currentValueOf(LocalView).liuliWindowScreenOrigin(tmpScreenLoc, tmpWindowLoc) }.getOrNull()
+    } else {
+      null
+    }
+  }
+  private val offsetTracker = LiuliBackdropOffsetTracker(consumerWindowOriginProvider) { invalidateDraw() }
 
   private fun activeBackdrop(): LiuliBackdropState? =
     if (params.tier == LiuliRenderTier.FullAgsl && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) params.backdrop else null
@@ -150,18 +163,21 @@ private class AndroidSearchGlassNode(
     val sampleBackdrop = params.backdrop?.takeUnless { it.isRecording }
     val sourceNode = sampleBackdrop?.platformBuffer?.renderNode?.takeIf { sampleBackdrop.platformBuffer.hasContent }
     val coords = offsetTracker.consumerCoordinates
-    val relativeOffset = if (sampleBackdrop != null && coords != null) sampleBackdrop.offsetToConsumer(coords) else null
+    val relativeOffset = if (sampleBackdrop != null && coords != null) {
+      sampleBackdrop.offsetToConsumer(coords, consumerWindowOriginProvider())
+    } else {
+      null
+    }
     if (activeBackdrop() != null) offsetTracker.recordDrawnOffset(relativeOffset)
     val fallbackBg = if (params.isDark) Color(0xFF10131C) else Color(0xFFEEEEF0)
 
     val rc = node.beginRecording(scaledW, scaledH)
     try {
+      rc.drawColor(fallbackBg.toArgb())
       if (sourceNode != null && relativeOffset != null) {
         if (!isIdentity) rc.scale(scale, scale)
         rc.translate(-(relativeOffset.x - padXPx.toFloat()), -(relativeOffset.y - padTopPx.toFloat()))
         rc.drawRenderNode(sourceNode)
-      } else {
-        rc.drawColor(fallbackBg.toArgb())
       }
     } finally {
       node.endRecording()
@@ -237,10 +253,19 @@ private data class AndroidStretchGlassElement(
 
 private class AndroidStretchGlassNode(
   private var params: AndroidStretchGlassElement,
-) : Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode {
+) : Modifier.Node(), CompositionLocalConsumerModifierNode, DrawModifierNode, GlobalPositionAwareModifierNode {
 
   private var glassNode: RenderNode? = null
-  private val offsetTracker = LiuliBackdropOffsetTracker { invalidateDraw() }
+  private val tmpScreenLoc = IntArray(2)
+  private val tmpWindowLoc = IntArray(2)
+  private val consumerWindowOriginProvider: () -> Offset? = {
+    if (isAttached) {
+      runCatching { currentValueOf(LocalView).liuliWindowScreenOrigin(tmpScreenLoc, tmpWindowLoc) }.getOrNull()
+    } else {
+      null
+    }
+  }
+  private val offsetTracker = LiuliBackdropOffsetTracker(consumerWindowOriginProvider) { invalidateDraw() }
 
   private fun activeBackdrop(): LiuliBackdropState? =
     if (params.tier == LiuliRenderTier.FullAgsl && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) params.backdrop else null
@@ -306,18 +331,21 @@ private class AndroidStretchGlassNode(
     val sampleBackdrop = params.backdrop?.takeUnless { it.isRecording }
     val sourceNode = sampleBackdrop?.platformBuffer?.renderNode?.takeIf { sampleBackdrop.platformBuffer.hasContent }
     val coords = offsetTracker.consumerCoordinates
-    val relativeOffset = if (sampleBackdrop != null && coords != null) sampleBackdrop.offsetToConsumer(coords) else null
+    val relativeOffset = if (sampleBackdrop != null && coords != null) {
+      sampleBackdrop.offsetToConsumer(coords, consumerWindowOriginProvider())
+    } else {
+      null
+    }
     if (activeBackdrop() != null) offsetTracker.recordDrawnOffset(relativeOffset)
     val fallbackBg = if (params.isDark) Color(0xFF10131C) else Color(0xFFF2F2F5)
 
     val rc = node.beginRecording(scaledW, scaledH)
     try {
+      rc.drawColor(fallbackBg.toArgb())
       if (sourceNode != null && relativeOffset != null) {
         if (!isIdentity) rc.scale(scale, scale)
         rc.translate(-(relativeOffset.x - effectivePad), -(relativeOffset.y - effectivePad))
         rc.drawRenderNode(sourceNode)
-      } else {
-        rc.drawColor(fallbackBg.toArgb())
       }
     } finally {
       node.endRecording()

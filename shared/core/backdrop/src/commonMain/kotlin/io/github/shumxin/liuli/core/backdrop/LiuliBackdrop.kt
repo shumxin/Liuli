@@ -59,6 +59,12 @@ class LiuliBackdropState(
   /** Platform display-list buffer populated by [liuliBackdropSource]. */
   val platformBuffer: LiuliPlatformBackdropBuffer = LiuliPlatformBackdropBuffer()
 
+  /**
+   * Optional screen-space origin of the source node's hosting window (used on Android Compose 1.6
+   * for exact cross-window `Popup`/`Dialog` coordinate mapping).
+   */
+  var sourceWindowOriginProvider: (() -> Offset?)? = null
+
   private val hasSourceCoordinatesState = mutableStateOf(false)
   private var latestSourceCoordinates: LayoutCoordinates? = null
 
@@ -174,27 +180,44 @@ class LiuliBackdropState(
    * **Structural cycle prevention**: Returns `null` whenever [consumerCoordinates]
    * is the same node as or a descendant of [sourceCoordinates].
    */
-  fun offsetToConsumer(consumerCoordinates: LayoutCoordinates): Offset? {
+  fun offsetToConsumer(
+    consumerCoordinates: LayoutCoordinates,
+    consumerWindowOrigin: Offset? = null,
+  ): Offset? {
     val src = sourceCoordinates ?: return null
     if (!isRecorded || !src.isAttached || !consumerCoordinates.isAttached) return null
     if (isSameOrDescendant(child = consumerCoordinates, ancestor = src)) return null
-    return computeRelativeOffset(src, consumerCoordinates, subscribeCrossWindow = true)
+    return computeRelativeOffset(
+      src = src,
+      consumerCoordinates = consumerCoordinates,
+      consumerWindowOrigin = consumerWindowOrigin,
+      subscribeCrossWindow = true,
+    )
   }
 
   /**
    * Pure, non-subscribing variant of [offsetToConsumer] safe to invoke during layout/positioning
    * callbacks without reading snapshot states or mutating [hasCrossWindowConsumers].
    */
-  fun peekOffsetToConsumer(consumerCoordinates: LayoutCoordinates): Offset? {
+  fun peekOffsetToConsumer(
+    consumerCoordinates: LayoutCoordinates,
+    consumerWindowOrigin: Offset? = null,
+  ): Offset? {
     val src = latestSourceCoordinates ?: return null
     if (!latestIsRecorded || !src.isAttached || !consumerCoordinates.isAttached) return null
     if (isSameOrDescendant(child = consumerCoordinates, ancestor = src)) return null
-    return computeRelativeOffset(src, consumerCoordinates, subscribeCrossWindow = false)
+    return computeRelativeOffset(
+      src = src,
+      consumerCoordinates = consumerCoordinates,
+      consumerWindowOrigin = consumerWindowOrigin,
+      subscribeCrossWindow = false,
+    )
   }
 
   private fun computeRelativeOffset(
     src: LayoutCoordinates,
     consumerCoordinates: LayoutCoordinates,
+    consumerWindowOrigin: Offset?,
     subscribeCrossWindow: Boolean,
   ): Offset? = runCatching {
     val sameRoot = src.findRootCoordinates() === consumerCoordinates.findRootCoordinates()
@@ -205,12 +228,17 @@ class LiuliBackdropState(
         hasCrossWindowConsumers = true
         crossWindowRedrawSignal.value
       }
-      val consumerScreen = consumerCoordinates.liuliLocalToScreenOrNull()
-      val sourceScreen = src.liuliLocalToScreenOrNull()
-      if (consumerScreen != null && sourceScreen != null && consumerScreen.isFinite && sourceScreen.isFinite) {
-        consumerScreen - sourceScreen
+      val srcWinOrigin = sourceWindowOriginProvider?.invoke()
+      if (srcWinOrigin != null && consumerWindowOrigin != null && srcWinOrigin.isFinite && consumerWindowOrigin.isFinite) {
+        (consumerWindowOrigin + consumerCoordinates.positionInWindow()) - (srcWinOrigin + src.positionInWindow())
       } else {
-        consumerCoordinates.positionInWindow() - src.positionInWindow()
+        val consumerScreen = consumerCoordinates.liuliLocalToScreenOrNull()
+        val sourceScreen = src.liuliLocalToScreenOrNull()
+        if (consumerScreen != null && sourceScreen != null && consumerScreen.isFinite && sourceScreen.isFinite) {
+          consumerScreen - sourceScreen
+        } else {
+          consumerCoordinates.positionInWindow() - src.positionInWindow()
+        }
       }
     }
     offset.takeIf { it.isFinite }
@@ -223,6 +251,7 @@ class LiuliBackdropState(
  * actually changes.
  */
 class LiuliBackdropOffsetTracker(
+  private val consumerWindowOriginProvider: (() -> Offset?)? = null,
   private val onOffsetChanged: () -> Unit,
 ) {
   var consumerCoordinates: LayoutCoordinates? = null
@@ -274,7 +303,10 @@ class LiuliBackdropOffsetTracker(
     val coords = consumerCoordinates ?: return
     if (!coords.isAttached) return
 
-    val current = backdrop.peekOffsetToConsumer(coords)?.toQuantizedIntOffset() ?: return
+    val current = backdrop.peekOffsetToConsumer(
+      consumerCoordinates = coords,
+      consumerWindowOrigin = consumerWindowOriginProvider?.invoke(),
+    )?.toQuantizedIntOffset() ?: return
     val previous = lastDrawnOffset
     if ((previous != null && current != previous) || drewWithoutAnchoredOffset) {
       lastDrawnOffset = current

@@ -31,17 +31,21 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.shumxin.liuli.core.backdrop.LiuliBackdropOffsetTracker
 import io.github.shumxin.liuli.core.backdrop.LiuliBackdropState
 import io.github.shumxin.liuli.core.backdrop.LocalLiuliBackdropState
 import io.github.shumxin.liuli.core.backdrop.RetainLiuliBackdrop
+import io.github.shumxin.liuli.core.backdrop.liuliWindowScreenOrigin
 import io.github.shumxin.liuli.core.model.LiuliAccessibility
 import io.github.shumxin.liuli.core.model.LiuliCapabilities
 import io.github.shumxin.liuli.core.model.LiuliDropletGeometry
@@ -181,10 +185,19 @@ private data class RenderNodeRecordCacheKey(
 
 private class AndroidLiuliSurfaceNode(
   private var params: AndroidLiuliSurfaceElement,
-) : Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode {
+) : Modifier.Node(), CompositionLocalConsumerModifierNode, DrawModifierNode, GlobalPositionAwareModifierNode {
 
   private var glassNode: RenderNode? = null
-  private val offsetTracker = LiuliBackdropOffsetTracker { invalidateDraw() }
+  private val tmpScreenLoc = IntArray(2)
+  private val tmpWindowLoc = IntArray(2)
+  private val consumerWindowOriginProvider: () -> Offset? = {
+    if (isAttached) {
+      runCatching { currentValueOf(LocalView).liuliWindowScreenOrigin(tmpScreenLoc, tmpWindowLoc) }.getOrNull()
+    } else {
+      null
+    }
+  }
+  private val offsetTracker = LiuliBackdropOffsetTracker(consumerWindowOriginProvider) { invalidateDraw() }
 
   private var cachedAgslKey: AgslEffectCacheKey? = null
   private var cachedAgslEffect: AndroidRenderEffect? = null
@@ -285,7 +298,7 @@ private class AndroidLiuliSurfaceNode(
     }
     val coords = offsetTracker.consumerCoordinates
     val relativeOffset = if (sampleBackdrop != null && coords != null) {
-      sampleBackdrop.offsetToConsumer(coords)
+      sampleBackdrop.offsetToConsumer(coords, consumerWindowOriginProvider())
     } else {
       null
     }
