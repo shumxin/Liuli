@@ -141,9 +141,9 @@ fun LiuliBadge(
     }
   }
 
-  val padXDp = 6.dp
-  val padTopDp = 6.dp
-  val padBottomDp = 16.dp
+  val padXDp = 14.dp
+  val padTopDp = 10.dp
+  val padBottomDp = 22.dp
   val padXPx = with(density) { padXDp.roundToPx() }
   val padTopPx = with(density) { padTopDp.roundToPx() }
   val padBottomPx = with(density) { padBottomDp.roundToPx() }

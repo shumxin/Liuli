@@ -1071,13 +1071,18 @@ object LiuliShaders {
       float2 p = fragCoord - badgeCenter;
       float dist = sdCapsule(p, badgeHalfSize);
 
-      // Floating soft drop shadow outside the pill
+      // Floating soft drop shadow outside the pill — downward weighted & smoothly feathered to the
+      // bleed-canvas edge so it never clips into a hard rectangular box on high-DPI Skia / AGSL.
       if (dist > 0.75) {
-        float shadowOffset = badgeHalfSize.y * 0.42;
+        float shadowOffset = badgeHalfSize.y * 0.44;
         float sDist = sdCapsule(p - float2(0.0, shadowOffset), badgeHalfSize * 0.94);
-        float soft = max(badgeHalfSize.y * 0.85, 5.0);
+        float soft = max(badgeHalfSize.y * 0.56, 4.0);
         float falloff = fastGauss(max(sDist, 0.0) / soft);
-        float shAlpha = (isDark > 0.5 ? 0.34 : 0.18) * falloff;
+        float nyS = p.y / max(badgeHalfSize.y, 1.0);
+        float vFade = smoothstep(-0.25, 0.95, nyS) * 0.86 + 0.14;
+        float border = min(min(fragCoord.x, fragCoord.y), min(resolution.x - fragCoord.x, resolution.y - fragCoord.y));
+        float edgeFade = smoothstep(0.0, max(badgeHalfSize.y * 0.55, 6.0), border);
+        float shAlpha = (isDark > 0.5 ? 0.34 : 0.18) * falloff * vFade * edgeFade;
         if (shAlpha <= 0.003) {
           return half4(0.0);
         }
@@ -1237,7 +1242,9 @@ object LiuliShaders {
         float sDist = sdRoundedSquare(p - float2(0.0, shOff), capHalf * 0.94, r);
         float soft = max(capHalf * mix(0.46, 0.58, pc), 4.5);
         float falloff = fastGauss(max(sDist, 0.0) / soft);
-        float shAlpha = (isDark > 0.5 ? 0.26 : 0.13) * falloff;
+        float border = min(min(fragCoord.x, fragCoord.y), min(resolution.x - fragCoord.x, resolution.y - fragCoord.y));
+        float edgeFade = smoothstep(0.0, max(capHalf * 0.35, 4.0), border);
+        float shAlpha = (isDark > 0.5 ? 0.26 : 0.13) * falloff * edgeFade;
         if (shAlpha <= 0.003) {
           return base;
         }
