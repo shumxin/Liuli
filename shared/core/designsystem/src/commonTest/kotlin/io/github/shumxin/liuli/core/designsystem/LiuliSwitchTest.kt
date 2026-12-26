@@ -113,4 +113,41 @@ class LiuliSwitchTest {
     assertEquals(0f, sim.posSpring.value, 1e-2f)
     assertEquals(0f, sim.pressSpring.value, 1e-2f)
   }
+
+  @Test
+  fun loadingState_cancelsOptimisticJumpAndKeepsKnobPoisedAtCommittedSide() {
+    val sim = LiuliSwitchSimState(initialChecked = false)
+    val flipSpring = LiuliSpringParams(omega = 15f, zeta = 0.7f)
+    val dt = 1f / 60f
+
+    // Tap switch -> optimistic jump toward `true`, host responds by entering loading with checked=false
+    sim.beginPress()
+    sim.commitRelease(nextChecked = true, committedChecked = false)
+    sim.syncExternalChecked(checked = false, loading = true)
+
+    assertFalse(sim.effectiveChecked(committedChecked = false))
+    assertFalse(sim.isPressed)
+    repeat(30) {
+      sim.step(committedChecked = false, flipSpring = flipSpring, dtSeconds = dt)
+    }
+    assertEquals(0f, sim.posSpring.value, 1e-3f)
+    assertEquals(0f, sim.pressSpring.value, 1e-3f)
+
+    // Host commits the async result (checked=true, loading=false) -> glides cleanly to 1.0f
+    sim.syncExternalChecked(checked = true, loading = false)
+    repeat(90) {
+      sim.step(committedChecked = true, flipSpring = flipSpring, dtSeconds = dt)
+    }
+    assertEquals(1f, sim.posSpring.value, 1e-2f)
+  }
+
+  @Test
+  fun loadingKnobWidth_tucksSmoothlyWithoutExceedingRestWidth() {
+    val restW = 37.8f
+    val h = 23.8f
+    assertEquals(restW, resolveSwitchLoadingKnobWidth(restW, h, 0f), 1e-4f)
+    val tucked = resolveSwitchLoadingKnobWidth(restW, h, 1f)
+    assertTrue("Tucked width ($tucked) should be narrower than rest ($restW)", tucked < restW)
+    assertTrue("Tucked width ($tucked) should stay >= knob height ($h)", tucked >= h)
+  }
 }

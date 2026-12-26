@@ -1,6 +1,11 @@
 package io.github.shumxin.liuli.core.designsystem
 
 import io.github.shumxin.liuli.core.model.liuliPlatformSdkInt
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,6 +24,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,7 +35,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -37,11 +49,14 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
@@ -61,10 +76,13 @@ import io.github.shumxin.liuli.core.optics.ContinuousRoundedCornerShape
 import io.github.shumxin.liuli.core.optics.liuliShaderCompileFailed
 import io.github.shumxin.liuli.core.optics.liuliTabsLensEffect
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Switch track & knob proportions calibrated to iOS Liquid Glass (`TRACK = 137×60`, `KNOB = 81×51`).
@@ -92,6 +110,24 @@ internal const val SWITCH_DEFAULT_LENS_SCALE = 1.55f
 internal const val SWITCH_FLICK_SPEED_PX_PER_MS = 0.11f
 internal const val SWITCH_FLICK_WINDOW_MS = 80L
 internal const val SWITCH_OPTIMISTIC_GRACE_FRAMES = 6
+internal const val SWITCH_LOADING_KNOB_ASPECT = 1.18f
+internal const val SWITCH_LOADING_REV_DEG_PER_SEC = 450f // 800ms per full turn
+
+private val SwitchLoadingEase = CubicBezierEasing(0.30f, 0f, 0.10f, 1f)
+
+/**
+ * Computes the gently tucked capsule width of the switch knob while [loadingMorph] transitions
+ * from `0f` (resting `81:51` capsule) to `1f` (compact jewel-like loading capsule).
+ */
+internal fun resolveSwitchLoadingKnobWidth(
+  knobWidthPx: Float,
+  knobHeightPx: Float,
+  loadingMorph: Float,
+): Float {
+  val t = loadingMorph.coerceIn(0f, 1f)
+  val compactWidth = min(knobWidthPx, knobHeightPx * SWITCH_LOADING_KNOB_ASPECT)
+  return knobWidthPx + (compactWidth - knobWidthPx) * t
+}
 
 internal fun resolveSwitchFlickVelocity(
   firstX: Float,
@@ -135,7 +171,15 @@ internal class LiuliSwitchSimState(initialChecked: Boolean) {
   var optimisticFramesRemaining: Int = 0
   var lastObservedChecked: Boolean = initialChecked
 
-  fun syncExternalChecked(checked: Boolean) {
+  fun syncExternalChecked(checked: Boolean, loading: Boolean = false) {
+    if (loading) {
+      // Async toggle intercepted by host: drop any pending optimistic jump and active drag
+      // so the knob remains poised on its committed side while the loading arc blooms.
+      optimisticChecked = null
+      optimisticFramesRemaining = 0
+      dragPos = null
+      isPressed = false
+    }
     if (lastObservedChecked != checked) {
       lastObservedChecked = checked
       optimisticChecked = null
@@ -223,6 +267,11 @@ internal class LiuliSwitchSimState(initialChecked: Boolean) {
  * Tap to flip, or hold and drag/flick the knob across the track. While pressed or crossing the
  * track, the crisp white knob swells (`1.55×`) into a clear magnifying Liquid Glass lens that
  * bends the track beneath it before settling smoothly into place.
+ *
+ * When [loading] is `true`, user input is paused (without dimming like a disabled control), the
+ * white glass knob smoothly tucks into a compact jewel-like capsule with a soft tinted specular
+ * rim, and a continuous tapered comet arc spins inside its center until the host commits the new
+ * [checked] state or clears [loading].
  */
 @Composable
 fun LiuliSwitch(
@@ -237,10 +286,13 @@ fun LiuliSwitch(
   labelSide: LiuliSwitchLabelSide = LiuliSwitchLabelSide.Right,
   lensScale: Float = SWITCH_DEFAULT_LENS_SCALE,
   knobBounce: Float = 0.3f,
+  loading: Boolean = false,
+  loadingDescription: String? = null,
 ) {
   val colors = LiuliTheme.colors
   val a11y = LiuliTheme.accessibility
   val density = LocalDensity.current
+  val interactive = enabled && !loading
 
   val clampedLensScale = lensScale.coerceIn(1.05f, 1.85f)
   val clampedZeta = (1f - knobBounce).coerceIn(0.35f, 1f)
@@ -251,7 +303,67 @@ fun LiuliSwitch(
   val currentFlipSpring by rememberUpdatedState(flipSpring)
 
   val sim = remember { LiuliSwitchSimState(initialChecked = checked) }
-  sim.syncExternalChecked(checked)
+  sim.syncExternalChecked(checked = checked, loading = loading)
+
+  val loadingMorph = remember { Animatable(if (loading) 1f else 0f) }
+  val spinnerAlpha = remember { Animatable(if (loading) 1f else 0f) }
+  val spinnerScale = remember { Animatable(if (loading) 1f else 0.55f) }
+  var spinnerRotation by remember { mutableFloatStateOf(0f) }
+  var reducedMotionPulse by remember { mutableFloatStateOf(1f) }
+
+  LaunchedEffect(loading, a11y.reduceMotion) {
+    if (a11y.reduceMotion) {
+      loadingMorph.snapTo(if (loading) 1f else 0f)
+      spinnerAlpha.snapTo(if (loading) 1f else 0f)
+      spinnerScale.snapTo(1f)
+      return@LaunchedEffect
+    }
+    if (loading) {
+      launch {
+        loadingMorph.animateTo(1f, tween(durationMillis = 360, easing = SwitchLoadingEase))
+      }
+      launch {
+        spinnerAlpha.animateTo(1f, tween(durationMillis = 340, easing = SwitchLoadingEase))
+      }
+      launch {
+        if (spinnerScale.value < 0.55f) spinnerScale.snapTo(0.55f)
+        spinnerScale.animateTo(1f, tween(durationMillis = 420, easing = SwitchLoadingEase))
+      }
+    } else {
+      launch {
+        spinnerAlpha.animateTo(0f, tween(durationMillis = 120, easing = SwitchLoadingEase))
+      }
+      launch {
+        spinnerScale.animateTo(0.68f, tween(durationMillis = 120, easing = SwitchLoadingEase))
+        spinnerScale.snapTo(0.55f)
+      }
+      launch {
+        loadingMorph.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 420f))
+      }
+    }
+  }
+
+  val spinnerVisible = loading || spinnerAlpha.value > 0.01f
+  LaunchedEffect(spinnerVisible, a11y.reduceMotion) {
+    if (!spinnerVisible) {
+      reducedMotionPulse = 1f
+      return@LaunchedEffect
+    }
+    var lastNanos = 0L
+    var elapsedSec = 0f
+    while (true) {
+      withFrameNanos { now ->
+        val dt = if (lastNanos == 0L) 1f / 60f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+        lastNanos = now
+        if (a11y.reduceMotion) {
+          elapsedSec += dt
+          reducedMotionPulse = 0.60f + 0.40f * ((sin(elapsedSec * PI.toFloat() * 1.4f) + 1f) * 0.5f)
+        } else {
+          spinnerRotation = (spinnerRotation + dt * SWITCH_LOADING_REV_DEG_PER_SEC) % 360f
+        }
+      }
+    }
+  }
 
   val wakeChannel = remember { Channel<Unit>(Channel.CONFLATED) }
   var frameTick by remember { mutableIntStateOf(0) }
@@ -264,13 +376,13 @@ fun LiuliSwitch(
     wakeChannel.trySend(Unit)
   }
 
-  LaunchedEffect(checked, a11y.reduceMotion) {
+  LaunchedEffect(checked, loading, a11y.reduceMotion) {
     val target = if (checked) 1f else 0f
     if (a11y.reduceMotion) {
       sim.snapReducedMotion(checked)
       simIdle = true
       frameTick++
-    } else if (abs(sim.posSpring.value - target) > 1e-3f) {
+    } else if (abs(sim.posSpring.value - target) > 1e-3f || !simIdle) {
       wakeSim()
     }
   }
@@ -317,7 +429,10 @@ fun LiuliSwitch(
   val knobWPx = with(density) { size.knobWidth.toPx() }
   val knobHPx = with(density) { size.knobHeight.toPx() }
   val padPx = with(density) { size.pad.toPx() }
-  val travelPx = (trackWPx - knobWPx - padPx * 2f).coerceAtLeast(1f)
+  val loadT = loadingMorph.value.coerceIn(0f, 1f)
+  val activeKnobWPx = resolveSwitchLoadingKnobWidth(knobWPx, knobHPx, loadT)
+  val travelPx = (trackWPx - activeKnobWPx - padPx * 2f).coerceAtLeast(1f)
+  val restTravelPx = (trackWPx - knobWPx - padPx * 2f).coerceAtLeast(1f)
 
   val pos = sim.posSpring.value.coerceIn(-0.08f, 1.08f)
   val pc = sim.pressSpring.value.coerceIn(0f, 1f)
@@ -333,9 +448,9 @@ fun LiuliSwitch(
   ) == LiuliRenderTier.FullAgsl
   val scale = if (lensCapable) 1f + (clampedLensScale - 1f) * pRaw else 1f
 
-  val curHalfW = max(knobWPx * 0.5f * scale, 4f)
+  val curHalfW = max(activeKnobWPx * 0.5f * scale, 4f)
   val curHalfH = max(knobHPx * 0.5f * scale, 4f)
-  val knobCenterX = padPx + knobWPx * 0.5f + pos * travelPx
+  val knobCenterX = padPx + activeKnobWPx * 0.5f + pos * travelPx
   val knobCenterY = trackHPx * 0.5f
 
   // Dynamic render-effect bleed room matching Switch.tsx MARGIN (60 / 50 / 130 units) so the
@@ -356,17 +471,34 @@ fun LiuliSwitch(
 
   val trackColor = lerp(colors.trackInactive, activeColor, pos.coerceIn(0f, 1f))
   val pillShape = ContinuousRoundedCornerShape.Capsule
+  val loadingAccent = remember(activeColor, colors.isDark, checked) {
+    if (checked) {
+      activeColor
+    } else {
+      val neutralInk = if (colors.isDark) Color(0xFF475569) else Color(0xFF64748B)
+      lerp(neutralInk, activeColor, 0.72f)
+    }
+  }
+  val knobLoadingTint = lerp(Color.White, activeColor, loadT * 0.05f)
+  val knobBorderColor = lerp(
+    Color.Black.copy(alpha = 0.08f),
+    loadingAccent.copy(alpha = 0.24f),
+    loadT,
+  )
 
   val switchControl: @Composable () -> Unit = {
     Layout(
       modifier = Modifier
         .size(width = size.trackWidth, height = size.trackHeight)
-        .alpha(if (enabled) 1f else 0.40f)
         .semantics {
           role = Role.Switch
           toggleableState = if (checked) ToggleableState.On else ToggleableState.Off
           if (!label.isNullOrEmpty()) contentDescription = label
-          if (!enabled) disabled()
+          if (loading && !loadingDescription.isNullOrEmpty()) {
+            stateDescription = loadingDescription
+            liveRegion = LiveRegionMode.Polite
+          }
+          if (!interactive) disabled()
         },
       content = {
         Box(
@@ -381,7 +513,7 @@ fun LiuliSwitch(
               lensRadius = { min(curHalfW, curHalfH) },
               pressProgress = { pc },
               strength = { 1f },
-              highlightColor = Color.White,
+              highlightColor = knobLoadingTint,
               isDark = colors.isDark,
               landingGlow = { 0f },
               magnify = 0f,
@@ -392,8 +524,8 @@ fun LiuliSwitch(
           Box(
             modifier = Modifier
               .size(width = size.trackWidth, height = size.trackHeight)
-              .pointerInput(enabled) {
-                if (!enabled) return@pointerInput
+              .pointerInput(interactive) {
+                if (!interactive) return@pointerInput
                 awaitEachGesture {
                   val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
                   val startChecked = sim.effectiveChecked(currentChecked)
@@ -430,7 +562,7 @@ fun LiuliSwitch(
                     while (trail.size > 2 && nowMs - trail.first().second > SWITCH_FLICK_WINDOW_MS) {
                       trail.removeFirst()
                     }
-                    sim.updateDrag(startFrac + dx / travelPx)
+                    sim.updateDrag(startFrac + dx / restTravelPx)
                     wakeSim()
                   }
 
@@ -491,10 +623,10 @@ fun LiuliSwitch(
                     ambientColor = Color.Black.copy(alpha = 0.22f),
                     spotColor = Color.Black.copy(alpha = 0.28f),
                   )
-                  .background(Color.White, pillShape)
+                  .background(knobLoadingTint, pillShape)
                   .border(
-                    width = 0.6.dp,
-                    color = Color.Black.copy(alpha = 0.08f),
+                    width = if (loadT > 0.05f) 0.85.dp else 0.6.dp,
+                    color = knobBorderColor,
                     shape = pillShape,
                   ),
               )
@@ -528,9 +660,74 @@ fun LiuliSwitch(
     }
   }
 
+  val switchControlWithSpinner: @Composable () -> Unit = {
+    Box(
+      modifier = Modifier
+        .size(width = size.trackWidth, height = size.trackHeight)
+        .alpha(if (enabled) 1f else 0.40f),
+    ) {
+      switchControl()
+
+      // Drawn above the lens layer so the tapered comet arc blooms smoothly even while the tap
+      // lens is settling into the tucked loading capsule (zero pop-in or shader overdraw).
+      val spinA = (spinnerAlpha.value * reducedMotionPulse).coerceIn(0f, 1f)
+      if (spinA > 0.01f) {
+        val spinnerDiameterPx = knobHPx * 0.56f * spinnerScale.value.coerceIn(0.35f, 1.15f)
+        val strokePx = (knobHPx * 0.095f).coerceAtLeast(with(density) { 1.6.dp.toPx() })
+        val boxPx = spinnerDiameterPx + strokePx * 2f
+        val boxDp = with(density) { boxPx.toDp() }
+        val spinnerLeft = (knobCenterX - boxPx * 0.5f).roundToInt()
+        val spinnerTop = (knobCenterY - boxPx * 0.5f).roundToInt()
+        Canvas(
+          modifier = Modifier
+            .align(Alignment.TopStart)
+            .offset { IntOffset(x = spinnerLeft, y = spinnerTop) }
+            .size(boxDp),
+        ) {
+          val inset = strokePx * 0.5f
+          val arcSize = Size(
+            (this.size.width - strokePx).coerceAtLeast(1f),
+            (this.size.height - strokePx).coerceAtLeast(1f),
+          )
+          val center = Offset(this.size.width * 0.5f, this.size.height * 0.5f)
+          val grooveRadius = arcSize.minDimension * 0.5f
+
+          drawCircle(
+            color = loadingAccent.copy(alpha = 0.15f * spinA),
+            radius = grooveRadius,
+            center = center,
+            style = Stroke(width = strokePx),
+          )
+
+          val sweepBrush = Brush.sweepGradient(
+            colorStops = arrayOf(
+              0.00f to loadingAccent.copy(alpha = 0f),
+              0.16f to loadingAccent.copy(alpha = 0f),
+              0.56f to loadingAccent.copy(alpha = 0.38f * spinA),
+              0.86f to loadingAccent.copy(alpha = spinA),
+              1.00f to loadingAccent.copy(alpha = spinA),
+            ),
+            center = center,
+          )
+          rotate(degrees = spinnerRotation, pivot = center) {
+            drawArc(
+              brush = sweepBrush,
+              startAngle = 58f,
+              sweepAngle = 252f,
+              useCenter = false,
+              topLeft = Offset(inset, inset),
+              size = arcSize,
+              style = Stroke(width = strokePx, cap = StrokeCap.Round),
+            )
+          }
+        }
+      }
+    }
+  }
+
   if (label.isNullOrEmpty() && description.isNullOrEmpty()) {
     Box(modifier = modifier) {
-      switchControl()
+      switchControlWithSpinner()
     }
     return
   }
@@ -542,7 +739,7 @@ fun LiuliSwitch(
         .clickable(
           interactionSource = remember { MutableInteractionSource() },
           indication = null,
-          enabled = enabled,
+          enabled = interactive,
           onClick = { onCheckedChange(!checked) },
         ),
       verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -576,9 +773,9 @@ fun LiuliSwitch(
   ) {
     if (labelSide == LiuliSwitchLabelSide.Left) {
       labelBlock()
-      switchControl()
+      switchControlWithSpinner()
     } else {
-      switchControl()
+      switchControlWithSpinner()
       labelBlock()
     }
   }
