@@ -1,5 +1,6 @@
 package io.github.shumxin.liuli.core.designsystem
 
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.window.DialogProperties
 
 internal actual fun liuliFullScreenDialogProperties(
@@ -10,6 +11,12 @@ internal actual fun liuliFullScreenDialogProperties(
   dismissOnClickOutside = dismissOnClickOutside,
   usePlatformDefaultWidth = false,
 )
+
+@Composable
+internal actual fun ConfigureLiuliFullScreenDialogWindow(
+  isDarkTheme: Boolean,
+  dimAlpha: Float,
+): Boolean = false
 
 internal actual fun liuliFoldDiacritics(text: String): String =
   buildString(text.length) {

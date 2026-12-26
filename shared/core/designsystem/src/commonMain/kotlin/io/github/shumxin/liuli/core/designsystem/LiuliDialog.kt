@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -191,6 +192,13 @@ fun LiuliDialog(
       dismissOnClickOutside = dismissOnClickOutside,
     ),
   ) {
+    val sT = scaleProgress.value
+    val aT = alphaProgress.value.coerceIn(0f, 1f)
+    val scrimAlpha = dim.coerceIn(0f, 1f) * aT
+    val platformDims = ConfigureLiuliFullScreenDialogWindow(
+      isDarkTheme = colors.isDark,
+      dimAlpha = scrimAlpha,
+    )
     CompositionLocalProvider(
       LocalLiuliColors provides colors,
       LocalLiuliShapes provides shapes,
@@ -198,20 +206,19 @@ fun LiuliDialog(
       LocalLiuliAccessibility provides a11y,
       LocalLiuliBackdropState provides backdrop,
     ) {
-      val sT = scaleProgress.value
-      val aT = alphaProgress.value.coerceIn(0f, 1f)
       val maxWidth = if (alert) LiuliDialogDefaults.AlertMaxWidth else LiuliDialogDefaults.DialogMaxWidth
 
       Box(
         modifier = Modifier
           .fillMaxSize()
-          .background(Color.Black.copy(alpha = dim.coerceIn(0f, 1f) * aT))
+          .background(if (platformDims) Color.Transparent else Color.Black.copy(alpha = scrimAlpha))
           .clickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = null,
             enabled = dismissOnClickOutside,
             onClick = onDismissRequest,
-          ),
+          )
+          .imePadding(),
         contentAlignment = Alignment.Center,
       ) {
         LiuliCard(
@@ -782,6 +789,13 @@ fun LiuliLoadingDialog(
       dismissOnClickOutside = allowOutsideDismiss,
     ),
   ) {
+    val sT = scaleProgress.value
+    val aT = alphaProgress.value.coerceIn(0f, 1f)
+    val scrimAlpha = dim.coerceIn(0f, 1f) * aT
+    val platformDims = ConfigureLiuliFullScreenDialogWindow(
+      isDarkTheme = colors.isDark,
+      dimAlpha = scrimAlpha,
+    )
     CompositionLocalProvider(
       LocalLiuliColors provides colors,
       LocalLiuliShapes provides shapes,
@@ -789,8 +803,6 @@ fun LiuliLoadingDialog(
       LocalLiuliAccessibility provides a11y,
       LocalLiuliBackdropState provides backdrop,
     ) {
-      val sT = scaleProgress.value
-      val aT = alphaProgress.value.coerceIn(0f, 1f)
       val cornerRadius = if (isCompactHud) {
         LiuliDialogDefaults.LoadingHudCornerRadius
       } else {
@@ -802,7 +814,7 @@ fun LiuliLoadingDialog(
       Box(
         modifier = Modifier
           .fillMaxSize()
-          .background(Color.Black.copy(alpha = dim.coerceIn(0f, 1f) * aT))
+          .background(if (platformDims) Color.Transparent else Color.Black.copy(alpha = scrimAlpha))
           .clickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = null,

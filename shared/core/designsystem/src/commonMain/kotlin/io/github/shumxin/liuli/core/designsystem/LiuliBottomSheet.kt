@@ -179,6 +179,12 @@ fun LiuliBottomSheet(
       dismissOnClickOutside = dismissOnClickOutside,
     ),
   ) {
+    val scrimProgress = (1f - (dragOffset.value / initialOffsetPx).coerceIn(0f, 1f))
+    val scrimAlpha = dim.coerceIn(0f, 1f) * scrimProgress
+    val platformDims = ConfigureLiuliFullScreenDialogWindow(
+      isDarkTheme = colors.isDark,
+      dimAlpha = scrimAlpha,
+    )
     CompositionLocalProvider(
       LocalLiuliColors provides colors,
       LocalLiuliShapes provides shapes,
@@ -187,13 +193,12 @@ fun LiuliBottomSheet(
       LocalLiuliBackdropState provides backdrop,
     ) {
       val sheetShape = remember { ContinuousRoundedCornerShape(LiuliBottomSheetDefaults.CornerRadius) }
-      val scrimProgress = (1f - (dragOffset.value / initialOffsetPx).coerceIn(0f, 1f))
       val textPrimary = if (colors.isDark) Color.White else Color(0xFF171717)
 
       Box(
         modifier = Modifier
           .fillMaxSize()
-          .background(Color.Black.copy(alpha = dim.coerceIn(0f, 1f) * scrimProgress))
+          .background(if (platformDims) Color.Transparent else Color.Black.copy(alpha = scrimAlpha))
           .clickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = null,
