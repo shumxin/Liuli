@@ -121,7 +121,7 @@ private fun SwitchDetailShowcase() {
       checked = checked,
       onCheckedChange = { checked = it },
       label = "Notifications",
-      description = if (heroLoading) "Updating preference…" else "Banners and sounds",
+      description = "Banners and sounds",
       size = switchSize,
       labelSide = labelSide,
       activeColor = colorSwatches[swatchIdx].second,
@@ -193,7 +193,10 @@ private fun SwitchDetailShowcase() {
     var cloudHint by remember { mutableStateOf("Simulates failed request & clean revert") }
 
     LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Plain, minHeight = 200.dp) {
-      Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+      Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+      ) {
         LiuliSwitch(
           checked = hotspotOn,
           onCheckedChange = { target ->
@@ -206,6 +209,7 @@ private fun SwitchDetailShowcase() {
               hotspotHint = if (target) "Hotspot active" else "Hotspot off"
             }
           },
+          modifier = Modifier.fillMaxWidth(),
           loading = hotspotLoading,
           loadingDescription = hotspotHint,
           label = "Personal Hotspot",
@@ -224,6 +228,7 @@ private fun SwitchDetailShowcase() {
               cloudHint = "Request failed · kept current state"
             }
           },
+          modifier = Modifier.fillMaxWidth(),
           loading = cloudLoading,
           loadingDescription = cloudHint,
           label = "Cloud Backup",
@@ -232,7 +237,8 @@ private fun SwitchDetailShowcase() {
         )
 
         Row(
-          horizontalArrangement = Arrangement.spacedBy(18.dp),
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally),
           verticalAlignment = Alignment.CenterVertically,
         ) {
           LiuliSwitch(
