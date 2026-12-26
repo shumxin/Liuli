@@ -158,6 +158,7 @@ fun LiuliTabBar(
 
   val bottomBarInsets = WindowInsets.navigationBars
     .union(WindowInsets.displayCutout)
+    .union(LocalLiuliPlatformSystemInsets.current)
     .only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
 
   Row(

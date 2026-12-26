@@ -62,6 +62,7 @@ fun LiuliTopAppBar(
   val colors = LiuliTheme.colors
   val topBarInsets = WindowInsets.statusBars
     .union(WindowInsets.displayCutout)
+    .union(LocalLiuliPlatformSystemInsets.current)
     .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
   val statusBarTop = topBarInsets.asPaddingValues().calculateTopPadding()
 
