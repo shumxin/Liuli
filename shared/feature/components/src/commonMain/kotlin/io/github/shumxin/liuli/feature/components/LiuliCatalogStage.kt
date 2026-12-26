@@ -174,6 +174,7 @@ internal fun LiuliHeroStageCard(
   backdropKind: LiuliStageBackdrop,
   onBackdropChange: (LiuliStageBackdrop) -> Unit,
   modifier: Modifier = Modifier,
+  stageContentPadding: PaddingValues = PaddingValues(horizontal = 20.dp, vertical = 28.dp),
   caption: String? = null,
   content: @Composable BoxScope.() -> Unit,
 ) {
@@ -242,7 +243,7 @@ internal fun LiuliHeroStageCard(
       backdropKind = backdropKind,
       minHeight = 216.dp,
       cornerRadius = 26.dp,
-      contentPadding = PaddingValues(horizontal = 20.dp, vertical = 28.dp),
+      contentPadding = stageContentPadding,
     ) {
       Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -252,6 +253,7 @@ internal fun LiuliHeroStageCard(
         if (caption != null) {
           BasicText(
             text = caption,
+            modifier = Modifier.padding(horizontal = 16.dp),
             style = TextStyle(
               color = if (isAurora) Color.White.copy(alpha = 0.70f) else colors.inkTertiary,
               fontSize = 11.sp,

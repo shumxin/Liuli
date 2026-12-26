@@ -1,5 +1,6 @@
 package io.github.shumxin.liuli.core.designsystem
 
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -39,5 +40,13 @@ class LiuliCarouselTest {
     assertEquals(0, LiuliCarouselDefaults.logicalPage(1000, count = 5))
     assertEquals(1, LiuliCarouselDefaults.logicalPage(1001, count = 5))
     assertEquals(4, LiuliCarouselDefaults.logicalPage(-1, count = 5))
+  }
+
+  @Test
+  fun effectivePagerSpacing_compensatesForNeighborScaleInset() {
+    // 200dp slide scaled to 0.90× pulls inward by 10dp -> 12dp visual gap needs 2dp raw spacing.
+    assertEquals(2f, LiuliCarouselDefaults.effectivePagerSpacing(200.dp, visualGap = 12.dp).value, 1e-3f)
+    // Large slides where scale inset exceeds desired visual gap clamp cleanly at 0dp.
+    assertEquals(0f, LiuliCarouselDefaults.effectivePagerSpacing(300.dp, visualGap = 12.dp).value, 1e-3f)
   }
 }

@@ -80,7 +80,10 @@ object LiuliCarouselDefaults {
   val ActiveBarLength: Dp = 24.dp
   val ControlButtonSize: Dp = 40.dp
   val SlideCornerRadius: Dp = 20.dp
-  val SlideGap: Dp = 14.dp
+  /** Target visual gap between the centered active slide and its scaled neighbors. */
+  val SlideGap: Dp = 12.dp
+  /** Default fraction of viewport width occupied by the centered horizontal slide. */
+  const val HorizontalSlideWidthFraction: Float = 0.68f
   const val DotMorphDurationMs: Int = 400
   /** Critically damped soft glide spring stiffness (`ω ≈ 6 rad/s`, zero bounce) for programmatic / autoplay transitions. */
   const val GlideSpringStiffness: Float = 36f
@@ -121,6 +124,19 @@ object LiuliCarouselDefaults {
     if (count <= 0) return 0
     return ((virtualPage % count) + count) % count
   }
+
+  /**
+   * Computes the raw pager `pageSpacing` needed so the rendered visual gap between the active
+   * slide (`1.0×`) and an adjacent neighbor (`NeighborScale`) matches [visualGap].
+   *
+   * Because `graphicsLayer` scales slides around their center, an adjacent pair already pulls
+   * apart visually by `(1 - NeighborScale) * 0.5 * slideLength`; subtracting that inset keeps
+   * side gutters crisp and leaves generous room for peeking neighbor cards.
+   */
+  fun effectivePagerSpacing(slideLength: Dp, visualGap: Dp = SlideGap): Dp {
+    val scaleInset = slideLength * ((1f - NeighborScale) * 0.5f)
+    return (visualGap - scaleInset).coerceAtLeast(0.dp)
+  }
 }
 
 private val CarouselDotEase = CubicBezierEasing(0.645f, 0.045f, 0.355f, 1f)
@@ -156,6 +172,8 @@ fun LiuliCarousel(
   initialPlaying: Boolean = intervalMs > 0L,
   slideHeight: Dp = 224.dp,
   verticalViewportHeight: Dp = 320.dp,
+  slideWidthFraction: Float = LiuliCarouselDefaults.HorizontalSlideWidthFraction,
+  slideGap: Dp = LiuliCarouselDefaults.SlideGap,
   showControls: Boolean = true,
   backdrop: LiuliBackdropState? = null,
   onPageChanged: ((Int) -> Unit)? = null,
@@ -298,15 +316,16 @@ fun LiuliCarousel(
           .fillMaxWidth()
           .height(slideHeight),
       ) {
-        val cardWidth = (maxWidth * 0.72f).coerceAtMost(308.dp)
-        val sidePad = ((maxWidth - cardWidth) / 2f).coerceAtLeast(16.dp)
+        val cardWidth = (maxWidth * slideWidthFraction.coerceIn(0.45f, 0.90f)).coerceAtMost(308.dp)
+        val sidePad = ((maxWidth - cardWidth) / 2f).coerceAtLeast(0.dp)
+        val pagerSpacing = LiuliCarouselDefaults.effectivePagerSpacing(cardWidth, slideGap)
 
         HorizontalPager(
           state = pagerState,
           contentPadding = PaddingValues(horizontal = sidePad),
           pageSize = PageSize.Fixed(cardWidth),
-          pageSpacing = LiuliCarouselDefaults.SlideGap,
-          beyondBoundsPageCount = 1,
+          pageSpacing = pagerSpacing,
+          beyondBoundsPageCount = 2,
           modifier = Modifier.fillMaxSize(),
         ) { virtualPage ->
           val distance = (pagerState.currentPage - virtualPage) + pagerState.currentPageOffsetFraction
@@ -425,14 +444,15 @@ fun LiuliCarousel(
           .fillMaxHeight(),
       ) {
         val cardHeight = (maxHeight * 0.62f).coerceAtMost(220.dp)
-        val vertPad = ((maxHeight - cardHeight) / 2f).coerceAtLeast(16.dp)
+        val vertPad = ((maxHeight - cardHeight) / 2f).coerceAtLeast(0.dp)
+        val pagerSpacing = LiuliCarouselDefaults.effectivePagerSpacing(cardHeight, slideGap)
 
         VerticalPager(
           state = pagerState,
           contentPadding = PaddingValues(vertical = vertPad),
           pageSize = PageSize.Fixed(cardHeight),
-          pageSpacing = LiuliCarouselDefaults.SlideGap,
-          beyondBoundsPageCount = 1,
+          pageSpacing = pagerSpacing,
+          beyondBoundsPageCount = 2,
           modifier = Modifier.fillMaxSize(),
         ) { virtualPage ->
           val distance = (pagerState.currentPage - virtualPage) + pagerState.currentPageOffsetFraction

@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
@@ -112,11 +113,16 @@ internal fun carouselCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
     "Interaction" to "Swipe, tap neighbor to center, Play/Pause, Previous/Next",
   ),
   preview = {
-    LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Plain, minHeight = 196.dp, cornerRadius = LiuliSpecimenPreviewCornerRadius) {
+    LiuliSpecimenStage(
+      backdropKind = LiuliStageBackdrop.Plain,
+      minHeight = 196.dp,
+      cornerRadius = LiuliSpecimenPreviewCornerRadius,
+      contentPadding = PaddingValues(vertical = 16.dp),
+    ) {
       LiuliCarousel(
         pageCount = CarouselSlides.size,
         initialPage = 1,
-        slideHeight = 128.dp,
+        slideHeight = 132.dp,
         showControls = true,
       ) { page, _ ->
         SpecimenSlideCard(CarouselSlides[page], page)
@@ -133,6 +139,11 @@ internal fun carouselCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
     LiuliHeroStageCard(
       backdropKind = stage,
       onBackdropChange = { stage = it },
+      stageContentPadding = if (orientation == LiuliCarouselOrientation.Horizontal) {
+        PaddingValues(vertical = 22.dp)
+      } else {
+        PaddingValues(horizontal = 12.dp, vertical = 16.dp)
+      },
       caption = "Slide ${currentPage + 1} / ${CarouselSlides.size} · ${CarouselSlides[currentPage].title}",
     ) {
       LiuliCarousel(
