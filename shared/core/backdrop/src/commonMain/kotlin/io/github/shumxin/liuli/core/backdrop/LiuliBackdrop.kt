@@ -100,6 +100,14 @@ class LiuliBackdropState(
       isRecordedState.value = value
     }
 
+  /** Non-snapshot read of recorded status safe inside draw passes without registering a write. */
+  internal val hasRecordedImmediate: Boolean
+    get() = latestIsRecorded
+
+  internal fun markRecordedImmediate() {
+    latestIsRecorded = true
+  }
+
   /** Observed ONLY by cross-window consumers (Dialog/Popup); never read on same-window draws. */
   internal val crossWindowRedrawSignal = mutableStateOf(Unit, neverEqualPolicy())
 
@@ -185,7 +193,8 @@ class LiuliBackdropState(
     consumerWindowOrigin: Offset? = null,
   ): Offset? {
     val src = sourceCoordinates ?: return null
-    if (!isRecorded || !src.isAttached || !consumerCoordinates.isAttached) return null
+    val recorded = isRecorded || hasRecordedImmediate
+    if (!recorded || !src.isAttached || !consumerCoordinates.isAttached) return null
     if (isSameOrDescendant(child = consumerCoordinates, ancestor = src)) return null
     return computeRelativeOffset(
       src = src,

@@ -15,6 +15,7 @@ import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.InspectorInfo
+import kotlinx.coroutines.launch
 import org.jetbrains.skia.Picture
 import org.jetbrains.skia.PictureRecorder
 import org.jetbrains.skia.Rect
@@ -79,6 +80,7 @@ private class OhosLiuliBackdropSourceNode(
 ) : Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode {
 
   private var lastSourceRootPosition: Offset? = null
+  private var pendingPostDrawNotify: Boolean = false
 
   fun updateState(newState: LiuliBackdropState) {
     if (state !== newState) {
@@ -138,16 +140,27 @@ private class OhosLiuliBackdropSourceNode(
     }
 
     val pic = recorder.finishRecordingAsPicture()
+    val firstRecord = !state.hasRecordedImmediate
     state.platformBuffer.publish(pic, w, h)
-    if (!state.isRecorded) {
-      state.isRecorded = true
-    }
+    state.markRecordedImmediate()
     drawContext.canvas.nativeCanvas.drawPicture(pic)
 
-    // Notify sibling glass consumers (e.g. TopAppBar / TabBar) to re-rasterize their local crop.
+    // Notify sibling glass consumers (e.g. TopAppBar / NavBar) synchronously before they draw
+    // in this pass; defer the one-time `isRecorded` snapshot write strictly outside `draw()`.
     state.notifyContentRedrawn()
     if (state.hasCrossWindowConsumers) {
       state.notifyCrossWindowConsumers()
+    }
+    if (firstRecord && !pendingPostDrawNotify && isAttached) {
+      pendingPostDrawNotify = true
+      val targetState = state
+      coroutineScope.launch {
+        pendingPostDrawNotify = false
+        if (!isAttached || state !== targetState) return@launch
+        if (!targetState.isRecorded) {
+          targetState.isRecorded = true
+        }
+      }
     }
   }
 }
