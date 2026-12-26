@@ -387,7 +387,10 @@ private class OhosLiuliSurfaceNode(
 
     builder.child("content", contentShader)
     val glassShader = builder.makeShader()
-    val paint = Paint().apply { shader = glassShader }
+    val paint = Paint().apply {
+      isAntiAlias = true
+      shader = glassShader
+    }
 
     val drawBlock: DrawScope.() -> Unit = {
       val nc = drawContext.canvas.nativeCanvas
@@ -480,7 +483,10 @@ private class OhosLiuliSurfaceNode(
       builder.uniform("droplet", 0f, 0f, 0f)
     }
 
-    val paint = Paint().apply { shader = builder.makeShader() }
+    val paint = Paint().apply {
+      isAntiAlias = true
+      shader = builder.makeShader()
+    }
     if (clipToG2Shape) {
       val clipPath = obtainClipPath()
       clipPath(clipPath) {
@@ -539,7 +545,7 @@ private class OhosLiuliSurfaceNode(
     hasNeighbors: Boolean,
   ): Boolean {
     if (activeDroplet.isActive || hasNeighbors) return false
-    if (params.shape.style != LiuliCornerStyle.Continuous) return false
+    if (params.shape.effectiveStyle != LiuliCornerStyle.Continuous) return false
     if (radiusPx <= 0.5f) return false
     val maxR = min(size.width, size.height) * 0.5f
     val isPureCircle = abs(size.width - size.height) <= 0.5f && radiusPx >= maxR - 0.5f
@@ -583,28 +589,58 @@ private class OhosLiuliSurfaceNode(
       params.insideGlass -> if (isDark) 0.16f else 0.22f
       else -> max(0.76f, params.style.scrimOpacity)
     }
-    val path = obtainClipPath()
-    drawPath(path = path, color = baseFill.copy(alpha = fillAlpha))
-    val tint = params.style.tintColor
-    if (tint != Color.Unspecified && tint.alpha > 0.001f) {
-      drawPath(path = path, color = tint.copy(alpha = tint.alpha.coerceIn(0f, 0.9f)))
-    }
-    if (!reduceTransparency) {
-      drawPath(
-        path = path,
-        brush = Brush.verticalGradient(
-          if (isDark) listOf(Color.White.copy(alpha = 0.12f), Color.Transparent, Color.Black.copy(alpha = 0.10f))
-          else listOf(Color.White.copy(alpha = 0.45f), Color.Transparent, Color.Black.copy(alpha = 0.04f)),
-        ),
-      )
-    }
     val strokeAlpha = if (params.accessibility.highContrast) 0.48f else if (isDark) 0.26f else 0.65f
-    clipPath(path) {
-      drawPath(
-        path = path,
-        color = Color.White.copy(alpha = strokeAlpha),
-        style = Stroke(width = max(1f, 1.dp.toPx()) * 2f),
+    val strokeW = max(1f, 1.dp.toPx())
+    val tint = params.style.tintColor
+    val sheenBrush = if (!reduceTransparency) {
+      Brush.verticalGradient(
+        if (isDark) listOf(Color.White.copy(alpha = 0.12f), Color.Transparent, Color.Black.copy(alpha = 0.10f))
+        else listOf(Color.White.copy(alpha = 0.45f), Color.Transparent, Color.Black.copy(alpha = 0.04f)),
       )
+    } else {
+      null
+    }
+
+    val outline = obtainOutline()
+    val uniformRr = (outline as? Outline.Rounded)?.roundRect?.takeIf { rr ->
+      val tl = rr.topLeftCornerRadius
+      tl == rr.topRightCornerRadius && tl == rr.bottomRightCornerRadius && tl == rr.bottomLeftCornerRadius
+    }
+    if (uniformRr != null) {
+      val tl = Offset(uniformRr.left, uniformRr.top)
+      val sz = Size(uniformRr.width, uniformRr.height)
+      val cr = uniformRr.topLeftCornerRadius
+      drawRoundRect(color = baseFill.copy(alpha = fillAlpha), topLeft = tl, size = sz, cornerRadius = cr)
+      if (tint != Color.Unspecified && tint.alpha > 0.001f) {
+        drawRoundRect(color = tint.copy(alpha = tint.alpha.coerceIn(0f, 0.9f)), topLeft = tl, size = sz, cornerRadius = cr)
+      }
+      if (sheenBrush != null) {
+        drawRoundRect(brush = sheenBrush, topLeft = tl, size = sz, cornerRadius = cr)
+      }
+      val half = strokeW * 0.5f
+      drawRoundRect(
+        color = Color.White.copy(alpha = strokeAlpha),
+        topLeft = Offset(uniformRr.left + half, uniformRr.top + half),
+        size = Size((uniformRr.width - strokeW).coerceAtLeast(0f), (uniformRr.height - strokeW).coerceAtLeast(0f)),
+        cornerRadius = CornerRadius((cr.x - half).coerceAtLeast(0f), (cr.y - half).coerceAtLeast(0f)),
+        style = Stroke(width = strokeW),
+      )
+    } else {
+      val path = obtainClipPath()
+      drawPath(path = path, color = baseFill.copy(alpha = fillAlpha))
+      if (tint != Color.Unspecified && tint.alpha > 0.001f) {
+        drawPath(path = path, color = tint.copy(alpha = tint.alpha.coerceIn(0f, 0.9f)))
+      }
+      if (sheenBrush != null) {
+        drawPath(path = path, brush = sheenBrush)
+      }
+      clipPath(path) {
+        drawPath(
+          path = path,
+          color = Color.White.copy(alpha = strokeAlpha),
+          style = Stroke(width = strokeW * 2f),
+        )
+      }
     }
   }
 }
@@ -638,7 +674,10 @@ actual fun Modifier.liuliSyntheticLens(
       builder.uniform("fillColor", fillColor.red, fillColor.green, fillColor.blue, fillColor.alpha)
       builder.uniform("baseSurfaceColor", baseSurfaceColor.red, baseSurfaceColor.green, baseSurfaceColor.blue, baseSurfaceColor.alpha)
       builder.uniform("thumbFaceColor", thumbFaceColor.red, thumbFaceColor.green, thumbFaceColor.blue, thumbFaceColor.alpha)
-      val paint = Paint().apply { shader = builder.makeShader() }
+      val paint = Paint().apply {
+      isAntiAlias = true
+      shader = builder.makeShader()
+    }
       drawContext.canvas.nativeCanvas.drawRect(Rect.makeWH(size.width, size.height), paint)
     } else {
       val alpha = 1f - lift * 0.55f

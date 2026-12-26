@@ -679,7 +679,7 @@ private class AndroidLiuliSurfaceNode(
     hasNeighbors: Boolean,
   ): Boolean {
     if (activeDroplet.isActive || hasNeighbors) return false
-    if (params.shape.style != LiuliCornerStyle.Continuous) return false
+    if (params.shape.effectiveStyle != LiuliCornerStyle.Continuous) return false
     if (radiusPx <= 0.5f) return false
     val maxR = min(size.width, size.height) * 0.5f
     val isPureCircle = abs(size.width - size.height) <= 0.5f && radiusPx >= maxR - 0.5f
