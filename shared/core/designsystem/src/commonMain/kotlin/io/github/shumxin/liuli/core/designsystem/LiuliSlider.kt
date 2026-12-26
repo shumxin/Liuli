@@ -107,13 +107,53 @@ internal fun resolveSliderInsetPx(lensHalfWidthPx: Float, pressProgress: Float):
   return lensHalfWidthPx * (1f - 0.44f * pc)
 }
 
+internal fun resolveSliderIntervals(
+  range: ClosedFloatingPointRange<Float>,
+  step: Float,
+  steps: Int,
+  showTickMarks: Boolean,
+): Int {
+  if (steps > 0) return steps + 1
+  val span = (range.endInclusive - range.start).coerceAtLeast(0f)
+  if (showTickMarks && step > 0f && span > 0f) {
+    val count = (span / step).roundToInt()
+    if (count in 1..20) return count
+  }
+  return if (showTickMarks) 1 else 0
+}
+
+/**
+ * Computes the visual target fraction while dragging a segmented slider: keeps the thumb anchored
+ * to [snappedFraction] with a subtle magnetic tug toward [fingerFraction] so each detent dot
+ * gives crisp tactile resistance before snapping cleanly to the next stop.
+ */
+internal fun resolveSegmentedVisualFraction(
+  fingerFraction: Float,
+  snappedFraction: Float,
+  intervals: Int,
+): Float {
+  if (intervals <= 0) return fingerFraction.coerceIn(0f, 1f)
+  val segment = 1f / intervals.toFloat()
+  val delta = (fingerFraction - snappedFraction).coerceIn(-segment * 0.5f, segment * 0.5f)
+  return (snappedFraction + delta * 0.38f).coerceIn(0f, 1f)
+}
+
 internal fun quantizeSliderValue(
   fraction: Float,
   range: ClosedFloatingPointRange<Float>,
   step: Float,
+  steps: Int = 0,
+  showTickMarks: Boolean = false,
 ): Float {
   val f = fraction.coerceIn(0f, 1f)
-  val raw = range.start + f * (range.endInclusive - range.start)
+  val span = range.endInclusive - range.start
+  val intervals = resolveSliderIntervals(range, step, steps, showTickMarks)
+  if (intervals > 0) {
+    val idx = (f * intervals).roundToInt().coerceIn(0, intervals)
+    return (range.start + (idx.toFloat() / intervals.toFloat()) * span)
+      .coerceIn(range.start, range.endInclusive)
+  }
+  val raw = range.start + f * span
   if (step <= 0f) return raw.coerceIn(range.start, range.endInclusive)
   val snapped = range.start + ((raw - range.start) / step).roundToInt() * step
   return snapped.coerceIn(range.start, range.endInclusive)
@@ -125,6 +165,10 @@ internal fun quantizeSliderValue(
  * At rest, the thumb is a crisp frosted white pill (or clear glass when [restFrost] = 0).
  * While pressed or dragged, it swells smoothly into a wide magnifying Liquid Glass lens
  * (`245×120` design units) that refracts the track & fill beneath it with velocity squash-and-stretch.
+ *
+ * Supports discrete segmented stops via [steps] (number of intermediate stop points between range
+ * endpoints, matching Compose / COUI-Kit semantics) and independent tick-mark dots with tactile
+ * magnetic detent snapping via [showTickMarks], plus an end-of-gesture [onValueChangeFinished] hook.
  */
 @Composable
 fun LiuliSlider(
@@ -142,7 +186,11 @@ fun LiuliSlider(
   endIcon: (@Composable (Color) -> Unit)? = null,
   restFrost: Float = 1f,
   lensScale: Float = 1f,
+  steps: Int = 0,
+  showTickMarks: Boolean = false,
+  onValueChangeFinished: (() -> Unit)? = null,
 ) {
+  require(steps >= 0) { "LiuliSlider steps must be >= 0 (was $steps)" }
   val colors = LiuliTheme.colors
   val a11y = LiuliTheme.accessibility
   val density = LocalDensity.current
@@ -151,15 +199,23 @@ fun LiuliSlider(
   val targetFraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
   val clampedRestFrost = restFrost.coerceIn(0f, 1f)
   val clampedLensScale = lensScale.coerceIn(SLIDER_MIN_LENS_SCALE, 1f)
+  val resolvedIntervals = resolveSliderIntervals(valueRange, step, steps, showTickMarks)
+  val tickIntervals = if (showTickMarks) resolvedIntervals else 0
 
   val currentOnValueChange by rememberUpdatedState(onValueChange)
+  val currentOnValueChangeFinished by rememberUpdatedState(onValueChangeFinished)
   val currentRange by rememberUpdatedState(valueRange)
   val currentStep by rememberUpdatedState(step)
+  val currentSteps by rememberUpdatedState(steps)
+  val currentShowTickMarks by rememberUpdatedState(showTickMarks)
+  val currentTickIntervals by rememberUpdatedState(tickIntervals)
   val currentFraction by rememberUpdatedState(targetFraction)
 
   val valueSpring = remember { LiuliDampedSpring(value = targetFraction) }
   val pressSpring = remember { LiuliDampedSpring(value = 0f) }
   var isPressed by remember { mutableStateOf(false) }
+  // Raw finger fraction while actively dragging a segmented slider (null at rest / continuous).
+  var detentDragFraction by remember { mutableStateOf<Float?>(null) }
   var velocityStretch by remember { mutableFloatStateOf(0f) }
   val wakeChannel = remember { Channel<Unit>(Channel.CONFLATED) }
   var frameTick by remember { mutableIntStateOf(0) }
@@ -210,7 +266,18 @@ fun LiuliSlider(
           val dt = if (lastNanos == 0L) 1f / 60f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
           lastNanos = now
 
-          val mVal = valueSpring.step(currentFraction, SliderFollowSpring, dt)
+          val activeDrag = detentDragFraction
+          val visualTarget = if (activeDrag != null && currentTickIntervals > 0) {
+            resolveSegmentedVisualFraction(
+              fingerFraction = activeDrag,
+              snappedFraction = currentFraction,
+              intervals = currentTickIntervals,
+            )
+          } else {
+            currentFraction
+          }
+
+          val mVal = valueSpring.step(visualTarget, SliderFollowSpring, dt)
           val mPress = pressSpring.step(if (isPressed) 1f else 0f, LiuliEngineSprings.Press, dt)
 
           val speedPx = valueSpring.velocity * max(trackWidthPx, 1f)
@@ -316,7 +383,15 @@ fun LiuliSlider(
           ),
         )
         if (showValue) {
-          val maxFrac = if (step > 0f && step < 1f) 1 else if (span <= 2f) 2 else 0
+          val maxFrac = when {
+            steps > 0 -> {
+              val inc = span / (steps + 1)
+              if (abs(inc - inc.roundToInt()) < 1e-3f) 0 else 1
+            }
+            step > 0f && step < 1f -> 1
+            span <= 2f -> 2
+            else -> 0
+          }
           LiuliCounter(
             value = value.toDouble(),
             maximumFractionDigits = maxFrac,
@@ -352,7 +427,11 @@ fun LiuliSlider(
           .height(areaHeightDp)
           .semantics {
             if (!label.isNullOrEmpty()) contentDescription = label
-            progressBarRangeInfo = ProgressBarRangeInfo(current = value, range = valueRange)
+            progressBarRangeInfo = ProgressBarRangeInfo(
+              current = value,
+              range = valueRange,
+              steps = if (resolvedIntervals > 1) resolvedIntervals - 1 else 0,
+            )
             if (!enabled) disabled()
           },
         content = {
@@ -394,7 +473,14 @@ fun LiuliSlider(
                     var startFrac = currentFraction
                     if (grabDist > halfW + 12f) {
                       startFrac = (down.position.x / w).coerceIn(0f, 1f)
-                      currentOnValueChange(quantizeSliderValue(startFrac, currentRange, currentStep))
+                      val snapped = quantizeSliderValue(
+                        fraction = startFrac,
+                        range = currentRange,
+                        step = currentStep,
+                        steps = currentSteps,
+                        showTickMarks = currentShowTickMarks,
+                      )
+                      currentOnValueChange(snapped)
                     }
 
                     var moved = false
@@ -418,11 +504,25 @@ fun LiuliSlider(
                       moved = true
                       change.consume()
                       val nextFrac = (startFrac + dx / w).coerceIn(0f, 1f)
-                      currentOnValueChange(quantizeSliderValue(nextFrac, currentRange, currentStep))
+                      if (currentTickIntervals > 0) {
+                        detentDragFraction = nextFrac
+                        wakeSim()
+                      }
+                      val snapped = quantizeSliderValue(
+                        fraction = nextFrac,
+                        range = currentRange,
+                        step = currentStep,
+                        steps = currentSteps,
+                        showTickMarks = currentShowTickMarks,
+                      )
+                      currentOnValueChange(snapped)
                     }
 
+                    detentDragFraction = null
                     if (canceled && !moved) {
                       currentOnValueChange(beforeValue)
+                    } else if (!canceled) {
+                      currentOnValueChangeFinished?.invoke()
                     }
                     isPressed = false
                     wakeSim()
@@ -430,7 +530,7 @@ fun LiuliSlider(
                 },
               contentAlignment = Alignment.CenterStart,
             ) {
-              // Track + colored active fill
+              // Track + colored active fill + optional segmented tick dots
               Box(
                 modifier = Modifier
                   .fillMaxWidth()
@@ -444,6 +544,44 @@ fun LiuliSlider(
                     .fillMaxHeight()
                     .background(activeColor),
                 )
+
+                if (tickIntervals > 0) {
+                  val activeTickColor = Color.White.copy(alpha = 0.88f)
+                  val inactiveTickColor = if (colors.isDark) {
+                    Color.White.copy(alpha = 0.34f)
+                  } else {
+                    Color.Black.copy(alpha = 0.24f)
+                  }
+                  Canvas(modifier = Modifier.fillMaxWidth().fillMaxHeight()) {
+                    val h = this.size.height
+                    val w = this.size.width
+                    if (w <= h) return@Canvas
+                    val tickRadius = (h * 0.24f).coerceIn(1.6.dp.toPx(), 3.5.dp.toPx())
+                    val edgePad = max(h * 0.5f, tickRadius * 2.2f)
+                    val usableW = (w - edgePad * 2f).coerceAtLeast(1f)
+                    val cy = h * 0.5f
+                    val fillEdgeX = displayFraction * w
+                    // At rest (opaque pill), hide dots sitting under the thumb so they never
+                    // peek awkwardly; while held (clear glass lens), keep dots visible so the
+                    // magnifying lens smoothly refracts them as it glides past!
+                    val lensClarity = if (lensEnabled) effectiveClarity else 0f
+                    for (i in 0..tickIntervals) {
+                      val frac = i.toFloat() / tickIntervals.toFloat()
+                      val cx = edgePad + usableW * frac
+                      val underThumb = abs(cx - clampedCenterX) < halfW + tickRadius * 0.5f
+                      val visibility = if (underThumb) lensClarity else 1f
+                      if (visibility > 0.02f) {
+                        val isFilled = cx <= fillEdgeX + 0.5f
+                        val baseColor = if (isFilled) activeTickColor else inactiveTickColor
+                        drawCircle(
+                          color = baseColor.copy(alpha = baseColor.alpha * visibility),
+                          radius = tickRadius,
+                          center = Offset(cx, cy),
+                        )
+                      }
+                    }
+                  }
+                }
               }
 
               // Resting crisp white thumb pill (with subtle elevation shadow + hairline so it reads

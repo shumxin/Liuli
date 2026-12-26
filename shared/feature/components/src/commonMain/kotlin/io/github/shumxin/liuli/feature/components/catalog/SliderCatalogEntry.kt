@@ -50,12 +50,12 @@ internal fun sliderCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
   verb = "SLIDE",
   name = "LiuliSlider",
   category = LiuliComponentCategory.Selection,
-  summary = "带宽域折射液态玻璃滑块的连续区间滑杆：静止时为精致白胶囊，按压拖拽时膨大为澄澈宽透镜，实时折射轨道与填充色并随速度弹性拉伸。",
+  summary = "带宽域折射液态玻璃滑块的区间滑杆：静止时为精致白胶囊，按压拖拽时膨大为澄澈宽透镜实时折射轨道与分段刻度点，支持连续调节与分段磁吸档位（steps / showTickMarks）。",
   aligned = true,
-  keywords = "slider range slide volume brightness optics lens counter",
+  keywords = "slider range slide volume brightness optics lens counter steps ticks segmented",
   useFor = listOf(
     "在连续区间内直观调节数值：音量、亮度、透明度、缩放比例。",
-    "搭配首尾语义图标与滚动数字计数器提供即时反馈。",
+    "需要明确固定档位与磁吸刻度点位的分段选择：字号档位、震动强度、倍速。",
   ),
   avoidFor = listOf(
     "需要精确键入多位数字的场景（请用文本输入框）。",
@@ -64,7 +64,7 @@ internal fun sliderCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
   specNotes = listOf(
     "Track Heights" to "Sm 6 · Md 9 · Lg 13 · Xl 18 dp",
     "Rest / Held Lens" to "132×68 → 245×120 golden ratios",
-    "Rest Frost" to "1.0 white pill · 0.0 clear glass",
+    "Segmented Ticks" to "steps + showTickMarks · magnetic detent snap",
     "Value Readout" to "Rolling LiuliCounter drum",
   ),
   preview = {
@@ -102,6 +102,7 @@ private fun SliderDetailShowcase() {
   var restFrost by remember { mutableFloatStateOf(1f) }
   var lensScale by remember { mutableFloatStateOf(1f) }
   var showValue by remember { mutableStateOf(true) }
+  var showTickMarks by remember { mutableStateOf(false) }
 
   val colorSwatches = remember {
     listOf(
@@ -117,13 +118,19 @@ private fun SliderDetailShowcase() {
   LiuliHeroStageCard(
     backdropKind = heroBackdrop,
     onBackdropChange = { heroBackdrop = it },
-    caption = "Hold and drag the pill to open the wide refractive glass lens",
+    caption = if (showTickMarks) {
+      "Segmented mode (5 stops): watch tick dots refract beneath the magnifying glass lens"
+    } else {
+      "Hold and drag the pill to open the wide refractive glass lens"
+    },
   ) {
     LiuliSlider(
       value = brightness,
       onValueChange = { brightness = it },
       valueRange = 0f..100f,
       step = 1f,
+      steps = if (showTickMarks) 3 else 0,
+      showTickMarks = showTickMarks,
       size = sliderSize,
       activeColor = colorSwatches[swatchIdx].second,
       label = "Brightness",
@@ -169,10 +176,75 @@ private fun SliderDetailShowcase() {
     }
 
     LiuliPlaygroundSwitchRow(
+      label = "Segmented Tick Marks (5 stops)",
+      checked = showTickMarks,
+      onCheckedChange = { enabledTicks ->
+        showTickMarks = enabledTicks
+        if (enabledTicks) {
+          brightness = (brightness / 25f).roundToInt() * 25f
+        }
+      },
+    )
+
+    LiuliPlaygroundSwitchRow(
       label = "Show Rolling Value Counter",
       checked = showValue,
       onCheckedChange = { showValue = it },
     )
+  }
+
+  // 3. Segmented Tick Marks Gallery
+  LiuliDetailSection(
+    title = "Segmented Tick Marks",
+    subtitle = "steps defines intermediate stop points while showTickMarks toggles visible dots and magnetic detent feel; holding opens the clear lens to refract the dots beneath.",
+  ) {
+    val textSizeLabels = remember { listOf("XS", "S", "M", "L", "XL") }
+    var textSizeStep by remember { mutableFloatStateOf(2f) }
+    var committedLabel by remember { mutableStateOf("M") }
+    var hapticLevel by remember { mutableFloatStateOf(50f) }
+    var hiddenTickStep by remember { mutableFloatStateOf(2f) }
+
+    LiuliSpecimenStage(backdropKind = LiuliStageBackdrop.Plain, minHeight = 264.dp) {
+      Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(22.dp),
+      ) {
+        val activeIdx = textSizeStep.roundToInt().coerceIn(0, textSizeLabels.lastIndex)
+        LiuliSlider(
+          value = textSizeStep,
+          onValueChange = { textSizeStep = it },
+          onValueChangeFinished = { committedLabel = textSizeLabels[textSizeStep.roundToInt().coerceIn(0, textSizeLabels.lastIndex)] },
+          valueRange = 0f..4f,
+          steps = 3,
+          showTickMarks = true,
+          label = "Text Size · ${textSizeLabels[activeIdx]} (saved: $committedLabel)",
+          activeColor = Color(0xFF3291FF),
+        )
+
+        LiuliSlider(
+          value = hapticLevel,
+          onValueChange = { hapticLevel = it },
+          valueRange = 0f..100f,
+          steps = 3,
+          showTickMarks = true,
+          size = LiuliSliderSize.Lg,
+          label = "Haptic Intensity (Lg track)",
+          showValue = true,
+          activeColor = Color(0xFF34C759),
+        )
+
+        LiuliSlider(
+          value = hiddenTickStep,
+          onValueChange = { hiddenTickStep = it },
+          valueRange = 0f..5f,
+          steps = 4,
+          showTickMarks = false,
+          label = "Stepped without Tick Marks (6 stops)",
+          showValue = true,
+          activeColor = Color(0xFFFF9500),
+        )
+      }
+    }
   }
 
   // 3. Colours gallery
