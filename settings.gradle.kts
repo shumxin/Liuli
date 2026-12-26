@@ -42,6 +42,7 @@ include(":shared:core:backdrop")
 include(":shared:core:optics")
 include(":shared:core:designsystem")
 
+include(":shared:feature:icons")
 include(":shared:feature:components")
 include(":shared:feature:gallery")
 include(":shared:feature:overlays")

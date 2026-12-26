@@ -10,6 +10,7 @@ kotlin {
       implementation(projects.shared.core.backdrop)
       implementation(projects.shared.core.optics)
       implementation(projects.shared.core.designsystem)
+      implementation(projects.shared.feature.icons)
     }
   }
 }

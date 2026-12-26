@@ -64,6 +64,8 @@ import io.github.shumxin.liuli.feature.components.LiuliPlaygroundSwitchRow
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenPreviewCornerRadius
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenStage
 import io.github.shumxin.liuli.feature.components.LiuliStageBackdrop
+import io.github.shumxin.liuli.feature.icons.CatalogIcon
+import io.github.shumxin.liuli.feature.icons.CatalogIcons
 
 internal fun buttonGroupCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
   id = "button-group",
@@ -122,26 +124,26 @@ private fun ButtonGroupPreviewToolbar(
       LiuliDropdownEntry.Action(
         id = "read",
         label = "Mark as read",
-        glyph = "✓",
+        leadingIcon = { tint -> CatalogIcon(CatalogIcons.Check, tint = tint, size = 16.dp) },
         onSelect = { ctx.onShowToast("Marked as read", LiuliToastKind.Info) },
       ),
       LiuliDropdownEntry.Action(
         id = "label",
         label = "Add label",
-        glyph = "#",
+        leadingIcon = { tint -> CatalogIcon(CatalogIcons.Hash, tint = tint, size = 16.dp) },
         onSelect = { ctx.onShowToast("Label picker opened", LiuliToastKind.Info) },
       ),
       LiuliDropdownEntry.Action(
         id = "mute",
         label = "Mute thread",
-        glyph = "⊘",
+        leadingIcon = { tint -> CatalogIcon(CatalogIcons.Ban, tint = tint, size = 16.dp) },
         onSelect = { ctx.onShowToast("Thread muted", LiuliToastKind.Warning) },
       ),
       LiuliDropdownEntry.Separator,
       LiuliDropdownEntry.Action(
         id = "delete",
         label = "Delete",
-        glyph = "✕",
+        leadingIcon = { tint -> CatalogIcon(CatalogIcons.Trash2, tint = tint, size = 16.dp) },
         destructive = true,
         onSelect = { ctx.onShowToast("Message deleted", LiuliToastKind.Error) },
       ),

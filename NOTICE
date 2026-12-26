@@ -78,3 +78,16 @@ THIRD-PARTY NOTICES AND ATTRIBUTIONS
    Vendored from `io.github.kyant0:shapes:1.2.1` (`commonMain` sources) into
    `third-party/shapes` and adapted for this repository's Compose Multiplatform
    (`androidTarget` + `ohosArm64`) build matrix.
+
+--------------------------------------------------------------------------------
+
+6. Lucide Icons
+   https://lucide.dev
+   Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part
+   of Feather (MIT). All other copyright (c) for Lucide are held by Lucide
+   Contributors 2022.
+   Licensed under the ISC License.
+
+   Selected vector icon paths are included exclusively in the demo/catalog
+   showcase module (`shared/feature/icons`) and are not bundled into the
+   published `shared/core/*` library modules.

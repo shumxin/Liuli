@@ -31,6 +31,8 @@ import io.github.shumxin.liuli.feature.components.LiuliPlaygroundOptionRow
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenPreviewCornerRadius
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenStage
 import io.github.shumxin.liuli.feature.components.LiuliStageBackdrop
+import io.github.shumxin.liuli.feature.icons.CatalogIcon
+import io.github.shumxin.liuli.feature.icons.CatalogIcons
 
 internal fun menuCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
   id = "menu",
@@ -62,17 +64,33 @@ internal fun menuCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
         expanded = open,
         onExpandedChange = { open = it },
         trigger = { _, onToggle ->
-          LiuliMenuTrigger(onClick = onToggle, glyph = "•••")
+          LiuliMenuTrigger(
+            onClick = onToggle,
+            icon = { tint -> CatalogIcon(CatalogIcons.MoreHorizontal, tint = tint, size = 18.dp) },
+          )
         },
       ) {
-        LiuliMenuAction("Save to library", glyph = "♡") { ctx.onShowToast("Saved to library", LiuliToastKind.Success) }
-        LiuliMenuAction("Share", glyph = "↗") { ctx.onShowToast("Shared", LiuliToastKind.Info) }
-        LiuliMenuSub("Move to", glyph = "▤") {
+        LiuliMenuAction(
+          "Save to library",
+          icon = { tint -> CatalogIcon(CatalogIcons.Heart, tint = tint, size = 16.dp) },
+        ) { ctx.onShowToast("Saved to library", LiuliToastKind.Success) }
+        LiuliMenuAction(
+          "Share",
+          icon = { tint -> CatalogIcon(CatalogIcons.Share, tint = tint, size = 16.dp) },
+        ) { ctx.onShowToast("Shared", LiuliToastKind.Info) }
+        LiuliMenuSub(
+          "Move to",
+          icon = { tint -> CatalogIcon(CatalogIcons.Folder, tint = tint, size = 16.dp) },
+        ) {
           LiuliMenuAction("Favourites") { ctx.onShowToast("Moved to Favourites", LiuliToastKind.Success) }
           LiuliMenuAction("Archive") { ctx.onShowToast("Moved to Archive", LiuliToastKind.Info) }
         }
         LiuliMenuSeparator()
-        LiuliMenuAction("Delete", glyph = "⌫", destructive = true) { ctx.onShowToast("Deleted", LiuliToastKind.Error) }
+        LiuliMenuAction(
+          "Delete",
+          icon = { tint -> CatalogIcon(CatalogIcons.Trash2, tint = tint, size = 16.dp) },
+          destructive = true,
+        ) { ctx.onShowToast("Deleted", LiuliToastKind.Error) }
       }
     }
   },
@@ -93,19 +111,38 @@ internal fun menuCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
         side = side,
         quick = quick,
         trigger = { _, onToggle ->
-          LiuliMenuTrigger(onClick = onToggle, glyph = "•••")
+          LiuliMenuTrigger(
+            onClick = onToggle,
+            icon = { tint -> CatalogIcon(CatalogIcons.MoreHorizontal, tint = tint, size = 18.dp) },
+          )
         },
       ) {
-        LiuliMenuAction("Save to library", glyph = "♡") { ctx.onShowToast("Saved to library", LiuliToastKind.Success) }
-        LiuliMenuAction("Share", glyph = "↗") { ctx.onShowToast("Share sheet", LiuliToastKind.Info) }
-        LiuliMenuAction("Download", glyph = "↓") { ctx.onShowToast("Downloading…", LiuliToastKind.Info) }
-        LiuliMenuSub("Move to", glyph = "▤") {
+        LiuliMenuAction(
+          "Save to library",
+          icon = { tint -> CatalogIcon(CatalogIcons.Heart, tint = tint, size = 16.dp) },
+        ) { ctx.onShowToast("Saved to library", LiuliToastKind.Success) }
+        LiuliMenuAction(
+          "Share",
+          icon = { tint -> CatalogIcon(CatalogIcons.Share, tint = tint, size = 16.dp) },
+        ) { ctx.onShowToast("Share sheet", LiuliToastKind.Info) }
+        LiuliMenuAction(
+          "Download",
+          icon = { tint -> CatalogIcon(CatalogIcons.Download, tint = tint, size = 16.dp) },
+        ) { ctx.onShowToast("Downloading…", LiuliToastKind.Info) }
+        LiuliMenuSub(
+          "Move to",
+          icon = { tint -> CatalogIcon(CatalogIcons.Folder, tint = tint, size = 16.dp) },
+        ) {
           LiuliMenuAction("Favourites") { ctx.onShowToast("Moved to Favourites", LiuliToastKind.Success) }
           LiuliMenuAction("Archive") { ctx.onShowToast("Moved to Archive", LiuliToastKind.Info) }
           LiuliMenuAction("New folder…") { ctx.onShowToast("Create new folder", LiuliToastKind.Info) }
         }
         LiuliMenuSeparator()
-        LiuliMenuAction("Delete", glyph = "⌫", destructive = true) { ctx.onShowToast("Deleted", LiuliToastKind.Error) }
+        LiuliMenuAction(
+          "Delete",
+          icon = { tint -> CatalogIcon(CatalogIcons.Trash2, tint = tint, size = 16.dp) },
+          destructive = true,
+        ) { ctx.onShowToast("Deleted", LiuliToastKind.Error) }
       }
     }
 
@@ -141,7 +178,11 @@ internal fun menuCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
           onExpandedChange = { viewOpen = it },
           minWidth = 224.dp,
           trigger = { _, onToggle ->
-            LiuliMenuTrigger(label = "View", glyph = "⊞", onClick = onToggle)
+            LiuliMenuTrigger(
+              label = "View",
+              icon = { tint -> CatalogIcon(CatalogIcons.LayoutGrid, tint = tint, size = 16.dp) },
+              onClick = onToggle,
+            )
           },
         ) {
           LiuliMenuLabel("Show")
@@ -177,7 +218,12 @@ internal fun menuCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
             expanded = openSide == LiuliMenuSide.Top,
             onExpandedChange = { openSide = if (it) LiuliMenuSide.Top else null },
             side = LiuliMenuSide.Top,
-            trigger = { _, onToggle -> LiuliMenuTrigger(onClick = onToggle, glyph = "↑") },
+            trigger = { _, onToggle ->
+              LiuliMenuTrigger(
+                onClick = onToggle,
+                icon = { tint -> CatalogIcon(CatalogIcons.ArrowUp, tint = tint, size = 18.dp) },
+              )
+            },
           ) {
             LiuliMenuAction("Rename") { ctx.onShowToast("Rename (Top)", LiuliToastKind.Info) }
             LiuliMenuAction("Duplicate") { ctx.onShowToast("Duplicate (Top)", LiuliToastKind.Info) }
@@ -188,7 +234,12 @@ internal fun menuCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
               expanded = openSide == LiuliMenuSide.Start,
               onExpandedChange = { openSide = if (it) LiuliMenuSide.Start else null },
               side = LiuliMenuSide.Start,
-              trigger = { _, onToggle -> LiuliMenuTrigger(onClick = onToggle, glyph = "←") },
+              trigger = { _, onToggle ->
+                LiuliMenuTrigger(
+                  onClick = onToggle,
+                  icon = { tint -> CatalogIcon(CatalogIcons.ArrowLeft, tint = tint, size = 18.dp) },
+                )
+              },
             ) {
               LiuliMenuAction("Rename") { ctx.onShowToast("Rename (Start)", LiuliToastKind.Info) }
               LiuliMenuAction("Duplicate") { ctx.onShowToast("Duplicate (Start)", LiuliToastKind.Info) }
@@ -198,7 +249,12 @@ internal fun menuCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
               expanded = openSide == LiuliMenuSide.End,
               onExpandedChange = { openSide = if (it) LiuliMenuSide.End else null },
               side = LiuliMenuSide.End,
-              trigger = { _, onToggle -> LiuliMenuTrigger(onClick = onToggle, glyph = "→") },
+              trigger = { _, onToggle ->
+                LiuliMenuTrigger(
+                  onClick = onToggle,
+                  icon = { tint -> CatalogIcon(CatalogIcons.ArrowRight, tint = tint, size = 18.dp) },
+                )
+              },
             ) {
               LiuliMenuAction("Rename") { ctx.onShowToast("Rename (End)", LiuliToastKind.Info) }
               LiuliMenuAction("Duplicate") { ctx.onShowToast("Duplicate (End)", LiuliToastKind.Info) }
@@ -208,7 +264,12 @@ internal fun menuCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
             expanded = openSide == LiuliMenuSide.Bottom,
             onExpandedChange = { openSide = if (it) LiuliMenuSide.Bottom else null },
             side = LiuliMenuSide.Bottom,
-            trigger = { _, onToggle -> LiuliMenuTrigger(onClick = onToggle, glyph = "↓") },
+            trigger = { _, onToggle ->
+              LiuliMenuTrigger(
+                onClick = onToggle,
+                icon = { tint -> CatalogIcon(CatalogIcons.ArrowDown, tint = tint, size = 18.dp) },
+              )
+            },
           ) {
             LiuliMenuAction("Rename") { ctx.onShowToast("Rename (Bottom)", LiuliToastKind.Info) }
             LiuliMenuAction("Duplicate") { ctx.onShowToast("Duplicate (Bottom)", LiuliToastKind.Info) }

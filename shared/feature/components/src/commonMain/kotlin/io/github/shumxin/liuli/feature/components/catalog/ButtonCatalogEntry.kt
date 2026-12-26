@@ -56,6 +56,8 @@ import io.github.shumxin.liuli.feature.components.LiuliPlaygroundSwitchRow
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenPreviewCornerRadius
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenStage
 import io.github.shumxin.liuli.feature.components.LiuliStageBackdrop
+import io.github.shumxin.liuli.feature.icons.CatalogIcon
+import io.github.shumxin.liuli.feature.icons.CatalogIcons
 import kotlin.math.roundToInt
 
 internal fun buttonCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
@@ -107,13 +109,10 @@ private fun ButtonIndexPreview() {
       tint = 0f,
       iconPosition = LiuliIconPosition.Start,
       icon = {
-        BasicText(
-          text = if (playing) "❚❚" else "▶",
-          style = TextStyle(
-            color = colors.inkPrimary,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Bold,
-          ),
+        CatalogIcon(
+          imageVector = if (playing) CatalogIcons.Pause else CatalogIcons.Play,
+          tint = colors.inkPrimary,
+          size = 17.dp,
         )
       },
       onClick = { playing = !playing },
@@ -181,13 +180,10 @@ private fun ButtonDetailContent(
       shape = if (roundedSquare) LiuliTheme.shapes.xl else LiuliTheme.shapes.capsule,
       iconPosition = LiuliIconPosition.Start,
       icon = {
-        BasicText(
-          text = if (heroPlayed) "❚❚" else "▶",
-          style = TextStyle(
-            color = if (heroTextColor != Color.Unspecified) heroTextColor else Color.White,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-          ),
+        CatalogIcon(
+          imageVector = if (heroPlayed) CatalogIcons.Pause else CatalogIcons.Play,
+          tint = if (heroTextColor != Color.Unspecified) heroTextColor else Color.White,
+          size = 16.dp,
         )
       },
       onClick = { heroPlayed = !heroPlayed },
@@ -419,7 +415,7 @@ private fun ButtonDetailContent(
             size = LiuliButtonSize.Lg,
             iconPosition = LiuliIconPosition.Start,
             icon = {
-              BasicText("←", style = TextStyle(color = colors.inkPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold))
+              CatalogIcon(CatalogIcons.ArrowLeft, tint = colors.inkPrimary, size = 16.dp)
             },
             onClick = {},
           )
@@ -429,7 +425,7 @@ private fun ButtonDetailContent(
             size = LiuliButtonSize.Lg,
             accentColor = Color(0xFF7C3AED),
             icon = {
-              BasicText("→", style = TextStyle(color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold))
+              CatalogIcon(CatalogIcons.ArrowRight, tint = Color.White, size = 16.dp)
             },
             onClick = {},
           )
@@ -439,7 +435,7 @@ private fun ButtonDetailContent(
             containerColor = Color(0xFFF59E0B),
             onClick = {},
           ) {
-            BasicText("+", style = TextStyle(color = Color(0xFF171717), fontSize = 20.sp, fontWeight = FontWeight.Bold))
+            CatalogIcon(CatalogIcons.Plus, tint = Color(0xFF171717), size = 20.dp)
           }
         }
 
@@ -455,7 +451,7 @@ private fun ButtonDetailContent(
             shape = LiuliTheme.shapes.xl,
             iconPosition = LiuliIconPosition.Start,
             icon = {
-              BasicText("+", style = TextStyle(color = colors.inkPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold))
+              CatalogIcon(CatalogIcons.Plus, tint = colors.inkPrimary, size = 17.dp)
             },
             onClick = {},
           )
@@ -532,7 +528,7 @@ private fun ButtonDetailContent(
             size = LiuliButtonSize.Lg,
             tint = 0.35f,
             contentColor = Color.White,
-            icon = { BasicText("→", style = TextStyle(color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)) },
+            icon = { CatalogIcon(CatalogIcons.ArrowRight, tint = Color.White, size = 16.dp) },
             onClick = {},
           )
           LiuliButton(
@@ -542,7 +538,7 @@ private fun ButtonDetailContent(
             tint = 0.15f,
             contentColor = Color.White,
             iconPosition = LiuliIconPosition.Start,
-            icon = { BasicText("▶", style = TextStyle(color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)) },
+            icon = { CatalogIcon(CatalogIcons.Play, tint = Color.White, size = 14.dp) },
             onClick = {},
           )
         }

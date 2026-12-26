@@ -56,6 +56,8 @@ import io.github.shumxin.liuli.core.designsystem.LiuliTheme
 import io.github.shumxin.liuli.core.designsystem.LiuliToastKind
 import io.github.shumxin.liuli.core.designsystem.LocalLiuliScaffoldPadding
 import io.github.shumxin.liuli.core.optics.ContinuousRoundedCornerShape
+import io.github.shumxin.liuli.feature.icons.CatalogIcon
+import io.github.shumxin.liuli.feature.icons.CatalogIcons
 
 /**
  * Interactive Phase 2 showcase demonstrating cross-window Liquid Glass overlays:
@@ -166,22 +168,22 @@ fun OverlaysRoute(
                   items = listOf(
                     LiuliMenuItem(
                       label = "Confirm Dialog",
-                      glyph = "✦",
+                      icon = { tint -> CatalogIcon(CatalogIcons.Sparkles, tint = tint, size = 16.dp) },
                       onClick = { showConfirmDialog = true },
                     ),
                     LiuliMenuItem(
                       label = "Choice Dialog",
-                      glyph = "◎",
+                      icon = { tint -> CatalogIcon(CatalogIcons.SlidersHorizontal, tint = tint, size = 16.dp) },
                       onClick = { showChoiceDialog = true },
                     ),
                     LiuliMenuItem(
                       label = "Open Sheet",
-                      glyph = "⌃",
+                      icon = { tint -> CatalogIcon(CatalogIcons.ChevronUp, tint = tint, size = 16.dp) },
                       onClick = { showBottomSheet = true },
                     ),
                     LiuliMenuItem(
                       label = "Reset Defaults",
-                      glyph = "⌫",
+                      icon = { tint -> CatalogIcon(CatalogIcons.RotateCcw, tint = tint, size = 16.dp) },
                       destructive = true,
                       onClick = {
                         selectedQualityIdx = 1
@@ -332,13 +334,10 @@ fun OverlaysRoute(
           size = 36.dp,
           onClick = { showBottomSheet = false },
         ) {
-          BasicText(
-            text = "✕",
-            style = TextStyle(
-              color = colors.inkPrimary,
-              fontSize = 14.sp,
-              fontWeight = FontWeight.Bold,
-            ),
+          CatalogIcon(
+            imageVector = CatalogIcons.X,
+            tint = colors.inkPrimary,
+            size = 16.dp,
           )
         }
       },

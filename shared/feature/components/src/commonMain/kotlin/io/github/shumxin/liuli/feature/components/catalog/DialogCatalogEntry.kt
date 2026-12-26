@@ -31,6 +31,8 @@ import io.github.shumxin.liuli.feature.components.LiuliHeroStageCard
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenPreviewCornerRadius
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenStage
 import io.github.shumxin.liuli.feature.components.LiuliStageBackdrop
+import io.github.shumxin.liuli.feature.icons.CatalogIcon
+import io.github.shumxin.liuli.feature.icons.CatalogIcons
 
 internal fun dialogCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
   id = "dialog",
@@ -187,7 +189,9 @@ internal fun dialogCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
             onDismissRequest = { trashAlertOpen = false },
             alert = true,
           ) {
-            LiuliDialogIcon("⌫")
+            LiuliDialogIcon { tint ->
+              CatalogIcon(CatalogIcons.Trash2, tint = tint, size = 22.dp)
+            }
             LiuliDialogTitle("Empty the trash?")
             LiuliDialogDescription("Items in the trash will be permanently erased and cannot be recovered.")
             LiuliCheckbox(

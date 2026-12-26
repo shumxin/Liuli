@@ -229,8 +229,8 @@ fun LiuliDialog(
  */
 @Composable
 fun LiuliDialogIcon(
-  glyph: String,
   modifier: Modifier = Modifier,
+  content: @Composable (tint: Color) -> Unit,
 ) {
   val colors = LiuliTheme.colors
   val tint = if (colors.isDark) Color.White else Color(0xFF171717)
@@ -241,6 +241,19 @@ fun LiuliDialogIcon(
       .background(tint.copy(alpha = 0.08f)),
     contentAlignment = Alignment.Center,
   ) {
+    content(tint)
+  }
+}
+
+/**
+ * Text-glyph convenience overload for [LiuliDialogIcon].
+ */
+@Composable
+fun LiuliDialogIcon(
+  glyph: String,
+  modifier: Modifier = Modifier,
+) {
+  LiuliDialogIcon(modifier = modifier) { tint ->
     BasicText(
       text = glyph,
       style = TextStyle(

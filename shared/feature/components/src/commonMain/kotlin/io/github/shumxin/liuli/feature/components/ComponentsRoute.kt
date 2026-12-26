@@ -49,6 +49,8 @@ import io.github.shumxin.liuli.core.designsystem.LiuliTheme
 import io.github.shumxin.liuli.core.designsystem.LiuliToastKind
 import io.github.shumxin.liuli.core.designsystem.LocalLiuliScaffoldPadding
 import io.github.shumxin.liuli.core.optics.ContinuousRoundedCornerShape
+import io.github.shumxin.liuli.feature.icons.CatalogIcon
+import io.github.shumxin.liuli.feature.icons.CatalogIcons
 import io.github.shumxin.liuli.feature.components.catalog.LiuliComponentRegistry
 
 /**
@@ -323,13 +325,10 @@ private fun ComponentSpecimenCard(
           .background(if (colors.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)),
         contentAlignment = Alignment.Center,
       ) {
-        BasicText(
-          text = "→",
-          style = TextStyle(
-            color = colors.inkPrimary,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold,
-          ),
+        CatalogIcon(
+          imageVector = CatalogIcons.ArrowRight,
+          tint = colors.inkPrimary,
+          size = 16.dp,
         )
       }
     }

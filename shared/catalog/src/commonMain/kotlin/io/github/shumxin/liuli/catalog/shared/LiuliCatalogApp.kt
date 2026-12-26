@@ -48,6 +48,8 @@ import io.github.shumxin.liuli.feature.components.findLiuliComponentHeader
 import io.github.shumxin.liuli.feature.controls.ControlsRoute
 import io.github.shumxin.liuli.feature.controls.ControlsUiState
 import io.github.shumxin.liuli.feature.gallery.GalleryRoute
+import io.github.shumxin.liuli.feature.icons.CatalogIcon
+import io.github.shumxin.liuli.feature.icons.CatalogIcons
 import kotlinx.coroutines.launch
 
 @Composable
@@ -106,9 +108,18 @@ fun LiuliCatalogApp(
 
   val tabs = remember {
     listOf(
-      LiuliTabItem(label = "Components", glyph = "❖"),
-      LiuliTabItem(label = "Gallery", glyph = "✦"),
-      LiuliTabItem(label = "Controls", glyph = "◎"),
+      LiuliTabItem(
+        label = "Components",
+        icon = { tint -> CatalogIcon(CatalogIcons.LayoutGrid, tint = tint, size = 18.dp) },
+      ),
+      LiuliTabItem(
+        label = "Gallery",
+        icon = { tint -> CatalogIcon(CatalogIcons.Sparkles, tint = tint, size = 18.dp) },
+      ),
+      LiuliTabItem(
+        label = "Controls",
+        icon = { tint -> CatalogIcon(CatalogIcons.SlidersHorizontal, tint = tint, size = 18.dp) },
+      ),
     )
   }
 
@@ -157,13 +168,10 @@ fun LiuliCatalogApp(
               updateControls(activeControls.copy(darkTheme = !activeControls.darkTheme))
             },
           ) {
-            BasicText(
-              text = if (activeControls.darkTheme) "☀" else "☾",
-              style = TextStyle(
-                color = colors.inkPrimary,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-              ),
+            CatalogIcon(
+              imageVector = if (activeControls.darkTheme) CatalogIcons.Sun else CatalogIcons.Moon,
+              tint = colors.inkPrimary,
+              size = 18.dp,
             )
           }
         }
@@ -177,13 +185,10 @@ fun LiuliCatalogApp(
               LiuliIconButton(
                 onClick = { selectedComponentId = null },
               ) {
-                BasicText(
-                  text = "←",
-                  style = TextStyle(
-                    color = colors.inkPrimary,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                  ),
+                CatalogIcon(
+                  imageVector = CatalogIcons.ArrowLeft,
+                  tint = colors.inkPrimary,
+                  size = 19.dp,
                 )
               }
             }
@@ -220,13 +225,10 @@ fun LiuliCatalogApp(
                   tabCollapseState.isCollapsed = false
                 },
               ) {
-                BasicText(
-                  text = "↑",
-                  style = TextStyle(
-                    color = colors.inkPrimary,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                  ),
+                CatalogIcon(
+                  imageVector = CatalogIcons.ArrowUp,
+                  tint = colors.inkPrimary,
+                  size = 20.dp,
                 )
               }
             },

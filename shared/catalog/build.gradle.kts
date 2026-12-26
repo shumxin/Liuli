@@ -17,6 +17,7 @@ kotlin {
       api(projects.shared.core.backdrop)
       api(projects.shared.core.optics)
       api(projects.shared.core.designsystem)
+      implementation(projects.shared.feature.icons)
       api(projects.shared.feature.components)
       api(projects.shared.feature.gallery)
       api(projects.shared.feature.overlays)

@@ -244,6 +244,7 @@ fun LiuliMenuTrigger(
   modifier: Modifier = Modifier,
   label: String? = null,
   glyph: String? = "•••",
+  icon: (@Composable (tint: Color) -> Unit)? = null,
   enabled: Boolean = true,
   backdrop: LiuliBackdropState? = null,
 ) {
@@ -259,16 +260,30 @@ fun LiuliMenuTrigger(
       enabled = enabled,
       backdrop = backdrop,
     ) {
-      BasicText(
-        text = glyph ?: "•••",
-        style = TextStyle(
-          color = tint,
-          fontSize = 16.sp,
-          fontWeight = FontWeight.SemiBold,
-        ),
-      )
+      if (icon != null) {
+        icon(tint)
+      } else {
+        BasicText(
+          text = glyph ?: "•••",
+          style = TextStyle(
+            color = tint,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+          ),
+        )
+      }
     }
   } else {
+    val resolvedIcon: (@Composable () -> Unit)? = when {
+      icon != null -> ({ icon(tint) })
+      glyph != null -> ({
+        BasicText(
+          text = glyph,
+          style = TextStyle(color = tint, fontSize = 15.sp, fontWeight = FontWeight.Medium),
+        )
+      })
+      else -> null
+    }
     LiuliButton(
       text = label,
       onClick = onClick,
@@ -279,14 +294,7 @@ fun LiuliMenuTrigger(
       enabled = enabled,
       backdrop = backdrop,
       iconPosition = LiuliIconPosition.Start,
-      icon = glyph?.let { g ->
-        {
-          BasicText(
-            text = g,
-            style = TextStyle(color = tint, fontSize = 15.sp, fontWeight = FontWeight.Medium),
-          )
-        }
-      },
+      icon = resolvedIcon,
     )
   }
 }
@@ -299,6 +307,7 @@ fun LiuliMenuScope.LiuliMenuAction(
   label: String,
   modifier: Modifier = Modifier,
   glyph: String? = null,
+  icon: (@Composable (tint: Color) -> Unit)? = null,
   shortcut: String? = null,
   destructive: Boolean = false,
   enabled: Boolean = true,
@@ -337,7 +346,9 @@ fun LiuliMenuScope.LiuliMenuAction(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    if (glyph != null) {
+    if (icon != null) {
+      icon(tint)
+    } else if (glyph != null) {
       BasicText(
         text = glyph,
         style = TextStyle(color = tint, fontSize = 15.sp, fontWeight = FontWeight.Medium),
@@ -374,6 +385,7 @@ fun LiuliMenuScope.LiuliMenuCheckboxItem(
   onCheckedChange: (Boolean) -> Unit,
   modifier: Modifier = Modifier,
   glyph: String? = null,
+  icon: (@Composable (tint: Color) -> Unit)? = null,
   enabled: Boolean = true,
   closeOnSelect: Boolean = false,
 ) {
@@ -404,7 +416,9 @@ fun LiuliMenuScope.LiuliMenuCheckboxItem(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    if (glyph != null) {
+    if (icon != null) {
+      icon(tint)
+    } else if (glyph != null) {
       BasicText(text = glyph, style = TextStyle(color = tint, fontSize = 15.sp))
     }
     BasicText(
@@ -535,6 +549,7 @@ fun LiuliMenuScope.LiuliMenuSub(
   label: String,
   modifier: Modifier = Modifier,
   glyph: String? = null,
+  icon: (@Composable (tint: Color) -> Unit)? = null,
   enabled: Boolean = true,
   subContent: @Composable LiuliMenuScope.() -> Unit,
 ) {
@@ -597,7 +612,9 @@ fun LiuliMenuScope.LiuliMenuSub(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      if (glyph != null) {
+      if (icon != null) {
+        icon(tint)
+      } else if (glyph != null) {
         BasicText(text = glyph, style = TextStyle(color = tint, fontSize = 15.sp))
       }
       BasicText(
@@ -643,6 +660,7 @@ fun LiuliMenuScope.LiuliMenuSub(
 data class LiuliMenuItem(
   val label: String,
   val glyph: String? = null,
+  val icon: (@Composable (tint: Color) -> Unit)? = null,
   val destructive: Boolean = false,
   val enabled: Boolean = true,
   val onClick: () -> Unit,
@@ -743,7 +761,9 @@ fun LiuliDropdownMenu(
               fontWeight = FontWeight.Medium,
             ),
           )
-          if (item.glyph != null) {
+          if (item.icon != null) {
+            item.icon.invoke(labelColor)
+          } else if (item.glyph != null) {
             BasicText(
               text = item.glyph,
               style = TextStyle(

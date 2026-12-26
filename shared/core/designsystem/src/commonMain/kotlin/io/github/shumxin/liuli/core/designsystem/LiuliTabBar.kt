@@ -72,7 +72,8 @@ object LiuliTabBarDefaults {
 data class LiuliTabItem(
   val label: String,
   val badgeText: String? = null,
-  val glyph: String,
+  val glyph: String = "",
+  val icon: (@Composable (tint: Color) -> Unit)? = null,
 )
 
 /**
@@ -224,14 +225,18 @@ fun LiuliTabBar(
               ),
             contentAlignment = Alignment.Center,
           ) {
-            BasicText(
-              text = active.glyph,
-              style = TextStyle(
-                color = colors.accentBlue,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-              ),
-            )
+            if (active.icon != null) {
+              active.icon.invoke(colors.accentBlue)
+            } else {
+              BasicText(
+                text = active.glyph,
+                style = TextStyle(
+                  color = colors.accentBlue,
+                  fontSize = 18.sp,
+                  fontWeight = FontWeight.Bold,
+                ),
+              )
+            }
           }
         } else {
           val inset = 4.dp
@@ -283,16 +288,21 @@ fun LiuliTabBar(
                     onClick = { onSelect(index) },
                   ),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
+                verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
               ) {
-                BasicText(
-                  text = item.glyph,
-                  style = TextStyle(
-                    color = if (active) colors.accentBlue else colors.inkSecondary,
-                    fontSize = 16.sp,
-                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                  ),
-                )
+                val iconTint = if (active) colors.accentBlue else colors.inkSecondary
+                if (item.icon != null) {
+                  item.icon.invoke(iconTint)
+                } else {
+                  BasicText(
+                    text = item.glyph,
+                    style = TextStyle(
+                      color = iconTint,
+                      fontSize = 16.sp,
+                      fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                    ),
+                  )
+                }
                 BasicText(
                   text = item.label,
                   style = TextStyle(
