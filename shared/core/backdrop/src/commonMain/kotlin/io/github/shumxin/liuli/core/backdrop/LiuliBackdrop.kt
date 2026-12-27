@@ -370,12 +370,17 @@ fun RetainLiuliBackdrop(state: LiuliBackdropState?) {
 fun LiuliBackdropHost(
   backdrop: LiuliBackdropState = rememberLiuliBackdropState(),
   modifier: Modifier = Modifier,
+  staticContentKey: Any? = null,
   content: @Composable BoxScope.() -> Unit,
   overlay: @Composable BoxScope.() -> Unit,
 ) {
   CompositionLocalProvider(LocalLiuliWindowBackdropState provides backdrop) {
     Box(modifier = modifier) {
-      Box(modifier = Modifier.matchParentSize().liuliBackdropSource(backdrop)) {
+      Box(
+        modifier = Modifier
+          .matchParentSize()
+          .liuliBackdropSource(backdrop, staticContentKey = staticContentKey),
+      ) {
         CompositionLocalProvider(LocalLiuliBackdropState provides null) {
           content()
         }
@@ -394,5 +399,12 @@ expect fun DrawScope.drawLiuliBackdropBuffer(buffer: LiuliPlatformBackdropBuffer
 
 /**
  * Marks a composable subtree as the live backdrop source for sibling Liquid Glass surfaces.
+ *
+ * When [staticContentKey] is non-null, platforms may reuse the recorded display list across
+ * redraws as long as `(staticContentKey, width, height, backgroundColor)` stay unchanged,
+ * avoiding redundant display-list recording and preserving downstream blur-crop caches.
  */
-expect fun Modifier.liuliBackdropSource(state: LiuliBackdropState): Modifier
+expect fun Modifier.liuliBackdropSource(
+  state: LiuliBackdropState,
+  staticContentKey: Any? = null,
+): Modifier

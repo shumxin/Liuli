@@ -168,6 +168,30 @@ fun LiuliBadge(
 
   val badgeW = (paddedSize.width - padXPx * 2).coerceAtLeast(0).toFloat()
   val badgeH = (paddedSize.height - padTopPx - padBottomPx).coerceAtLeast(0).toFloat()
+  val capsulePathCache = remember {
+    object {
+      val path = Path()
+      var lastW = -1f
+      var lastH = -1f
+      fun obtain(w: Float, h: Float, r: Float): Path {
+        if (lastW != w || lastH != h) {
+          lastW = w
+          lastH = h
+          path.reset()
+          path.addRoundRect(
+            RoundRect(
+              left = 0f,
+              top = 0f,
+              right = w,
+              bottom = h,
+              cornerRadius = CornerRadius(r, r),
+            ),
+          )
+        }
+        return path
+      }
+    }
+  }
 
   // Outer Layout reports exact badge dimensions (default 64.dp x 22.dp, caller width overrides)
   // while providing visual bleed room for the floating drop shadow
@@ -200,17 +224,7 @@ fun LiuliBadge(
           val h = size.height
           if (w < 2f || h < 2f) return@Canvas
           val r = min(w, h) * 0.5f
-          val capsulePath = Path().apply {
-            addRoundRect(
-              RoundRect(
-                left = 0f,
-                top = 0f,
-                right = w,
-                bottom = h,
-                cornerRadius = CornerRadius(r, r),
-              ),
-            )
-          }
+          val capsulePath = capsulePathCache.obtain(w, h, r)
 
           // 1. Underlying backdrop (when sibling LiuliBackdropState is available & tint < 1).
           // Read revision inside the Canvas draw scope so pure re-placements invalidate draw only.

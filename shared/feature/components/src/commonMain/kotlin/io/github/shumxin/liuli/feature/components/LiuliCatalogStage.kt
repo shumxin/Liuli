@@ -1,6 +1,5 @@
 package io.github.shumxin.liuli.feature.components
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -89,64 +89,105 @@ internal fun LiuliSpecimenStage(
       .border(width = 0.5.dp, color = colors.hairline, shape = shape),
     contentAlignment = contentAlignment,
   ) {
+    val stageStaticKey = remember(backdropKind, colors.isDark, stageBg) {
+      Triple(backdropKind, colors.isDark, stageBg)
+    }
     Box(
       modifier = Modifier
         .matchParentSize()
-        .liuliBackdropSource(stageBackdrop)
+        .liuliBackdropSource(stageBackdrop, staticContentKey = stageStaticKey)
         .background(stageBg),
     ) {
       when (backdropKind) {
         LiuliStageBackdrop.Grid -> {
-          Canvas(modifier = Modifier.fillMaxSize()) {
-            val cellPx = 30.dp.toPx()
-            val strokePx = 1.dp.toPx()
-            val cols = (size.width / cellPx).toInt() + 2
-            val rows = (size.height / cellPx).toInt() + 2
-            // Pin grid coordinates to a stable origin so animated stage height changes (e.g.
-            // parting Tiles accordion) never shift or half-cell-snap background lines.
-            val startX = (size.width % cellPx) * 0.5f - cellPx
-            val startY = 0f
-            val halfW = (size.width * 0.48f).coerceAtLeast(1f)
-            val halfH = (size.height * 0.48f).coerceAtLeast(1f)
-            val maxAlpha = if (colors.isDark) 0.13f else 0.10f
+          Box(
+            modifier = Modifier
+              .fillMaxSize()
+              .drawWithCache {
+                val cellPx = 30.dp.toPx()
+                val strokePx = 1.dp.toPx()
+                val cols = (size.width / cellPx).toInt() + 2
+                val rows = (size.height / cellPx).toInt() + 2
+                val startX = (size.width % cellPx) * 0.5f - cellPx
+                val halfW = (size.width * 0.48f).coerceAtLeast(1f)
+                val halfH = (size.height * 0.48f).coerceAtLeast(1f)
+                val maxAlpha = if (colors.isDark) 0.13f else 0.10f
+                val maxCells = (rows + 1) * (cols + 1)
+                val xs = FloatArray(maxCells)
+                val ys = FloatArray(maxCells)
+                val colsOut = ArrayList<Color>(maxCells)
+                var count = 0
 
-            for (r in 0..rows) {
-              val y = startY + r * cellPx
-              for (c in 0..cols) {
-                val x = startX + c * cellPx
-                val d = hypot((x - size.width * 0.5f) / halfW, (y - size.height * 0.5f) / halfH)
-                val fade = ((1f - d) / 0.48f).coerceIn(0f, 1f)
-                if (fade > 0.01f) {
-                  val a = fade * maxAlpha
-                  drawLine(lineInk.copy(alpha = a), Offset(x, y), Offset(x + cellPx, y), strokePx)
-                  drawLine(lineInk.copy(alpha = a), Offset(x, y), Offset(x, y + cellPx), strokePx)
+                for (r in 0..rows) {
+                  val y = r * cellPx
+                  for (c in 0..cols) {
+                    val x = startX + c * cellPx
+                    val d = hypot((x - size.width * 0.5f) / halfW, (y - size.height * 0.5f) / halfH)
+                    val fade = ((1f - d) / 0.48f).coerceIn(0f, 1f)
+                    if (fade > 0.01f) {
+                      xs[count] = x
+                      ys[count] = y
+                      colsOut.add(lineInk.copy(alpha = fade * maxAlpha))
+                      count++
+                    }
+                  }
                 }
-              }
-            }
-          }
+
+                onDrawBehind {
+                  for (i in 0 until count) {
+                    val x = xs[i]
+                    val y = ys[i]
+                    val col = colsOut[i]
+                    drawLine(col, Offset(x, y), Offset(x + cellPx, y), strokePx)
+                    drawLine(col, Offset(x, y), Offset(x, y + cellPx), strokePx)
+                  }
+                }
+              },
+          )
         }
 
         LiuliStageBackdrop.Ruled -> {
-          Canvas(modifier = Modifier.fillMaxSize()) {
-            val spacing = 12.dp.toPx()
-            val strokePx = 1.dp.toPx()
-            val alpha = if (colors.isDark) 0.09f else 0.08f
-            var y = spacing
-            while (y < size.height) {
-              drawLine(lineInk.copy(alpha = alpha), Offset(0f, y), Offset(size.width, y), strokePx)
-              y += spacing
-            }
-          }
+          Box(
+            modifier = Modifier
+              .fillMaxSize()
+              .drawWithCache {
+                val spacing = 12.dp.toPx()
+                val strokePx = 1.dp.toPx()
+                val col = lineInk.copy(alpha = if (colors.isDark) 0.09f else 0.08f)
+                onDrawBehind {
+                  var y = spacing
+                  while (y < size.height) {
+                    drawLine(col, Offset(0f, y), Offset(size.width, y), strokePx)
+                    y += spacing
+                  }
+                }
+              },
+          )
         }
 
         LiuliStageBackdrop.Aurora -> {
-          Canvas(modifier = Modifier.fillMaxSize()) {
-            drawCircle(Color(0xFF22D3EE), size.width * 0.34f, Offset(size.width * 0.10f, size.height * 0.14f))
-            drawCircle(Color(0xFFA855F7), size.width * 0.30f, Offset(size.width * 0.84f, size.height * 0.12f))
-            drawCircle(Color(0xFFEC4899), size.width * 0.36f, Offset(size.width * 0.88f, size.height * 0.94f))
-            drawCircle(Color(0xFF1D4ED8), size.width * 0.34f, Offset(size.width * 0.28f, size.height * 1.02f))
-            drawRect(Color.Black.copy(alpha = 0.34f))
-          }
+          Box(
+            modifier = Modifier
+              .fillMaxSize()
+              .drawWithCache {
+                val c1 = Offset(size.width * 0.10f, size.height * 0.14f)
+                val r1 = size.width * 0.34f
+                val c2 = Offset(size.width * 0.84f, size.height * 0.12f)
+                val r2 = size.width * 0.30f
+                val c3 = Offset(size.width * 0.88f, size.height * 0.94f)
+                val r3 = size.width * 0.36f
+                val c4 = Offset(size.width * 0.28f, size.height * 1.02f)
+                val r4 = size.width * 0.34f
+                val dimOverlay = Color.Black.copy(alpha = 0.34f)
+                onDrawBehind {
+                  drawCircle(Color(0xFF22D3EE), r1, c1)
+                  drawCircle(Color(0xFFA855F7), r2, c2)
+                  drawCircle(Color(0xFFEC4899), r3, c3)
+                  drawCircle(Color(0xFF1D4ED8), r4, c4)
+                  drawRect(dimOverlay)
+                }
+              },
+          )
         }
 
         LiuliStageBackdrop.Plain -> Unit

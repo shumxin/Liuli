@@ -328,26 +328,9 @@ fun LiuliSlideToConfirm(
     }
   }
 
-  // Shimmer & spinner clock
-  val infiniteTransition = rememberInfiniteTransition(label = "slideAmbient")
-  val shimmerPhase by infiniteTransition.animateFloat(
-    initialValue = -0.6f,
-    targetValue = 1.6f,
-    animationSpec = infiniteRepeatable(
-      animation = tween(durationMillis = 2000, easing = LinearEasing),
-      repeatMode = RepeatMode.Restart,
-    ),
-    label = "slideShimmer",
-  )
-  val spinnerAngle by infiniteTransition.animateFloat(
-    initialValue = 0f,
-    targetValue = 360f,
-    animationSpec = infiniteRepeatable(
-      animation = tween(durationMillis = 820, easing = LinearEasing),
-      repeatMode = RepeatMode.Restart,
-    ),
-    label = "slideSpinner",
-  )
+  // Ambient shimmer & pending spinner are scoped to dedicated leaf composables below so
+  // `rememberInfiniteTransition` never runs when idle/disabled and never recomposes the thumb or track.
+  val markPath = remember { Path() }
 
   // Frame-accurate spring driver (stops completely when at rest)
   LaunchedEffect(simTrigger, slideState, isDragging, a11y.reduceMotion, travelPx) {
@@ -618,32 +601,12 @@ fun LiuliSlideToConfirm(
                 }
                 val shimmerInk = if (colors.isDark) Color.White else Color(0xFF171717)
 
-                val labelStyle = if (shimmerActive) {
-                  val brush = Brush.linearGradient(
-                    0f to baseInk,
-                    (shimmerPhase - 0.28f).coerceIn(0f, 1f) to baseInk,
-                    shimmerPhase.coerceIn(0f, 1f) to shimmerInk,
-                    (shimmerPhase + 0.28f).coerceIn(0f, 1f) to baseInk,
-                    1f to baseInk,
-                  )
-                  TextStyle(
-                    brush = brush,
-                    fontSize = size.fontSize,
-                    fontWeight = FontWeight.SemiBold,
-                  )
-                } else {
-                  TextStyle(
-                    color = baseInk,
-                    fontSize = size.fontSize,
-                    fontWeight = FontWeight.SemiBold,
-                  )
-                }
-
-                BasicText(
+                SlideInstructionText(
                   text = activeInstruction,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                  style = labelStyle,
+                  fontSize = size.fontSize,
+                  baseInk = baseInk,
+                  shimmerInk = shimmerInk,
+                  shimmerActive = shimmerActive,
                 )
               }
             }
@@ -832,19 +795,10 @@ fun LiuliSlideToConfirm(
             ) {
               when {
                 slideState == LiuliSlideState.Pending -> {
-                  Canvas(modifier = Modifier.fillMaxSize()) {
-                    val sw = this.size.minDimension * 0.125f
-                    val inset = sw * 0.8f
-                    drawArc(
-                      color = iconColor,
-                      startAngle = spinnerAngle,
-                      sweepAngle = 250f,
-                      useCenter = false,
-                      topLeft = Offset(inset, inset),
-                      size = Size(this.size.width - inset * 2f, this.size.height - inset * 2f),
-                      style = Stroke(width = sw, cap = StrokeCap.Round),
-                    )
-                  }
+                  SlidePendingSpinner(
+                    color = iconColor,
+                    modifier = Modifier.fillMaxSize(),
+                  )
                 }
                 icon != null -> {
                   val customAlpha = (1f - swap).coerceIn(0f, 1f)
@@ -874,13 +828,12 @@ fun LiuliSlideToConfirm(
                     ) {
                       val sx = this.size.width / 24f
                       val sy = this.size.height / 24f
-                      val path = Path().apply {
-                        moveTo(SLIDE_CHECK_PTS[0] * sx, SLIDE_CHECK_PTS[1] * sy)
-                        lineTo(SLIDE_CHECK_PTS[2] * sx, SLIDE_CHECK_PTS[3] * sy)
-                        lineTo(SLIDE_CHECK_PTS[4] * sx, SLIDE_CHECK_PTS[5] * sy)
-                      }
+                      markPath.reset()
+                      markPath.moveTo(SLIDE_CHECK_PTS[0] * sx, SLIDE_CHECK_PTS[1] * sy)
+                      markPath.lineTo(SLIDE_CHECK_PTS[2] * sx, SLIDE_CHECK_PTS[3] * sy)
+                      markPath.lineTo(SLIDE_CHECK_PTS[4] * sx, SLIDE_CHECK_PTS[5] * sy)
                       drawPath(
-                        path = path,
+                        path = markPath,
                         color = iconColor,
                         style = Stroke(
                           width = this.size.minDimension * 0.125f,
@@ -896,13 +849,12 @@ fun LiuliSlideToConfirm(
                   Canvas(modifier = Modifier.fillMaxSize()) {
                     val sx = this.size.width / 24f
                     val sy = this.size.height / 24f
-                    val path = Path().apply {
-                      moveTo(pts[0] * sx, pts[1] * sy)
-                      lineTo(pts[2] * sx, pts[3] * sy)
-                      lineTo(pts[4] * sx, pts[5] * sy)
-                    }
+                    markPath.reset()
+                    markPath.moveTo(pts[0] * sx, pts[1] * sy)
+                    markPath.lineTo(pts[2] * sx, pts[3] * sy)
+                    markPath.lineTo(pts[4] * sx, pts[5] * sy)
                     drawPath(
-                      path = path,
+                      path = markPath,
                       color = iconColor,
                       style = Stroke(
                         width = this.size.minDimension * 0.125f,
@@ -941,5 +893,86 @@ fun LiuliSlideToConfirm(
     layout(logicalW, logicalH) {
       placeable.place(-padXPx, -padTopPx)
     }
+  }
+}
+
+@Composable
+private fun SlideInstructionText(
+  text: String,
+  fontSize: TextUnit,
+  baseInk: Color,
+  shimmerInk: Color,
+  shimmerActive: Boolean,
+) {
+  if (!shimmerActive) {
+    BasicText(
+      text = text,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      style = TextStyle(
+        color = baseInk,
+        fontSize = fontSize,
+        fontWeight = FontWeight.SemiBold,
+      ),
+    )
+    return
+  }
+
+  val infinite = rememberInfiniteTransition(label = "slideShimmer")
+  val shimmerPhase by infinite.animateFloat(
+    initialValue = -0.6f,
+    targetValue = 1.6f,
+    animationSpec = infiniteRepeatable(
+      animation = tween(durationMillis = 2000, easing = LinearEasing),
+      repeatMode = RepeatMode.Restart,
+    ),
+    label = "slideShimmerPhase",
+  )
+  val brush = Brush.linearGradient(
+    0f to baseInk,
+    (shimmerPhase - 0.28f).coerceIn(0f, 1f) to baseInk,
+    shimmerPhase.coerceIn(0f, 1f) to shimmerInk,
+    (shimmerPhase + 0.28f).coerceIn(0f, 1f) to baseInk,
+    1f to baseInk,
+  )
+  BasicText(
+    text = text,
+    maxLines = 1,
+    overflow = TextOverflow.Ellipsis,
+    style = TextStyle(
+      brush = brush,
+      fontSize = fontSize,
+      fontWeight = FontWeight.SemiBold,
+    ),
+  )
+}
+
+@Composable
+private fun SlidePendingSpinner(
+  color: Color,
+  modifier: Modifier = Modifier,
+) {
+  val infinite = rememberInfiniteTransition(label = "slideSpinner")
+  val angleState = infinite.animateFloat(
+    initialValue = 0f,
+    targetValue = 360f,
+    animationSpec = infiniteRepeatable(
+      animation = tween(durationMillis = 820, easing = LinearEasing),
+      repeatMode = RepeatMode.Restart,
+    ),
+    label = "slideSpinnerAngle",
+  )
+  Canvas(modifier = modifier) {
+    val sw = this.size.minDimension * 0.125f
+    val inset = sw * 0.8f
+    drawArc(
+      color = color,
+      startAngle = angleState.value,
+      sweepAngle = 250f,
+      useCenter = false,
+      topLeft = Offset(inset, inset),
+      size = Size(this.size.width - inset * 2f, this.size.height - inset * 2f),
+      style = Stroke(width = sw, cap = StrokeCap.Round),
+    )
   }
 }

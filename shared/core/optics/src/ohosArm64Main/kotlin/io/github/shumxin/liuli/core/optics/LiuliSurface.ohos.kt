@@ -48,10 +48,12 @@ import org.jetbrains.skia.Paint
 import org.jetbrains.skia.RRect
 import org.jetbrains.skia.Rect
 import org.jetbrains.skia.RuntimeShaderBuilder
+import org.jetbrains.skia.Shader
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 actual val liuliShaderCompileFailed: Boolean
   get() = OhosSkslRegistry.compileFailed
@@ -138,6 +140,49 @@ private data class OhosLiuliSurfaceElement(
   }
 }
 
+private data class OhosClearShaderKey(
+  val widthPx: Int,
+  val heightPx: Int,
+  val padPx: Int,
+  val radiusPx: Int,
+  val blurBucket: Int,
+  val bandPx: Int,
+  val exceedsVast: Boolean,
+  val style: LiuliStyle,
+  val isDark: Boolean,
+  val performanceMode: LiuliPerformanceMode,
+  val accessibility: LiuliAccessibility,
+  val pressBucket: Int,
+  val touchXBucket: Int,
+  val touchYBucket: Int,
+  val glowBucket: Int,
+  val glowRadiusBucket: Int,
+  val glowXBucket: Int,
+  val glowYBucket: Int,
+  val neighbors: List<LiuliNeighbor>,
+  val cohesionBucket: Int,
+  val droplet: LiuliDropletGeometry,
+  val clipToG2Shape: Boolean,
+)
+
+private data class OhosStandaloneShaderKey(
+  val widthPx: Int,
+  val heightPx: Int,
+  val radiusPx: Int,
+  val style: LiuliStyle,
+  val isDark: Boolean,
+  val accessibility: LiuliAccessibility,
+  val pressBucket: Int,
+  val touchXBucket: Int,
+  val touchYBucket: Int,
+  val glowBucket: Int,
+  val glowRadiusBucket: Int,
+  val glowXBucket: Int,
+  val glowYBucket: Int,
+  val droplet: LiuliDropletGeometry,
+  val clipToG2Shape: Boolean,
+)
+
 private class OhosLiuliSurfaceNode(
   private var params: OhosLiuliSurfaceElement,
 ) : Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode {
@@ -148,6 +193,19 @@ private class OhosLiuliSurfaceNode(
   private val contentRedrawnListener: () -> Unit = {
     if (isAttached) invalidateDraw()
   }
+
+  private var cachedClearKey: OhosClearShaderKey? = null
+  private var cachedClearContentShader: Shader? = null
+  private var cachedClearShader: Shader? = null
+  private var cachedClearPaint: Paint? = null
+
+  private var cachedStandaloneKey: OhosStandaloneShaderKey? = null
+  private var cachedStandaloneShader: Shader? = null
+  private var cachedStandalonePaint: Paint? = null
+
+  private var cachedShadowPaint: Paint? = null
+  private var cachedShadowMaskFilter: MaskFilter? = null
+  private var cachedShadowBlurBucket: Int = -1
 
   private var cachedPathSize: Size = Size.Unspecified
   private var cachedPathShape: ContinuousRoundedCornerShape? = null
@@ -184,7 +242,26 @@ private class OhosLiuliSurfaceNode(
     subscribedBackdrop?.removeContentRedrawnListener(contentRedrawnListener)
     subscribedBackdrop = null
     offsetTracker.detach()
+    cachedClearKey = null
+    cachedClearContentShader = null
+    cachedClearPaint?.takeUnless { it.isClosed }?.shader = null
+    cachedClearShader.closeQuietly()
+    cachedClearShader = null
+    cachedClearPaint.closeQuietly()
+    cachedClearPaint = null
     surfaceBox.clear()
+    cachedStandaloneKey = null
+    cachedStandalonePaint?.takeUnless { it.isClosed }?.shader = null
+    cachedStandaloneShader.closeQuietly()
+    cachedStandaloneShader = null
+    cachedStandalonePaint.closeQuietly()
+    cachedStandalonePaint = null
+    cachedShadowPaint?.takeUnless { it.isClosed }?.maskFilter = null
+    cachedShadowMaskFilter.closeQuietly()
+    cachedShadowMaskFilter = null
+    cachedShadowPaint.closeQuietly()
+    cachedShadowPaint = null
+    cachedShadowBlurBucket = -1
     cachedOutline = null
     cachedPath = null
   }
@@ -269,42 +346,8 @@ private class OhosLiuliSurfaceNode(
     val paddedW = size.width + padPx * 2f
     val paddedH = size.height + padPx * 2f
     val exceedsVast = (size.width * size.height) > optics.vastAreaThresholdPx
-
-    // Half-res rasterization for blurred chrome keeps 60fps; crisp clear buttons/pills use 0.75x-1.0x.
-    val rasterScale = if (blurPx > 2f) 0.5f else if (paddedW * paddedH > 180_000f) 0.65f else 1.0f
     val fallbackBg = if (params.isDark) Color(0xFF0A0D14) else Color(0xFFF2F3F7)
-    val contentShader = surfaceBox.rasterizeBackdropCrop(
-      picture = sourcePic,
-      relativeOffset = relativeOffset,
-      padX = padPx,
-      padY = padPx,
-      paddedW = paddedW,
-      paddedH = paddedH,
-      blurRadiusPx = blurPx,
-      rasterScale = rasterScale,
-      fallbackColor = fallbackBg,
-    )
 
-    val dispersionMode = when {
-      !params.performanceMode.allowRefraction || optics.dispersion <= 0.01f -> 0
-      params.performanceMode.dispersionTaps >= 7 -> 2
-      params.performanceMode.dispersionTaps >= 3 -> 1
-      else -> 0
-    }
-    val rimMode = when (params.style.rimStyle) {
-      LiuliRimStyle.None -> 0
-      LiuliRimStyle.Diagonal -> 1
-      LiuliRimStyle.Field -> 2
-    }
-    val resolvedTint = if (params.style.tintColor == Color.Unspecified) {
-      when (params.style.variant) {
-        LiuliVariant.Clear -> if (params.isDark) Color(0x0E000000) else Color(0x14FFFFFF)
-        LiuliVariant.Control -> if (params.isDark) Color(0x52000000) else Color(0x70FFFFFF)
-        LiuliVariant.Regular -> if (params.isDark) Color(0x28000000) else Color(0x40FFFFFF)
-      }
-    } else {
-      params.style.tintColor
-    }
     val clipToG2Shape = shouldClipToG2Path(radiusPx, activeDroplet, params.neighbors.isNotEmpty())
     val explicitBorderCol = params.style.borderColor
     val explicitBorderWidthPx = if (explicitBorderCol != Color.Unspecified && explicitBorderCol.alpha > 0.005f) {
@@ -318,78 +361,174 @@ private class OhosLiuliSurfaceNode(
     val glow = params.interactiveState?.glowProgress ?: 0f
     val glowRadius = params.interactiveState?.glowRadius ?: 0.75f
     val glowOrigin = params.interactiveState?.glowOrigin ?: Offset(0.5f, 0.5f)
+    val blurBucket = if (blurPx > 0.5f) (blurPx.coerceAtMost(36f) * 4f).roundToInt() else 0
 
-    val builder = RuntimeShaderBuilder(effect)
-    builder.uniform("contentSize", paddedW, paddedH)
-    builder.uniform("resolution", size.width, size.height)
-    builder.uniform("layerOffset", padPx, padPx)
-    builder.uniform("cornerRadius", radiusPx)
-    builder.uniform("refractionBand", bandPx)
-    builder.uniform(
-      "refractionStrength",
-      if (params.performanceMode.allowRefraction && !exceedsVast) optics.refractionStrength else 0f,
+    val clearKey = OhosClearShaderKey(
+      widthPx = size.width.roundToInt(),
+      heightPx = size.height.roundToInt(),
+      padPx = padPx.roundToInt(),
+      radiusPx = (radiusPx * 2f).roundToInt(),
+      blurBucket = blurBucket,
+      bandPx = (bandPx * 2f).roundToInt(),
+      exceedsVast = exceedsVast,
+      style = params.style,
+      isDark = params.isDark,
+      performanceMode = params.performanceMode,
+      accessibility = params.accessibility,
+      pressBucket = (press * 100f).roundToInt(),
+      touchXBucket = (touchOrigin.x * 50f).roundToInt(),
+      touchYBucket = (touchOrigin.y * 50f).roundToInt(),
+      glowBucket = (glow * 100f).roundToInt(),
+      glowRadiusBucket = (glowRadius * 40f).roundToInt(),
+      glowXBucket = (glowOrigin.x * 50f).roundToInt(),
+      glowYBucket = (glowOrigin.y * 50f).roundToInt(),
+      neighbors = params.neighbors,
+      cohesionBucket = (params.cohesionRadiusPx * 4f).roundToInt(),
+      droplet = activeDroplet,
+      clipToG2Shape = clipToG2Shape,
     )
-    builder.uniform("magnify", optics.magnify.coerceIn(0f, 0.25f))
-    builder.uniform("dispersion", optics.dispersion)
-    builder.uniform("dispersionMode", dispersionMode)
-    builder.uniform("saturation", optics.saturation)
-    builder.uniform("tintColor", resolvedTint.red, resolvedTint.green, resolvedTint.blue, resolvedTint.alpha)
-    if (!clipToG2Shape && explicitBorderWidthPx > 0.05f) {
-      builder.uniform("borderColor", explicitBorderCol.red, explicitBorderCol.green, explicitBorderCol.blue, explicitBorderCol.alpha)
-      builder.uniform("borderWidth", explicitBorderWidthPx)
-    } else {
-      builder.uniform("borderColor", 0f, 0f, 0f, 0f)
-      builder.uniform("borderWidth", 0f)
-    }
-    builder.uniform("scrimOpacity", params.style.scrimOpacity)
-    builder.uniform("separatesTint", if (params.style.separatesTint) 1f else 0f)
-    builder.uniform("isDark", if (params.isDark) 1f else 0f)
-    builder.uniform("rimStyle", rimMode)
-    builder.uniform("rimIntensity", optics.rimIntensity)
-    builder.uniform("fresnelIntensity", optics.fresnelIntensity)
-    builder.uniform("mirrorStrength", if (params.performanceMode.allowMirror) optics.mirrorStrength else 0f)
-    builder.uniform("causticStrength", optics.causticStrength)
-    builder.uniform("innerShade", optics.innerShade)
-    builder.uniform("topReflectionStrength", optics.topReflectionStrength.coerceIn(0f, 1.5f))
-    builder.uniform("radialBend", if (optics.radialBend) 1f else 0f)
-    builder.uniform("pressProgress", press.coerceIn(0f, 1f))
-    builder.uniform("touchOrigin", touchOrigin.x, touchOrigin.y)
-    builder.uniform("glowProgress", glow.coerceIn(0f, 3f))
-    builder.uniform("glowRadius", glowRadius.coerceIn(0.25f, 6f))
-    builder.uniform("glowOrigin", glowOrigin.x, glowOrigin.y)
-    builder.uniform("highContrast", if (params.accessibility.highContrast) 1f else 0f)
 
-    val count = params.neighbors.size.coerceAtMost(4)
-    builder.uniform("neighborCount", count)
-    builder.uniform("cohesionK", params.cohesionRadiusPx)
-    val radii = FloatArray(4)
-    for (i in 0 until 4) {
-      val n = params.neighbors.getOrNull(i)
-      val name = "neighbor$i"
-      if (n != null) {
-        builder.uniform(name, n.centerX, n.centerY, n.halfWidth, n.halfHeight)
-        radii[i] = n.cornerRadius
+    fun populateUniforms(builder: RuntimeShaderBuilder) {
+      val dispersionMode = when {
+        !params.performanceMode.allowRefraction || optics.dispersion <= 0.01f -> 0
+        params.performanceMode.dispersionTaps >= 7 -> 2
+        params.performanceMode.dispersionTaps >= 3 -> 1
+        else -> 0
+      }
+      val rimMode = when (params.style.rimStyle) {
+        LiuliRimStyle.None -> 0
+        LiuliRimStyle.Diagonal -> 1
+        LiuliRimStyle.Field -> 2
+      }
+      val resolvedTint = if (params.style.tintColor == Color.Unspecified) {
+        when (params.style.variant) {
+          LiuliVariant.Clear -> if (params.isDark) Color(0x0E000000) else Color(0x14FFFFFF)
+          LiuliVariant.Control -> if (params.isDark) Color(0x52000000) else Color(0x70FFFFFF)
+          LiuliVariant.Regular -> if (params.isDark) Color(0x28000000) else Color(0x40FFFFFF)
+        }
       } else {
-        builder.uniform(name, 99999f, 99999f, 1f, 1f)
-        radii[i] = 0f
+        params.style.tintColor
+      }
+
+      builder.uniform("contentSize", paddedW, paddedH)
+      builder.uniform("resolution", size.width, size.height)
+      builder.uniform("layerOffset", padPx, padPx)
+      builder.uniform("cornerRadius", radiusPx)
+      builder.uniform("refractionBand", bandPx)
+      builder.uniform(
+        "refractionStrength",
+        if (params.performanceMode.allowRefraction && !exceedsVast) optics.refractionStrength else 0f,
+      )
+      builder.uniform("magnify", optics.magnify.coerceIn(0f, 0.25f))
+      builder.uniform("dispersion", optics.dispersion)
+      builder.uniform("dispersionMode", dispersionMode)
+      builder.uniform("saturation", optics.saturation)
+      builder.uniform("tintColor", resolvedTint.red, resolvedTint.green, resolvedTint.blue, resolvedTint.alpha)
+      if (!clipToG2Shape && explicitBorderWidthPx > 0.05f) {
+        builder.uniform("borderColor", explicitBorderCol.red, explicitBorderCol.green, explicitBorderCol.blue, explicitBorderCol.alpha)
+        builder.uniform("borderWidth", explicitBorderWidthPx)
+      } else {
+        builder.uniform("borderColor", 0f, 0f, 0f, 0f)
+        builder.uniform("borderWidth", 0f)
+      }
+      builder.uniform("scrimOpacity", params.style.scrimOpacity)
+      builder.uniform("separatesTint", if (params.style.separatesTint) 1f else 0f)
+      builder.uniform("isDark", if (params.isDark) 1f else 0f)
+      builder.uniform("rimStyle", rimMode)
+      builder.uniform("rimIntensity", optics.rimIntensity)
+      builder.uniform("fresnelIntensity", optics.fresnelIntensity)
+      builder.uniform("mirrorStrength", if (params.performanceMode.allowMirror) optics.mirrorStrength else 0f)
+      builder.uniform("causticStrength", optics.causticStrength)
+      builder.uniform("innerShade", optics.innerShade)
+      builder.uniform("topReflectionStrength", optics.topReflectionStrength.coerceIn(0f, 1.5f))
+      builder.uniform("radialBend", if (optics.radialBend) 1f else 0f)
+      builder.uniform("pressProgress", press.coerceIn(0f, 1f))
+      builder.uniform("touchOrigin", touchOrigin.x, touchOrigin.y)
+      builder.uniform("glowProgress", glow.coerceIn(0f, 3f))
+      builder.uniform("glowRadius", glowRadius.coerceIn(0.25f, 6f))
+      builder.uniform("glowOrigin", glowOrigin.x, glowOrigin.y)
+      builder.uniform("highContrast", if (params.accessibility.highContrast) 1f else 0f)
+
+      val count = params.neighbors.size.coerceAtMost(4)
+      builder.uniform("neighborCount", count)
+      builder.uniform("cohesionK", params.cohesionRadiusPx)
+      val radii = FloatArray(4)
+      for (i in 0 until 4) {
+        val n = params.neighbors.getOrNull(i)
+        val name = "neighbor$i"
+        if (n != null) {
+          builder.uniform(name, n.centerX, n.centerY, n.halfWidth, n.halfHeight)
+          radii[i] = n.cornerRadius
+        } else {
+          builder.uniform(name, 99999f, 99999f, 1f, 1f)
+          radii[i] = 0f
+        }
+      }
+      builder.uniform("neighborRadii", radii[0], radii[1], radii[2], radii[3])
+      if (activeDroplet.isActive) {
+        builder.uniform("bodyOffsetX", activeDroplet.bodyOffsetX)
+        builder.uniform("bodyHalfWidth", activeDroplet.bodyHalfWidth)
+        builder.uniform("droplet", activeDroplet.dropletX, activeDroplet.dropletRadius, activeDroplet.bridgeK)
+      } else {
+        builder.uniform("bodyOffsetX", 0f)
+        builder.uniform("bodyHalfWidth", 0f)
+        builder.uniform("droplet", 0f, 0f, 0f)
       }
     }
-    builder.uniform("neighborRadii", radii[0], radii[1], radii[2], radii[3])
-    if (activeDroplet.isActive) {
-      builder.uniform("bodyOffsetX", activeDroplet.bodyOffsetX)
-      builder.uniform("bodyHalfWidth", activeDroplet.bodyHalfWidth)
-      builder.uniform("droplet", activeDroplet.dropletX, activeDroplet.dropletRadius, activeDroplet.bridgeK)
-    } else {
-      builder.uniform("bodyOffsetX", 0f)
-      builder.uniform("bodyHalfWidth", 0f)
-      builder.uniform("droplet", 0f, 0f, 0f)
-    }
 
-    builder.child("content", contentShader)
-    val glassShader = builder.makeShader()
-    val paint = Paint().apply {
-      isAntiAlias = true
-      shader = glassShader
+    val rasterScale = resolveAdaptiveBackdropRasterScale(
+      blurPx = blurPx,
+      paddedAreaPx = paddedW * paddedH,
+      inputScale = params.performanceMode.inputScale,
+    )
+    val contentShader = surfaceBox.obtainBackdropCropShader(
+      picture = sourcePic,
+      relativeOffset = relativeOffset,
+      padX = padPx,
+      padY = padPx,
+      paddedW = paddedW,
+      paddedH = paddedH,
+      blurRadiusPx = blurPx,
+      rasterScale = rasterScale,
+      fallbackColor = fallbackBg,
+      beforeRerasterize = {
+        cachedClearPaint.closeQuietly()
+        cachedClearPaint = null
+        cachedClearShader.closeQuietly()
+        cachedClearShader = null
+        cachedClearContentShader = null
+      },
+    )
+
+    val paint = if (
+      cachedClearPaint != null &&
+      !cachedClearPaint!!.isClosed &&
+      cachedClearShader != null &&
+      !cachedClearShader!!.isClosed &&
+      cachedClearContentShader === contentShader &&
+      cachedClearKey == clearKey
+    ) {
+      cachedClearPaint!!
+    } else {
+      val builder = RuntimeShaderBuilder(effect)
+      val builtShader = try {
+        populateUniforms(builder)
+        builder.child("content", contentShader)
+        builder.makeShader()
+      } finally {
+        builder.closeQuietly()
+      }
+      val freshPaint = Paint().apply {
+        isAntiAlias = true
+        shader = builtShader
+      }
+      cachedClearPaint.closeQuietly()
+      cachedClearShader.closeQuietly()
+      cachedClearPaint = freshPaint
+      cachedClearShader = builtShader
+      cachedClearContentShader = contentShader
+      cachedClearKey = clearKey
+      freshPaint
     }
 
     val drawBlock: DrawScope.() -> Unit = {
@@ -435,57 +574,90 @@ private class OhosLiuliSurfaceNode(
 
     val borderCol = params.style.borderColor
     val borderWidthPx = if (borderCol != Color.Unspecified && borderCol.alpha > 0.005f) params.style.borderWidth.toPx() else 0f
-    val rimMode = when (params.style.rimStyle) {
-      LiuliRimStyle.None -> 0
-      LiuliRimStyle.Diagonal -> 1
-      LiuliRimStyle.Field -> 2
-    }
     val press = params.interactiveState?.pressProgress ?: 0f
     val touchOrigin = params.interactiveState?.touchOrigin ?: Offset(0.5f, 0.5f)
     val glow = params.interactiveState?.glowProgress ?: 0f
     val glowRadius = params.interactiveState?.glowRadius ?: 1.65f
     val glowOrigin = params.interactiveState?.glowOrigin ?: Offset(0.5f, 0.5f)
-    val optics = params.style.optics
     val clipToG2Shape = shouldClipToG2Path(radiusPx, activeDroplet, false)
 
-    val builder = RuntimeShaderBuilder(effect)
-    builder.uniform("resolution", size.width, size.height)
-    builder.uniform("cornerRadius", radiusPx)
-    builder.uniform("bodyColor", bodyCol.red, bodyCol.green, bodyCol.blue, bodyCol.alpha)
-    builder.uniform("surfaceColor", surfaceBg.red, surfaceBg.green, surfaceBg.blue, 1f)
-    if (!clipToG2Shape && borderWidthPx > 0f) {
-      builder.uniform("borderColor", borderCol.red, borderCol.green, borderCol.blue, borderCol.alpha)
-      builder.uniform("borderWidth", borderWidthPx)
-    } else {
-      builder.uniform("borderColor", 0f, 0f, 0f, 0f)
-      builder.uniform("borderWidth", 0f)
-    }
-    builder.uniform("edgeClear", params.style.edgeClear.coerceIn(0f, 1f))
-    builder.uniform("isDark", if (isDark) 1f else 0f)
-    builder.uniform("rimStyle", rimMode)
-    builder.uniform("rimIntensity", optics.rimIntensity)
-    builder.uniform("fresnelIntensity", optics.fresnelIntensity)
-    builder.uniform("innerShade", optics.innerShade)
-    builder.uniform("causticStrength", optics.causticStrength)
-    builder.uniform("pressProgress", press.coerceIn(0f, 1f))
-    builder.uniform("touchOrigin", touchOrigin.x, touchOrigin.y)
-    builder.uniform("glowProgress", glow.coerceIn(0f, 3f))
-    builder.uniform("glowRadius", glowRadius.coerceIn(0.25f, 6f))
-    builder.uniform("glowOrigin", glowOrigin.x, glowOrigin.y)
-    builder.uniform("highContrast", if (params.accessibility.highContrast) 1f else 0f)
-    if (activeDroplet.isActive) {
-      builder.uniform("bodyOffsetX", activeDroplet.bodyOffsetX)
-      builder.uniform("bodyHalfWidth", activeDroplet.bodyHalfWidth)
-      builder.uniform("droplet", activeDroplet.dropletX, activeDroplet.dropletRadius, activeDroplet.bridgeK)
-    } else {
-      builder.uniform("bodyOffsetX", 0f)
-      builder.uniform("bodyHalfWidth", 0f)
-      builder.uniform("droplet", 0f, 0f, 0f)
-    }
+    val standaloneKey = OhosStandaloneShaderKey(
+      widthPx = size.width.roundToInt(),
+      heightPx = size.height.roundToInt(),
+      radiusPx = (radiusPx * 2f).roundToInt(),
+      style = params.style,
+      isDark = isDark,
+      accessibility = params.accessibility,
+      pressBucket = (press * 100f).roundToInt(),
+      touchXBucket = (touchOrigin.x * 50f).roundToInt(),
+      touchYBucket = (touchOrigin.y * 50f).roundToInt(),
+      glowBucket = (glow * 100f).roundToInt(),
+      glowRadiusBucket = (glowRadius * 40f).roundToInt(),
+      glowXBucket = (glowOrigin.x * 50f).roundToInt(),
+      glowYBucket = (glowOrigin.y * 50f).roundToInt(),
+      droplet = activeDroplet,
+      clipToG2Shape = clipToG2Shape,
+    )
 
-    val paint = Paint().apply {
-      isAntiAlias = true
-      shader = builder.makeShader()
+    val paint = if (cachedStandalonePaint != null && cachedStandaloneKey == standaloneKey) {
+      cachedStandalonePaint!!
+    } else {
+      val rimMode = when (params.style.rimStyle) {
+        LiuliRimStyle.None -> 0
+        LiuliRimStyle.Diagonal -> 1
+        LiuliRimStyle.Field -> 2
+      }
+      val optics = params.style.optics
+      val builder = RuntimeShaderBuilder(effect)
+      val builtShader = try {
+        builder.uniform("resolution", size.width, size.height)
+        builder.uniform("cornerRadius", radiusPx)
+        builder.uniform("bodyColor", bodyCol.red, bodyCol.green, bodyCol.blue, bodyCol.alpha)
+        builder.uniform("surfaceColor", surfaceBg.red, surfaceBg.green, surfaceBg.blue, 1f)
+        if (!clipToG2Shape && borderWidthPx > 0f) {
+          builder.uniform("borderColor", borderCol.red, borderCol.green, borderCol.blue, borderCol.alpha)
+          builder.uniform("borderWidth", borderWidthPx)
+        } else {
+          builder.uniform("borderColor", 0f, 0f, 0f, 0f)
+          builder.uniform("borderWidth", 0f)
+        }
+        builder.uniform("edgeClear", params.style.edgeClear.coerceIn(0f, 1f))
+        builder.uniform("isDark", if (isDark) 1f else 0f)
+        builder.uniform("rimStyle", rimMode)
+        builder.uniform("rimIntensity", optics.rimIntensity)
+        builder.uniform("fresnelIntensity", optics.fresnelIntensity)
+        builder.uniform("innerShade", optics.innerShade)
+        builder.uniform("causticStrength", optics.causticStrength)
+        builder.uniform("pressProgress", press.coerceIn(0f, 1f))
+        builder.uniform("touchOrigin", touchOrigin.x, touchOrigin.y)
+        builder.uniform("glowProgress", glow.coerceIn(0f, 3f))
+        builder.uniform("glowRadius", glowRadius.coerceIn(0.25f, 6f))
+        builder.uniform("glowOrigin", glowOrigin.x, glowOrigin.y)
+        builder.uniform("highContrast", if (params.accessibility.highContrast) 1f else 0f)
+        if (activeDroplet.isActive) {
+          builder.uniform("bodyOffsetX", activeDroplet.bodyOffsetX)
+          builder.uniform("bodyHalfWidth", activeDroplet.bodyHalfWidth)
+          builder.uniform("droplet", activeDroplet.dropletX, activeDroplet.dropletRadius, activeDroplet.bridgeK)
+        } else {
+          builder.uniform("bodyOffsetX", 0f)
+          builder.uniform("bodyHalfWidth", 0f)
+          builder.uniform("droplet", 0f, 0f, 0f)
+        }
+        builder.makeShader()
+      } finally {
+        builder.closeQuietly()
+      }
+
+      val freshPaint = Paint().apply {
+        isAntiAlias = true
+        shader = builtShader
+      }
+      cachedStandalonePaint.closeQuietly()
+      cachedStandaloneShader.closeQuietly()
+      cachedStandalonePaint = freshPaint
+      cachedStandaloneShader = builtShader
+      cachedStandaloneKey = standaloneKey
+      freshPaint
     }
     if (clipToG2Shape) {
       val clipPath = obtainClipPath()
@@ -514,12 +686,18 @@ private class OhosLiuliSurfaceNode(
   ) {
     val p = pressProgress.coerceIn(0f, 1f)
     val blurPx = (elevationPx * 1.15f * (0.60f + 0.40f * p)).coerceIn(4f, 32f)
+    val blurBucket = (blurPx * 2f).roundToInt()
     val baseAlpha = if (isDark) 0.34f else 0.19f
     val shadowColor = Color.Black.copy(alpha = (baseAlpha * (0.55f + 0.45f * p)).coerceIn(0f, 0.48f))
-    val paint = Paint().apply {
-      isAntiAlias = true
-      color = shadowColor.toArgb()
-      maskFilter = MaskFilter.makeBlur(FilterBlurMode.NORMAL, blurPx * 0.55f)
+    val paint = cachedShadowPaint ?: Paint().apply { isAntiAlias = true }.also { cachedShadowPaint = it }
+    paint.color = shadowColor.toArgb()
+    if (cachedShadowBlurBucket != blurBucket) {
+      cachedShadowBlurBucket = blurBucket
+      val nextMask = MaskFilter.makeBlur(FilterBlurMode.NORMAL, blurPx * 0.55f)
+      val oldMask = cachedShadowMaskFilter
+      paint.maskFilter = nextMask
+      oldMask.closeQuietly()
+      cachedShadowMaskFilter = nextMask
     }
 
     val yOff = elevationPx * 0.48f * (0.50f + 0.50f * p)
@@ -664,21 +842,31 @@ actual fun Modifier.liuliSyntheticLens(
       val tr = trackRectPx(size)
       val fr = fillRectPx(size)
       val builder = RuntimeShaderBuilder(effect)
-      builder.uniform("resolution", size.width, size.height)
-      builder.uniform("cornerRadius", r)
-      builder.uniform("lift", lift)
-      builder.uniform("isDark", if (isDark) 1f else 0f)
-      builder.uniform("trackRect", tr[0], tr[1], tr[2], tr[3])
-      builder.uniform("fillRect", fr[0], fr[1], fr[2], fr[3])
-      builder.uniform("trackColor", trackColor.red, trackColor.green, trackColor.blue, trackColor.alpha)
-      builder.uniform("fillColor", fillColor.red, fillColor.green, fillColor.blue, fillColor.alpha)
-      builder.uniform("baseSurfaceColor", baseSurfaceColor.red, baseSurfaceColor.green, baseSurfaceColor.blue, baseSurfaceColor.alpha)
-      builder.uniform("thumbFaceColor", thumbFaceColor.red, thumbFaceColor.green, thumbFaceColor.blue, thumbFaceColor.alpha)
-      val paint = Paint().apply {
-      isAntiAlias = true
-      shader = builder.makeShader()
-    }
-      drawContext.canvas.nativeCanvas.drawRect(Rect.makeWH(size.width, size.height), paint)
+      val builtShader = try {
+        builder.uniform("resolution", size.width, size.height)
+        builder.uniform("cornerRadius", r)
+        builder.uniform("lift", lift)
+        builder.uniform("isDark", if (isDark) 1f else 0f)
+        builder.uniform("trackRect", tr[0], tr[1], tr[2], tr[3])
+        builder.uniform("fillRect", fr[0], fr[1], fr[2], fr[3])
+        builder.uniform("trackColor", trackColor.red, trackColor.green, trackColor.blue, trackColor.alpha)
+        builder.uniform("fillColor", fillColor.red, fillColor.green, fillColor.blue, fillColor.alpha)
+        builder.uniform("baseSurfaceColor", baseSurfaceColor.red, baseSurfaceColor.green, baseSurfaceColor.blue, baseSurfaceColor.alpha)
+        builder.uniform("thumbFaceColor", thumbFaceColor.red, thumbFaceColor.green, thumbFaceColor.blue, thumbFaceColor.alpha)
+        builder.makeShader()
+      } finally {
+        builder.closeQuietly()
+      }
+      val drawPaint = Paint().apply {
+        isAntiAlias = true
+        shader = builtShader
+      }
+      try {
+        drawContext.canvas.nativeCanvas.drawRect(Rect.makeWH(size.width, size.height), drawPaint)
+      } finally {
+        drawPaint.closeQuietly()
+        builtShader.closeQuietly()
+      }
     } else {
       val alpha = 1f - lift * 0.55f
       drawRoundRect(color = thumbFaceColor.copy(alpha = alpha), cornerRadius = CornerRadius(r, r))

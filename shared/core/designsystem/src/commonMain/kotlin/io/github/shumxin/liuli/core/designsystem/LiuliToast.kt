@@ -1500,8 +1500,8 @@ private fun LiuliToastTypeIcon(
     }
 
     LiuliToastKind.Loading -> {
-      val angle = if (a11y.reduceMotion) {
-        0f
+      val angleState = if (a11y.reduceMotion) {
+        null
       } else {
         val infinite = rememberInfiniteTransition(label = "toastLoadingSpin")
         infinite.animateFloat(
@@ -1512,7 +1512,7 @@ private fun LiuliToastTypeIcon(
             repeatMode = RepeatMode.Restart,
           ),
           label = "toastSpinAngle",
-        ).value
+        )
       }
 
       Canvas(modifier = modifier.size(20.dp)) {
@@ -1526,7 +1526,7 @@ private fun LiuliToastTypeIcon(
           center = Offset(12f * s, 12f * s),
           style = stroke,
         )
-        rotate(degrees = angle, pivot = Offset(12f * s, 12f * s)) {
+        rotate(degrees = angleState?.value ?: 0f, pivot = Offset(12f * s, 12f * s)) {
           drawArc(
             color = tint,
             startAngle = -90f,

@@ -651,36 +651,38 @@ private fun <K> LiuliNavBarContent(
           val tabWidth = innerWidth / items.size
           val tabWidthPx = with(density) { tabWidth.toPx() }
           val pillHeightPx = with(density) { (capsuleHeight - inset * 2).toPx() }
-
-          val activeTick = frameTick
-          val pressClamped = lensPressSpring.value.coerceIn(0f, 1f)
           val maxIdxF = (items.size - 1).coerceAtLeast(0).toFloat()
-          val currentLensIdx = (if (lensActive) lensIndexSpring.value else selectedIndex.toFloat())
-            .coerceIn(0f, maxIdxF)
-
-          val supportsRealtime = liuliSupportsRealtimeShaders()
-          val drawCrystalLens = lensActive && pressClamped > 0.01f && !a11y.reduceMotion
-          val agslLensEnabled = drawCrystalLens &&
-            supportsRealtime &&
-            innerLayerSize.width > 0 &&
-            innerLayerSize.height > 0 &&
-            activeTick >= 0
-
           val baseHalfW = (tabWidthPx * 0.5f).coerceAtLeast(4f)
           val baseHalfH = (pillHeightPx * 0.5f).coerceAtLeast(4f)
-          val swollenHalfW = baseHalfW * (1f + NAV_LENS_SWELL_W * pressClamped)
-          val swollenHalfH = baseHalfH * (1f + NAV_LENS_SWELL_H * pressClamped)
           val fullWidthPx = with(density) { targetWidth.coerceAtLeast(capsuleHeight).toPx() }
-          val minCenterX = (insetPx + swollenHalfW).coerceAtMost(fullWidthPx * 0.5f)
-          val maxCenterX = (fullWidthPx - insetPx - swollenHalfW).coerceAtLeast(minCenterX)
-          val lensCenterX = (insetPx + (currentLensIdx + 0.5f) * tabWidthPx).coerceIn(minCenterX, maxCenterX)
           val lensCenterY = with(density) { (capsuleHeight * 0.5f).toPx() }
-          val lensRadiusPx = min(swollenHalfW, swollenHalfH)
 
-          // Fade resting flat pill cleanly out as the crystal lens swells in; kept strictly BEHIND
-          // the lens shader so flat pill edges are never refracted into horizontal streaks.
-          val restingAlpha = (1f - pressClamped * 1.15f).coerceIn(0f, 1f)
-          val lensStrength = (pressClamped * 3.5f).coerceIn(0f, 1f)
+          val supportsRealtime = liuliSupportsRealtimeShaders()
+          val canDrawCrystalLens = lensActive && !a11y.reduceMotion
+          val agslLensEnabled = canDrawCrystalLens &&
+            supportsRealtime &&
+            innerLayerSize.width > 0 &&
+            innerLayerSize.height > 0
+
+          fun readPressClamped(): Float {
+            frameTick
+            return if (lensActive) lensPressSpring.value.coerceIn(0f, 1f) else 0f
+          }
+
+          fun readLensIdx(): Float {
+            frameTick
+            return (if (lensActive) lensIndexSpring.value else selectedIndex.toFloat())
+              .coerceIn(0f, maxIdxF)
+          }
+
+          fun readSwollenHalfW(): Float = baseHalfW * (1f + NAV_LENS_SWELL_W * readPressClamped())
+          fun readSwollenHalfH(): Float = baseHalfH * (1f + NAV_LENS_SWELL_H * readPressClamped())
+          fun readLensCenterX(): Float {
+            val sHalfW = readSwollenHalfW()
+            val minCx = (insetPx + sHalfW).coerceAtMost(fullWidthPx * 0.5f)
+            val maxCx = (fullWidthPx - insetPx - sHalfW).coerceAtLeast(minCx)
+            return (insetPx + (readLensIdx() + 0.5f) * tabWidthPx).coerceIn(minCx, maxCx)
+          }
 
           Box(
             modifier = Modifier
@@ -694,27 +696,28 @@ private fun <K> LiuliNavBarContent(
                 },
               ),
           ) {
-            // Layer 1 (behind shader): luminous elevated resting selection capsule
-            if (restingAlpha > 0.01f) {
-              Box(
-                modifier = Modifier
-                  .offset {
-                    IntOffset(
-                      x = (insetPx + currentLensIdx * tabWidthPx).roundToInt(),
-                      y = insetPx.roundToInt(),
-                    )
-                  }
-                  .size(width = tabWidth, height = capsuleHeight - inset * 2)
-                  .graphicsLayer { alpha = restingAlpha }
-                  .clip(CircleShape)
-                  .background(navColors.indicatorColor)
-                  .border(
-                    width = 0.5.dp,
-                    color = navColors.indicatorBorderColor,
-                    shape = CircleShape,
-                  ),
-              )
-            }
+            // Layer 1 (behind shader): luminous elevated resting selection capsule.
+            // Deferring spring reads into offset/graphicsLayer keeps scrubbing at 0 recompositions/frame.
+            Box(
+              modifier = Modifier
+                .offset {
+                  IntOffset(
+                    x = (insetPx + readLensIdx() * tabWidthPx).roundToInt(),
+                    y = insetPx.roundToInt(),
+                  )
+                }
+                .size(width = tabWidth, height = capsuleHeight - inset * 2)
+                .graphicsLayer {
+                  alpha = (1f - readPressClamped() * 1.15f).coerceIn(0f, 1f)
+                }
+                .clip(CircleShape)
+                .background(navColors.indicatorColor)
+                .border(
+                  width = 0.5.dp,
+                  color = navColors.indicatorBorderColor,
+                  shape = CircleShape,
+                ),
+            )
 
             // Layer 2: icons, labels, and crystal magnifying lens (shadowScale = 0f keeps edges clean)
             Box(
@@ -723,16 +726,22 @@ private fun <K> LiuliNavBarContent(
                 .onSizeChanged { innerLayerSize = it }
                 .liuliTabsLensEffect(
                   enabled = agslLensEnabled,
-                  lensCenterX = { lensCenterX },
+                  lensCenterX = { readLensCenterX() },
                   lensCenterY = { lensCenterY },
-                  lensHalfWidth = { swollenHalfW },
-                  lensHalfHeight = { swollenHalfH },
-                  lensRadius = { lensRadiusPx },
-                  pressProgress = { pressClamped },
-                  strength = { lensStrength },
+                  lensHalfWidth = { readSwollenHalfW() },
+                  lensHalfHeight = { readSwollenHalfH() },
+                  lensRadius = { min(readSwollenHalfW(), readSwollenHalfH()) },
+                  pressProgress = { readPressClamped() },
+                  strength = {
+                    val p = readPressClamped()
+                    if (p > 0.01f) (p * 3.5f).coerceIn(0f, 1f) else 0f
+                  },
                   highlightColor = Color.Transparent,
                   isDark = colors.isDark,
-                  landingGlow = { landingGlow },
+                  landingGlow = {
+                    frameTick
+                    landingGlow
+                  },
                   magnify = 0.06f,
                   transparentLens = true,
                   bendScale = 0.28f,
@@ -740,14 +749,22 @@ private fun <K> LiuliNavBarContent(
                 ),
             ) {
               // Fallback crystal glass rim for devices without realtime AGSL / SkSL shaders
-              if (drawCrystalLens && !supportsRealtime) {
+              if (canDrawCrystalLens && !supportsRealtime) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
-                  val left = lensCenterX - swollenHalfW
-                  val top = lensCenterY - swollenHalfH
-                  val lensSize = Size(swollenHalfW * 2f, swollenHalfH * 2f)
-                  val corner = CornerRadius(lensRadiusPx, lensRadiusPx)
+                  val p = readPressClamped()
+                  if (p <= 0.01f) return@Canvas
+                  val sHalfW = baseHalfW * (1f + NAV_LENS_SWELL_W * p)
+                  val sHalfH = baseHalfH * (1f + NAV_LENS_SWELL_H * p)
+                  val minCx = (insetPx + sHalfW).coerceAtMost(fullWidthPx * 0.5f)
+                  val maxCx = (fullWidthPx - insetPx - sHalfW).coerceAtLeast(minCx)
+                  val lcx = (insetPx + (readLensIdx() + 0.5f) * tabWidthPx).coerceIn(minCx, maxCx)
+                  val lr = min(sHalfW, sHalfH)
+                  val left = lcx - sHalfW
+                  val top = lensCenterY - sHalfH
+                  val lensSize = Size(sHalfW * 2f, sHalfH * 2f)
+                  val corner = CornerRadius(lr, lr)
                   drawRoundRect(
-                    color = Color.White.copy(alpha = (if (colors.isDark) 0.14f else 0.36f) * pressClamped),
+                    color = Color.White.copy(alpha = (if (colors.isDark) 0.14f else 0.36f) * p),
                     topLeft = Offset(left, top),
                     size = lensSize,
                     cornerRadius = corner,
@@ -755,9 +772,9 @@ private fun <K> LiuliNavBarContent(
                   drawRoundRect(
                     brush = Brush.linearGradient(
                       colors = listOf(
-                        Color.White.copy(alpha = 0.82f * pressClamped),
-                        Color.White.copy(alpha = 0.18f * pressClamped),
-                        Color.White.copy(alpha = 0.54f * pressClamped),
+                        Color.White.copy(alpha = 0.82f * p),
+                        Color.White.copy(alpha = 0.18f * p),
+                        Color.White.copy(alpha = 0.54f * p),
                       ),
                       start = Offset(left, top),
                       end = Offset(left + lensSize.width, top + lensSize.height),

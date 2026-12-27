@@ -35,6 +35,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -42,10 +43,10 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -63,10 +64,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -495,32 +494,54 @@ fun <T> LiuliTabs(
   }
 
   var hostLayerSize by remember { mutableStateOf(IntSize.Zero) }
-
-  // Read frameTick to drive RenderEffect uniform updates on active animation frames
-  val activeTick = frameTick
-  val budScale = budSpring.value.coerceIn(0f, 1.15f)
-  val pressVal = pressSpring.value.coerceIn(-0.12f, 1.15f)
-  val pressClamped = pressSpring.value.coerceIn(0f, 1f)
-  val drawLens = lensActive && budScale >= 0.02f && mw.value > 2f && mh.value > 2f
-
-  val swollenHalfW = (mw.value * 0.5f) * (1f + TABS_TRAVEL_SWELL_W * pressVal) * budScale
-  val swollenHalfH = (mh.value * 0.5f) * (1f + TABS_TRAVEL_SWELL_H * pressVal) * budScale
-  val lensCenterX = padXPx + trackPaddingPx + mx.value
-  val lensCenterY = padTopPx + trackPaddingPx + my.value
-  val lensRadiusPx = min(swollenHalfW, swollenHalfH)
+  val frontClipPath = remember { Path() }
 
   val supportsAgslLens = liuliSupportsRealtimeShaders()
-  val agslLensEnabled = drawLens &&
+  val agslLensEnabled = lensActive &&
+    !a11y.reduceMotion &&
     supportsAgslLens &&
     hostLayerSize.width > 0 &&
-    hostLayerSize.height > 0 &&
-    activeTick >= 0
+    hostLayerSize.height > 0
 
-  val frost = (1f - pressClamped).coerceIn(0f, 1f)
-  val frontLabelAlpha = when {
-    !drawLens -> 0f
-    !supportsAgslLens -> budScale.coerceIn(0f, 1f)
-    else -> tabsSmoothstep(0.04f, 0.40f, frost) * budScale.coerceIn(0f, 1f)
+  fun readBudScale(): Float {
+    frameTick
+    return budSpring.value.coerceIn(0f, 1.15f)
+  }
+
+  fun readPressVal(): Float {
+    frameTick
+    return pressSpring.value.coerceIn(-0.12f, 1.15f)
+  }
+
+  fun readPressClamped(): Float {
+    frameTick
+    return pressSpring.value.coerceIn(0f, 1f)
+  }
+
+  fun readLensValid(): Boolean {
+    frameTick
+    return lensActive && budSpring.value.coerceIn(0f, 1.15f) >= 0.02f && mw.value > 2f && mh.value > 2f
+  }
+
+  fun readSwollenHalfW(): Float = (mw.value * 0.5f) * (1f + TABS_TRAVEL_SWELL_W * readPressVal()) * readBudScale()
+  fun readSwollenHalfH(): Float = (mh.value * 0.5f) * (1f + TABS_TRAVEL_SWELL_H * readPressVal()) * readBudScale()
+  fun readLensCenterX(): Float {
+    frameTick
+    return padXPx + trackPaddingPx + mx.value
+  }
+  fun readLensCenterY(): Float {
+    frameTick
+    return padTopPx + trackPaddingPx + my.value
+  }
+  fun readFrontLabelAlpha(): Float {
+    if (!readLensValid()) return 0f
+    val bud = readBudScale().coerceIn(0f, 1f)
+    return if (!supportsAgslLens) {
+      bud
+    } else {
+      val frost = (1f - readPressClamped()).coerceIn(0f, 1f)
+      tabsSmoothstep(0.04f, 0.40f, frost) * bud
+    }
   }
 
   // Outer Layout reports exact track bounds while allowing visual overflow for the swollen lens
@@ -533,16 +554,19 @@ fun <T> LiuliTabs(
             .onSizeChanged { hostLayerSize = it }
             .liuliTabsLensEffect(
               enabled = agslLensEnabled,
-              lensCenterX = { lensCenterX },
-              lensCenterY = { lensCenterY },
-              lensHalfWidth = { swollenHalfW },
-              lensHalfHeight = { swollenHalfH },
-              lensRadius = { lensRadiusPx },
-              pressProgress = { pressClamped },
-              strength = { budScale.coerceIn(0f, 1f) },
+              lensCenterX = { readLensCenterX() },
+              lensCenterY = { readLensCenterY() },
+              lensHalfWidth = { readSwollenHalfW() },
+              lensHalfHeight = { readSwollenHalfH() },
+              lensRadius = { min(readSwollenHalfW(), readSwollenHalfH()) },
+              pressProgress = { readPressClamped() },
+              strength = { if (readLensValid()) readBudScale().coerceIn(0f, 1f) else 0f },
               highlightColor = resolvedHighlightColor,
               isDark = colors.isDark,
-              landingGlow = { landingGlow },
+              landingGlow = {
+                frameTick
+                landingGlow
+              },
             )
             .padding(start = padXDp, end = padXDp, top = padTopDp, bottom = padBottomDp),
         ) {
@@ -776,12 +800,19 @@ fun <T> LiuliTabs(
         }
 
         // Pre-API 33 fallback canvas glass lens (API 26–32)
-        if (drawLens && !supportsAgslLens) {
+        if (lensActive && !a11y.reduceMotion && !supportsAgslLens) {
           Canvas(modifier = Modifier.matchParentSize()) {
-            val left = lensCenterX - padXPx - swollenHalfW
-            val top = lensCenterY - padTopPx - swollenHalfH
-            val lensSize = Size(swollenHalfW * 2f, swollenHalfH * 2f)
-            val corner = CornerRadius(lensRadiusPx, lensRadiusPx)
+            if (!readLensValid()) return@Canvas
+            val budScale = readBudScale()
+            val pressClamped = readPressClamped()
+            val frost = (1f - pressClamped).coerceIn(0f, 1f)
+            val sHalfW = readSwollenHalfW()
+            val sHalfH = readSwollenHalfH()
+            val lr = min(sHalfW, sHalfH)
+            val left = readLensCenterX() - padXPx - sHalfW
+            val top = readLensCenterY() - padTopPx - sHalfH
+            val lensSize = Size(sHalfW * 2f, sHalfH * 2f)
+            val corner = CornerRadius(lr, lr)
             val fillAlpha = (tabsSmoothstep(0.06f, 0.92f, frost) * 0.84f + 0.16f) * budScale.coerceIn(0f, 1f)
             drawRoundRect(
               color = resolvedHighlightColor.copy(alpha = fillAlpha),
@@ -811,47 +842,50 @@ fun <T> LiuliTabs(
         }
         }
 
-        // Crisp foreground label overlay clipped strictly to the settling lens pill so text never
-        // washes out behind the solidifying highlight pill (matches glass-lens.tsx front layer).
-        if (frontLabelAlpha > 0.01f && hostLayerSize.width > 0 && hostLayerSize.height > 0) {
-          val lensClipShape = remember(lensCenterX, lensCenterY, swollenHalfW, swollenHalfH, lensRadiusPx) {
-            object : Shape {
-              override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-                return Outline.Rounded(
-                  RoundRect(
-                    left = lensCenterX - swollenHalfW,
-                    top = lensCenterY - swollenHalfH,
-                    right = lensCenterX + swollenHalfW,
-                    bottom = lensCenterY + swollenHalfH,
-                    cornerRadius = CornerRadius(lensRadiusPx, lensRadiusPx),
-                  )
-                )
-              }
-            }
-          }
-          val magScale = if (supportsAgslLens) {
-            1f + 0.12f * pressClamped
-          } else {
-            1f
-          }
+        // Crisp foreground label overlay clipped strictly to the settling lens pill in draw phase
+        // so text never washes out behind the solidifying highlight pill (zero recompositions/allocs).
+        if (lensActive && !a11y.reduceMotion && hostLayerSize.width > 0 && hostLayerSize.height > 0) {
           Box(
             modifier = Modifier
               .matchParentSize()
               .graphicsLayer {
-                clip = true
-                shape = lensClipShape
-                alpha = frontLabelAlpha
+                alpha = readFrontLabelAlpha()
+              }
+              .drawWithContent {
+                val fa = readFrontLabelAlpha()
+                if (fa <= 0.01f) return@drawWithContent
+                val sHalfW = readSwollenHalfW()
+                val sHalfH = readSwollenHalfH()
+                val lcx = readLensCenterX()
+                val lcy = readLensCenterY()
+                val lr = min(sHalfW, sHalfH)
+                frontClipPath.reset()
+                frontClipPath.addRoundRect(
+                  RoundRect(
+                    left = lcx - sHalfW,
+                    top = lcy - sHalfH,
+                    right = lcx + sHalfW,
+                    bottom = lcy + sHalfH,
+                    cornerRadius = CornerRadius(lr, lr),
+                  ),
+                )
+                clipPath(frontClipPath) {
+                  this@drawWithContent.drawContent()
+                }
               },
           ) {
             Box(
               modifier = Modifier
                 .matchParentSize()
                 .graphicsLayer {
+                  val magScale = if (supportsAgslLens) 1f + 0.12f * readPressClamped() else 1f
+                  val lcx = readLensCenterX()
+                  val lcy = readLensCenterY()
                   scaleX = magScale
                   scaleY = magScale
                   transformOrigin = TransformOrigin(
-                    pivotFractionX = (lensCenterX / hostLayerSize.width.coerceAtLeast(1)).coerceIn(0f, 1f),
-                    pivotFractionY = (lensCenterY / hostLayerSize.height.coerceAtLeast(1)).coerceIn(0f, 1f),
+                    pivotFractionX = (lcx / hostLayerSize.width.coerceAtLeast(1)).coerceIn(0f, 1f),
+                    pivotFractionY = (lcy / hostLayerSize.height.coerceAtLeast(1)).coerceIn(0f, 1f),
                   )
                 }
                 .padding(start = padXDp, end = padXDp, top = padTopDp, bottom = padBottomDp)

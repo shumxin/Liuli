@@ -29,24 +29,37 @@ actual class LiuliPlatformBackdropBuffer actual constructor() {
   var height: Int = 0
     internal set
 
-  // Keep previous frame alive until next publish to avoid Skiko Managed GC races; never call .close() manually.
+  // Keep previous frame alive for 1 frame before closing so active Skia command lists finish
+  // cleanly while bounding native C++ SkPicture memory deterministically (never waiting for GC).
   private var retiringPicture: Picture? = null
 
   actual val hasContent: Boolean
     get() = picture != null && width > 0 && height > 0
 
   internal fun publish(next: Picture, w: Int, h: Int) {
+    val expired = retiringPicture
     retiringPicture = picture
     picture = next
     width = w
     height = h
+    if (expired != null && expired !== picture && expired !== retiringPicture && !expired.isClosed) {
+      runCatching { expired.close() }
+    }
   }
 
   actual fun clear() {
+    val oldRetiring = retiringPicture
+    val oldPic = picture
     retiringPicture = null
     picture = null
     width = 0
     height = 0
+    if (oldRetiring != null && !oldRetiring.isClosed) {
+      runCatching { oldRetiring.close() }
+    }
+    if (oldPic != null && oldPic !== oldRetiring && !oldPic.isClosed) {
+      runCatching { oldPic.close() }
+    }
   }
 }
 
@@ -57,32 +70,42 @@ actual fun DrawScope.drawLiuliBackdropBuffer(buffer: LiuliPlatformBackdropBuffer
   buffer.picture?.let { drawContext.canvas.nativeCanvas.drawPicture(it) }
 }
 
-actual fun Modifier.liuliBackdropSource(state: LiuliBackdropState): Modifier =
-  this then OhosLiuliBackdropSourceElement(state)
+actual fun Modifier.liuliBackdropSource(
+  state: LiuliBackdropState,
+  staticContentKey: Any?,
+): Modifier = this then OhosLiuliBackdropSourceElement(state, staticContentKey)
 
 private data class OhosLiuliBackdropSourceElement(
   val state: LiuliBackdropState,
+  val staticContentKey: Any?,
 ) : ModifierNodeElement<OhosLiuliBackdropSourceNode>() {
-  override fun create(): OhosLiuliBackdropSourceNode = OhosLiuliBackdropSourceNode(state)
+  override fun create(): OhosLiuliBackdropSourceNode = OhosLiuliBackdropSourceNode(state, staticContentKey)
 
   override fun update(node: OhosLiuliBackdropSourceNode) {
-    node.updateState(state)
+    node.updateState(state, staticContentKey)
   }
 
   override fun InspectorInfo.inspectableProperties() {
     name = "liuliBackdropSource"
     properties["activeConsumers"] = state.activeConsumers
+    properties["static"] = staticContentKey != null
   }
 }
 
 private class OhosLiuliBackdropSourceNode(
   private var state: LiuliBackdropState,
+  private var staticContentKey: Any?,
 ) : Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode {
 
   private var lastSourceRootPosition: Offset? = null
   private var pendingPostDrawNotify: Boolean = false
+  private var cachedStaticKey: Any? = null
+  private var cachedStaticWidth: Int = 0
+  private var cachedStaticHeight: Int = 0
+  private var cachedStaticBg: Color = Color.Unspecified
+  private var cachedStaticPicture: Picture? = null
 
-  fun updateState(newState: LiuliBackdropState) {
+  fun updateState(newState: LiuliBackdropState, newStaticKey: Any?) {
     if (state !== newState) {
       state.platformBuffer.clear()
       state.sourceCoordinates = null
@@ -90,7 +113,20 @@ private class OhosLiuliBackdropSourceNode(
       state = newState
       state.isRecorded = false
       lastSourceRootPosition = null
+      clearStaticCache()
     }
+    if (staticContentKey != newStaticKey) {
+      staticContentKey = newStaticKey
+      clearStaticCache()
+    }
+  }
+
+  private fun clearStaticCache() {
+    cachedStaticKey = null
+    cachedStaticWidth = 0
+    cachedStaticHeight = 0
+    cachedStaticBg = Color.Unspecified
+    cachedStaticPicture = null
   }
 
   override fun onDetach() {
@@ -98,6 +134,7 @@ private class OhosLiuliBackdropSourceNode(
     state.sourceCoordinates = null
     state.isRecorded = false
     lastSourceRootPosition = null
+    clearStaticCache()
   }
 
   override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
@@ -116,30 +153,63 @@ private class OhosLiuliBackdropSourceNode(
 
   override fun ContentDrawScope.draw() {
     if (!state.hasActiveConsumers || size.width < 2f || size.height < 2f) {
+      clearStaticCache()
       drawContent()
       return
     }
 
     val w = ceil(size.width.toDouble()).toInt().coerceAtLeast(2)
     val h = ceil(size.height.toDouble()).toInt().coerceAtLeast(2)
-    val recorder = PictureRecorder()
-    val recCanvas = recorder.beginRecording(Rect.makeWH(size.width, size.height))
-    val prevCanvas = drawContext.canvas
     val bg = state.backgroundColor
 
-    state.isRecording = true
-    drawContext.canvas = recCanvas.asComposeCanvas()
-    try {
-      if (bg != Color.Unspecified) {
-        drawRect(bg)
-      }
-      drawContent()
-    } finally {
-      drawContext.canvas = prevCanvas
-      state.isRecording = false
+    // Fast path for static backdrop sources (e.g. Specimen stages): replay the cached Picture
+    // without re-recording or invalidating downstream blur-crop caches.
+    val sKey = staticContentKey
+    val existingStatic = cachedStaticPicture
+    if (
+      sKey != null &&
+      existingStatic != null &&
+      cachedStaticKey == sKey &&
+      cachedStaticWidth == w &&
+      cachedStaticHeight == h &&
+      cachedStaticBg == bg &&
+      state.platformBuffer.picture === existingStatic
+    ) {
+      drawContext.canvas.nativeCanvas.drawPicture(existingStatic)
+      return
     }
 
-    val pic = recorder.finishRecordingAsPicture()
+    val recorder = PictureRecorder()
+    val pic = try {
+      val recCanvas = recorder.beginRecording(Rect.makeWH(size.width, size.height))
+      val prevCanvas = drawContext.canvas
+
+      state.isRecording = true
+      drawContext.canvas = recCanvas.asComposeCanvas()
+      try {
+        if (bg != Color.Unspecified) {
+          drawRect(bg)
+        }
+        drawContent()
+      } finally {
+        drawContext.canvas = prevCanvas
+        state.isRecording = false
+      }
+      recorder.finishRecordingAsPicture()
+    } finally {
+      if (!recorder.isClosed) {
+        runCatching { recorder.close() }
+      }
+    }
+    if (sKey != null) {
+      cachedStaticKey = sKey
+      cachedStaticWidth = w
+      cachedStaticHeight = h
+      cachedStaticBg = bg
+      cachedStaticPicture = pic
+    } else if (cachedStaticPicture != null) {
+      clearStaticCache()
+    }
     val firstRecord = !state.hasRecordedImmediate
     state.platformBuffer.publish(pic, w, h)
     state.markRecordedImmediate()

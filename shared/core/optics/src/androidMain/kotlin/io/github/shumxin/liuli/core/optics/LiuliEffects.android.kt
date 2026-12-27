@@ -2,11 +2,11 @@ package io.github.shumxin.liuli.core.optics
 
 import android.graphics.RenderEffect as AndroidRenderEffect
 import android.graphics.RenderNode
-import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.CornerRadius
@@ -82,11 +82,50 @@ private data class AndroidSearchGlassElement(
   override fun InspectorInfo.inspectableProperties() { name = "liuliSearchGlass" }
 }
 
+private data class AndroidBackdropRecordKey(
+  val sourceNode: RenderNode?,
+  val hasOffset: Boolean,
+  val offsetX: Int,
+  val offsetY: Int,
+  val scaledW: Int,
+  val scaledH: Int,
+  val padX: Float,
+  val padY: Float,
+  val scale: Float,
+  val fallbackArgb: Int,
+)
+
+private data class AndroidSearchEffectKey(
+  val scaledW: Int,
+  val scaledH: Int,
+  val padXPx: Int,
+  val padTopPx: Int,
+  val blurBucket: Int,
+  val state: LiuliSearchGlassState,
+  val isDark: Boolean,
+  val scale: Float,
+)
+
+private data class AndroidStretchEffectKey(
+  val scaledW: Int,
+  val scaledH: Int,
+  val widthPx: Int,
+  val heightPx: Int,
+  val effectivePad: Float,
+  val blurBucket: Int,
+  val state: LiuliStretchGlassState,
+  val isDark: Boolean,
+  val scale: Float,
+)
+
 private class AndroidSearchGlassNode(
   private var params: AndroidSearchGlassElement,
 ) : Modifier.Node(), CompositionLocalConsumerModifierNode, DrawModifierNode, GlobalPositionAwareModifierNode {
 
   private var glassNode: RenderNode? = null
+  private var cachedEffectKey: AndroidSearchEffectKey? = null
+  private var cachedEffect: AndroidRenderEffect? = null
+  private var cachedRecordKey: AndroidBackdropRecordKey? = null
   private val tmpScreenLoc = IntArray(2)
   private val tmpWindowLoc = IntArray(2)
   private val consumerWindowOriginProvider: () -> Offset? = {
@@ -114,6 +153,9 @@ private class AndroidSearchGlassNode(
   override fun onDetach() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) glassNode?.discardDisplayList()
     glassNode = null
+    cachedEffectKey = null
+    cachedEffect = null
+    cachedRecordKey = null
     offsetTracker.detach()
   }
 
@@ -146,19 +188,31 @@ private class AndroidSearchGlassNode(
     val scaledW = if (isIdentity) max(2, ceil(totalW).toInt()) else max(2, ceil(totalW * scale).roundToInt())
     val scaledH = if (isIdentity) max(2, ceil(totalH).toInt()) else max(2, ceil(totalH * scale).roundToInt())
 
-    val effect = AndroidLiuliRenderEffectFactory.buildSearchGlassEffect(
-      contentWidthPx = scaledW.toFloat(),
-      contentHeightPx = scaledH.toFloat(),
-      layerOffsetX = padXPx.toFloat(),
-      layerOffsetY = padTopPx.toFloat(),
-      blurRadiusPx = blurPx * scale,
-      g = g,
+    val effectKey = AndroidSearchEffectKey(
+      scaledW = scaledW,
+      scaledH = scaledH,
+      padXPx = padXPx,
+      padTopPx = padTopPx,
+      blurBucket = (blurPx * scale * 4f).roundToInt(),
+      state = g,
       isDark = params.isDark,
-      inputScale = scale,
-    ) ?: return false
-
-    node.setRenderEffect(effect)
-    node.setPosition(0, 0, scaledW, scaledH)
+      scale = scale,
+    )
+    if (cachedEffectKey != effectKey || cachedEffect == null) {
+      val built = AndroidLiuliRenderEffectFactory.buildSearchGlassEffect(
+        contentWidthPx = scaledW.toFloat(),
+        contentHeightPx = scaledH.toFloat(),
+        layerOffsetX = padXPx.toFloat(),
+        layerOffsetY = padTopPx.toFloat(),
+        blurRadiusPx = blurPx * scale,
+        g = g,
+        isDark = params.isDark,
+        inputScale = scale,
+      ) ?: return false
+      cachedEffectKey = effectKey
+      cachedEffect = built
+      node.setRenderEffect(built)
+    }
 
     val sampleBackdrop = params.backdrop?.takeUnless { it.isRecording }
     val sourceNode = sampleBackdrop?.platformBuffer?.renderNode?.takeIf { sampleBackdrop.platformBuffer.hasContent }
@@ -170,17 +224,34 @@ private class AndroidSearchGlassNode(
     }
     if (activeBackdrop() != null) offsetTracker.recordDrawnOffset(relativeOffset)
     val fallbackBg = if (params.isDark) Color(0xFF10131C) else Color(0xFFEEEEF0)
+    val fallbackArgb = fallbackBg.toArgb()
 
-    val rc = node.beginRecording(scaledW, scaledH)
-    try {
-      rc.drawColor(fallbackBg.toArgb())
-      if (sourceNode != null && relativeOffset != null) {
-        if (!isIdentity) rc.scale(scale, scale)
-        rc.translate(-(relativeOffset.x - padXPx.toFloat()), -(relativeOffset.y - padTopPx.toFloat()))
-        rc.drawRenderNode(sourceNode)
+    val recordKey = AndroidBackdropRecordKey(
+      sourceNode = sourceNode,
+      hasOffset = relativeOffset != null,
+      offsetX = relativeOffset?.x?.roundToInt() ?: 0,
+      offsetY = relativeOffset?.y?.roundToInt() ?: 0,
+      scaledW = scaledW,
+      scaledH = scaledH,
+      padX = padXPx.toFloat(),
+      padY = padTopPx.toFloat(),
+      scale = scale,
+      fallbackArgb = fallbackArgb,
+    )
+    if (cachedRecordKey != recordKey || !node.hasDisplayList()) {
+      cachedRecordKey = recordKey
+      node.setPosition(0, 0, scaledW, scaledH)
+      val rc = node.beginRecording(scaledW, scaledH)
+      try {
+        rc.drawColor(fallbackArgb)
+        if (sourceNode != null && relativeOffset != null) {
+          if (!isIdentity) rc.scale(scale, scale)
+          rc.translate(-(relativeOffset.x - padXPx.toFloat()), -(relativeOffset.y - padTopPx.toFloat()))
+          rc.drawRenderNode(sourceNode)
+        }
+      } finally {
+        node.endRecording()
       }
-    } finally {
-      node.endRecording()
     }
 
     drawIntoCanvas { canvas ->
@@ -256,6 +327,9 @@ private class AndroidStretchGlassNode(
 ) : Modifier.Node(), CompositionLocalConsumerModifierNode, DrawModifierNode, GlobalPositionAwareModifierNode {
 
   private var glassNode: RenderNode? = null
+  private var cachedEffectKey: AndroidStretchEffectKey? = null
+  private var cachedEffect: AndroidRenderEffect? = null
+  private var cachedRecordKey: AndroidBackdropRecordKey? = null
   private val tmpScreenLoc = IntArray(2)
   private val tmpWindowLoc = IntArray(2)
   private val consumerWindowOriginProvider: () -> Offset? = {
@@ -283,6 +357,9 @@ private class AndroidStretchGlassNode(
   override fun onDetach() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) glassNode?.discardDisplayList()
     glassNode = null
+    cachedEffectKey = null
+    cachedEffect = null
+    cachedRecordKey = null
     offsetTracker.detach()
   }
 
@@ -313,20 +390,33 @@ private class AndroidStretchGlassNode(
     val scaledW = if (isIdentity) max(2, ceil(size.width).toInt() + padInt * 2) else max(2, ceil((size.width + effectivePad * 2f) * scale).roundToInt())
     val scaledH = if (isIdentity) max(2, ceil(size.height).toInt() + padInt * 2) else max(2, ceil((size.height + effectivePad * 2f) * scale).roundToInt())
 
-    val effect = AndroidLiuliRenderEffectFactory.buildStretchPopupEffect(
-      contentWidthPx = scaledW.toFloat(),
-      contentHeightPx = scaledH.toFloat(),
-      resolutionWidthPx = size.width * scale,
-      resolutionHeightPx = size.height * scale,
-      layerOffsetPx = effectivePad * scale,
-      blurRadiusPx = blurPx * scale,
-      g = g,
+    val effectKey = AndroidStretchEffectKey(
+      scaledW = scaledW,
+      scaledH = scaledH,
+      widthPx = size.width.roundToInt(),
+      heightPx = size.height.roundToInt(),
+      effectivePad = effectivePad,
+      blurBucket = (blurPx * scale * 4f).roundToInt(),
+      state = g,
       isDark = params.isDark,
-      inputScale = scale,
-    ) ?: return false
-
-    node.setRenderEffect(effect)
-    node.setPosition(0, 0, scaledW, scaledH)
+      scale = scale,
+    )
+    if (cachedEffectKey != effectKey || cachedEffect == null) {
+      val built = AndroidLiuliRenderEffectFactory.buildStretchPopupEffect(
+        contentWidthPx = scaledW.toFloat(),
+        contentHeightPx = scaledH.toFloat(),
+        resolutionWidthPx = size.width * scale,
+        resolutionHeightPx = size.height * scale,
+        layerOffsetPx = effectivePad * scale,
+        blurRadiusPx = blurPx * scale,
+        g = g,
+        isDark = params.isDark,
+        inputScale = scale,
+      ) ?: return false
+      cachedEffectKey = effectKey
+      cachedEffect = built
+      node.setRenderEffect(built)
+    }
 
     val sampleBackdrop = params.backdrop?.takeUnless { it.isRecording }
     val sourceNode = sampleBackdrop?.platformBuffer?.renderNode?.takeIf { sampleBackdrop.platformBuffer.hasContent }
@@ -338,17 +428,34 @@ private class AndroidStretchGlassNode(
     }
     if (activeBackdrop() != null) offsetTracker.recordDrawnOffset(relativeOffset)
     val fallbackBg = if (params.isDark) Color(0xFF10131C) else Color(0xFFF2F2F5)
+    val fallbackArgb = fallbackBg.toArgb()
 
-    val rc = node.beginRecording(scaledW, scaledH)
-    try {
-      rc.drawColor(fallbackBg.toArgb())
-      if (sourceNode != null && relativeOffset != null) {
-        if (!isIdentity) rc.scale(scale, scale)
-        rc.translate(-(relativeOffset.x - effectivePad), -(relativeOffset.y - effectivePad))
-        rc.drawRenderNode(sourceNode)
+    val recordKey = AndroidBackdropRecordKey(
+      sourceNode = sourceNode,
+      hasOffset = relativeOffset != null,
+      offsetX = relativeOffset?.x?.roundToInt() ?: 0,
+      offsetY = relativeOffset?.y?.roundToInt() ?: 0,
+      scaledW = scaledW,
+      scaledH = scaledH,
+      padX = effectivePad,
+      padY = effectivePad,
+      scale = scale,
+      fallbackArgb = fallbackArgb,
+    )
+    if (cachedRecordKey != recordKey || !node.hasDisplayList()) {
+      cachedRecordKey = recordKey
+      node.setPosition(0, 0, scaledW, scaledH)
+      val rc = node.beginRecording(scaledW, scaledH)
+      try {
+        rc.drawColor(fallbackArgb)
+        if (sourceNode != null && relativeOffset != null) {
+          if (!isIdentity) rc.scale(scale, scale)
+          rc.translate(-(relativeOffset.x - effectivePad), -(relativeOffset.y - effectivePad))
+          rc.drawRenderNode(sourceNode)
+        }
+      } finally {
+        node.endRecording()
       }
-    } finally {
-      node.endRecording()
     }
 
     drawIntoCanvas { canvas ->
@@ -411,24 +518,24 @@ actual fun Modifier.liuliTabsLensEffect(
     renderEffect = null
     return@graphicsLayer
   }
-  renderEffect = runCatching {
-    val shader = RuntimeShader(LiuliShaders.LIULI_TABS_LENS_AGSL).apply {
-      setFloatUniform("resolution", size.width, size.height)
-      setFloatUniform("lensCenter", lensCenterX(), lensCenterY())
-      setFloatUniform("lensHalfSize", lensHalfWidth(), lensHalfHeight())
-      setFloatUniform("lensRadius", lensRadius())
-      setFloatUniform("pressProgress", pressProgress().coerceIn(0f, 1f))
-      setFloatUniform("strength", str.coerceIn(0f, 1f))
-      setFloatUniform("highlightColor", highlightColor.red, highlightColor.green, highlightColor.blue, highlightColor.alpha)
-      setFloatUniform("isDark", if (isDark) 1f else 0f)
-      setFloatUniform("landingGlow", landingGlow().coerceIn(0f, 1f))
-      setFloatUniform("magnify", magnify.coerceIn(0f, 0.25f))
-      setFloatUniform("transparentLens", if (transparentLens) 1f else 0f)
-      setFloatUniform("bendScale", bendScale.coerceIn(0f, 1.5f))
-      setFloatUniform("shadowScale", shadowScale.coerceIn(0f, 1.5f))
-    }
-    AndroidRenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect()
-  }.getOrNull()
+  renderEffect = AndroidLiuliRenderEffectFactory.buildTabsLensEffect(
+    widthPx = size.width,
+    heightPx = size.height,
+    lensCenterX = lensCenterX(),
+    lensCenterY = lensCenterY(),
+    lensHalfWidth = lensHalfWidth(),
+    lensHalfHeight = lensHalfHeight(),
+    lensRadius = lensRadius(),
+    pressProgress = pressProgress(),
+    strength = str,
+    highlightColor = highlightColor,
+    isDark = isDark,
+    landingGlow = landingGlow(),
+    magnify = magnify,
+    transparentLens = transparentLens,
+    bendScale = bendScale,
+    shadowScale = shadowScale,
+  )?.asComposeRenderEffect()
 }
 
 actual fun Modifier.liuliBadgeGlassEffect(
@@ -449,15 +556,15 @@ actual fun Modifier.liuliBadgeGlassEffect(
     renderEffect = null
     return@graphicsLayer
   }
-  renderEffect = runCatching {
-    val shader = RuntimeShader(LiuliShaders.LIULI_BADGE_GLASS_AGSL).apply {
-      setFloatUniform("resolution", size.width, size.height)
-      setFloatUniform("badgeCenter", badgeCenterX(), badgeCenterY())
-      setFloatUniform("badgeHalfSize", hw, hh)
-      setFloatUniform("isDark", if (isDark) 1f else 0f)
-    }
-    AndroidRenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect()
-  }.getOrNull()
+  renderEffect = AndroidLiuliRenderEffectFactory.buildBadgeGlassEffect(
+    widthPx = size.width,
+    heightPx = size.height,
+    badgeCenterX = badgeCenterX(),
+    badgeCenterY = badgeCenterY(),
+    badgeHalfWidth = hw,
+    badgeHalfHeight = hh,
+    isDark = isDark,
+  )?.asComposeRenderEffect()
 }
 
 actual fun Modifier.liuliCheckboxCapEffect(
@@ -478,17 +585,16 @@ actual fun Modifier.liuliCheckboxCapEffect(
     renderEffect = null
     return@graphicsLayer
   }
-  renderEffect = runCatching {
-    val shader = RuntimeShader(LiuliShaders.LIULI_CHECKBOX_CAP_AGSL).apply {
-      setFloatUniform("resolution", size.width, size.height)
-      setFloatUniform("capCenter", capCenterX(), capCenterY())
-      setFloatUniform("capHalf", ch)
-      setFloatUniform("capRadius", capRadius())
-      setFloatUniform("pressProgress", pressProgress().coerceIn(0f, 1f))
-      setFloatUniform("isDark", if (isDark) 1f else 0f)
-    }
-    AndroidRenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect()
-  }.getOrNull()
+  renderEffect = AndroidLiuliRenderEffectFactory.buildCheckboxCapEffect(
+    widthPx = size.width,
+    heightPx = size.height,
+    capCenterX = capCenterX(),
+    capCenterY = capCenterY(),
+    capHalf = ch,
+    capRadius = capRadius(),
+    pressProgress = pressProgress(),
+    isDark = isDark,
+  )?.asComposeRenderEffect()
 }
 
 actual fun Modifier.liuliSweepEffect(
@@ -502,11 +608,26 @@ actual fun Modifier.liuliSweepEffect(
   renderEffect = p?.let { AndroidLiuliRenderEffectFactory.buildSweepEffect(it)?.asComposeRenderEffect() }
 }
 
-actual fun Modifier.liuliLayerBlur(radiusPx: () -> Float): Modifier = this.graphicsLayer {
-  val r = radiusPx()
-  renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && r > 0.5f) {
-    AndroidRenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP).asComposeRenderEffect()
-  } else {
-    null
+actual fun Modifier.liuliLayerBlur(radiusPx: () -> Float): Modifier = composed {
+  val cache = remember {
+    object {
+      var lastBucket: Int = -1
+      var lastEffect: androidx.compose.ui.graphics.RenderEffect? = null
+    }
+  }
+  this.graphicsLayer {
+    val r = radiusPx()
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && r > 0.5f) {
+      val bucket = (r * 4f).roundToInt()
+      if (cache.lastBucket != bucket || cache.lastEffect == null) {
+        cache.lastBucket = bucket
+        cache.lastEffect = AndroidRenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP).asComposeRenderEffect()
+      }
+      renderEffect = cache.lastEffect
+    } else {
+      cache.lastBucket = -1
+      cache.lastEffect = null
+      renderEffect = null
+    }
   }
 }

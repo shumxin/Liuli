@@ -159,16 +159,7 @@ fun LiuliCheckbox(
     }
   }
 
-  val tick = frameTick
   val boxPx = with(density) { size.boxSize.toPx() }
-  val fillProgress = fillSpring.value.coerceIn(0f, 1f)
-  val pc = pressSpring.value.coerceIn(0f, 1f)
-  val pRaw = pressSpring.value.coerceIn(-0.08f, 1.12f)
-
-  val capScale = CHECKBOX_CAP_OVERHANG * (1f + (clampedSwell - 1f) * pRaw)
-  val capHalf = (boxPx * 0.5f) * capScale
-  val capRadius = shape.cornerRadiusPx(boxPx) * capScale
-
   val padXDp = (size.boxSize * 0.55f).coerceAtLeast(12.dp)
   val padTopDp = (size.boxSize * 0.55f).coerceAtLeast(12.dp)
   val padBottomDp = (size.boxSize * 0.78f).coerceAtLeast(16.dp)
@@ -177,7 +168,13 @@ fun LiuliCheckbox(
   val padBottomPx = with(density) { padBottomDp.roundToPx() }
 
   var paddedSize by remember { mutableStateOf(IntSize.Zero) }
-  val useAgslCap = liuliSupportsRealtimeShaders() && paddedSize.width > 0 && paddedSize.height > 0 && tick >= 0
+  val useAgslCap = liuliSupportsRealtimeShaders() && paddedSize.width > 0 && paddedSize.height > 0
+
+  fun readCapScale(): Float {
+    frameTick
+    val pRaw = pressSpring.value.coerceIn(-0.08f, 1.12f)
+    return CHECKBOX_CAP_OVERHANG * (1f + (clampedSwell - 1f) * pRaw)
+  }
 
   val wellColor = if (colors.isDark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.12f)
   val checkPath = remember { Path() }
@@ -206,9 +203,12 @@ fun LiuliCheckbox(
               enabled = useAgslCap,
               capCenterX = { padXPx + boxPx * 0.5f },
               capCenterY = { padTopPx + boxPx * 0.5f },
-              capHalf = { capHalf },
-              capRadius = { capRadius },
-              pressProgress = { pc },
+              capHalf = { (boxPx * 0.5f) * readCapScale() },
+              capRadius = { shape.cornerRadiusPx(boxPx) * readCapScale() },
+              pressProgress = {
+                frameTick
+                pressSpring.value.coerceIn(0f, 1f)
+              },
               isDark = colors.isDark,
             )
             .padding(start = padXDp, end = padXDp, top = padTopDp, bottom = padBottomDp),
@@ -240,6 +240,8 @@ fun LiuliCheckbox(
                 }
               },
           ) {
+            frameTick
+            val fillProgress = fillSpring.value.coerceIn(0f, 1f)
             val b = this.size.minDimension
             val r = shape.cornerRadiusPx(b)
             val corner = CornerRadius(r, r)

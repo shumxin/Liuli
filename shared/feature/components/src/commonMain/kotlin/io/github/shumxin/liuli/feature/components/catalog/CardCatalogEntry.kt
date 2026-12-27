@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -41,6 +42,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -136,63 +138,77 @@ private val MarqueeGradients = listOf(
 private fun MovingColorPillRows(modifier: Modifier = Modifier) {
   val a11y = LiuliTheme.accessibility
 
+  // Keep infinite transition values as `State<Float>` and read strictly inside `onDrawBehind`
+  // so 60fps marquee frames trigger 0 recompositions and 0 Brush/List allocations per frame.
   val infinite = rememberInfiniteTransition(label = "cardBackdropMarquee")
-  val shiftA by infinite.animateFloat(
+  val shiftAState = infinite.animateFloat(
     initialValue = 0f,
     targetValue = 1f,
     animationSpec = infiniteRepeatable(tween(24000, easing = LinearEasing), RepeatMode.Restart),
     label = "rowA",
   )
-  val shiftB by infinite.animateFloat(
+  val shiftBState = infinite.animateFloat(
     initialValue = 0f,
     targetValue = 1f,
     animationSpec = infiniteRepeatable(tween(28000, easing = LinearEasing), RepeatMode.Restart),
     label = "rowB",
   )
+  val reduceMotion = a11y.reduceMotion
 
-  val phaseA = if (a11y.reduceMotion) 0.12f else shiftA
-  val phaseB = if (a11y.reduceMotion) 0.35f else shiftB
+  Box(
+    modifier = modifier.drawWithCache {
+      val pillW = 86.dp.toPx()
+      val pillH = 44.dp.toPx()
+      val pillGap = 14.dp.toPx()
+      val rowGap = 14.dp.toPx()
+      val stride = pillW + pillGap
+      val count = MarqueeGradients.size
+      val cycle = stride * count
 
-  Canvas(modifier = modifier) {
-    val pillW = 86.dp.toPx()
-    val pillH = 44.dp.toPx()
-    val pillGap = 14.dp.toPx()
-    val rowGap = 14.dp.toPx()
-    val stride = pillW + pillGap
-    val count = MarqueeGradients.size
-    val cycle = stride * count
-
-    val totalH = pillH * 2f + rowGap
-    val topRowY = (size.height - totalH) * 0.5f
-    val bottomRowY = topRowY + pillH + rowGap
-
-    fun drawRow(y: Float, offsetPx: Float, colorShift: Int) {
-      val normOffset = ((offsetPx % cycle) + cycle) % cycle
-      var x = normOffset - cycle
-      var idx = 0
+      val totalH = pillH * 2f + rowGap
+      val topRowY = (size.height - totalH) * 0.5f
+      val bottomRowY = topRowY + pillH + rowGap
+      val pillSize = Size(pillW, pillH)
       val radius = CornerRadius(pillH * 0.5f, pillH * 0.5f)
-      while (x < size.width + stride) {
-        if (x + pillW > -stride) {
-          val (startCol, endCol) = MarqueeGradients[(idx + colorShift) % count]
-          drawRoundRect(
-            brush = Brush.horizontalGradient(
-              colors = listOf(startCol, endCol),
-              startX = x,
-              endX = x + pillW,
-            ),
-            topLeft = Offset(x, y),
-            size = Size(pillW, pillH),
-            cornerRadius = radius,
-          )
-        }
-        x += stride
-        idx++
+      val pillBrushes = Array(count) { i ->
+        val (startCol, endCol) = MarqueeGradients[i]
+        Brush.horizontalGradient(
+          colors = listOf(startCol, endCol),
+          startX = 0f,
+          endX = pillW,
+        )
       }
-    }
 
-    drawRow(y = topRowY, offsetPx = -phaseA * cycle, colorShift = 0)
-    drawRow(y = bottomRowY, offsetPx = phaseB * cycle, colorShift = 3)
-  }
+      onDrawBehind {
+        val phaseA = if (reduceMotion) 0.12f else shiftAState.value
+        val phaseB = if (reduceMotion) 0.35f else shiftBState.value
+
+        fun drawRow(y: Float, offsetPx: Float, colorShift: Int) {
+          val normOffset = ((offsetPx % cycle) + cycle) % cycle
+          var x = normOffset - cycle
+          var idx = 0
+          while (x < size.width + stride) {
+            if (x + pillW > -stride) {
+              val brush = pillBrushes[(idx + colorShift) % count]
+              translate(left = x, top = y) {
+                drawRoundRect(
+                  brush = brush,
+                  topLeft = Offset.Zero,
+                  size = pillSize,
+                  cornerRadius = radius,
+                )
+              }
+            }
+            x += stride
+            idx++
+          }
+        }
+
+        drawRow(y = topRowY, offsetPx = -phaseA * cycle, colorShift = 0)
+        drawRow(y = bottomRowY, offsetPx = phaseB * cycle, colorShift = 3)
+      }
+    },
+  )
 }
 
 @Composable
@@ -430,6 +446,7 @@ private fun CardDetailShowcase() {
     val wallpaperOuterCorner = 42.dp
     LiuliBackdropHost(
       backdrop = wallpaperBackdrop,
+      staticContentKey = "cardWallpaper",
       modifier = Modifier
         .fillMaxWidth()
         .height(376.dp)

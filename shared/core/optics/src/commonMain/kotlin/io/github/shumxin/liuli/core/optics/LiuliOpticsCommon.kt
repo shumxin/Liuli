@@ -254,6 +254,28 @@ expect fun Modifier.liuliSweepEffect(
 ): Modifier
 
 /**
+ * Computes the adaptive Skia CPU-raster crop scale for blurred/clear glass surfaces based on
+ * active [blurPx], cropped area, and [inputScale] (`LiuliPerformanceMode.inputScale`).
+ *
+ * Heavily blurred frosted glass (`blurPx >= 16px`, e.g. TopAppBar / NavBar) discards all
+ * high-frequency detail, so rasterizing at `~0.26x` cuts CPU separable-blur pixels by >85%
+ * compared to `0.75x` while preserving identical smooth frost under linear upsampling.
+ */
+internal fun resolveAdaptiveBackdropRasterScale(
+  blurPx: Float,
+  paddedAreaPx: Float,
+  inputScale: Float,
+): Float {
+  val base = inputScale.coerceIn(0.40f, 1.0f)
+  return when {
+    blurPx >= 16f -> (base * 0.26f).coerceIn(0.22f, 0.30f)
+    blurPx > 2f -> (base * 0.40f).coerceIn(0.30f, 0.44f)
+    paddedAreaPx > 180_000f -> (base * 0.65f).coerceIn(0.45f, 0.72f)
+    else -> base
+  }
+}
+
+/**
  * Applies a platform GPU Gaussian blur directly to a composable's own layer (e.g. popup/input morph blur).
  */
 expect fun Modifier.liuliLayerBlur(radiusPx: () -> Float): Modifier

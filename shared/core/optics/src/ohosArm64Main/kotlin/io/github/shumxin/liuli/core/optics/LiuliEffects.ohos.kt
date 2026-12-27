@@ -1,6 +1,7 @@
 package io.github.shumxin.liuli.core.optics
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -39,6 +40,7 @@ import org.jetbrains.skia.SamplingMode
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 actual fun Modifier.liuliSearchGlass(
   stateProvider: () -> LiuliSearchGlassState,
@@ -140,7 +142,7 @@ private class OhosSearchGlassNode(
     if (activeBackdrop() != null) offsetTracker.recordDrawnOffset(relativeOffset)
 
     val fallbackBg = if (params.isDark) Color(0xFF10131C) else Color(0xFFEEEEF0)
-    val contentShader = surfaceBox.rasterizeBackdropCrop(
+    val contentShader = surfaceBox.obtainBackdropCropShader(
       picture = sampleBackdrop?.platformBuffer?.picture,
       relativeOffset = relativeOffset,
       padX = padXPx,
@@ -148,39 +150,49 @@ private class OhosSearchGlassNode(
       paddedW = totalW,
       paddedH = totalH,
       blurRadiusPx = blurPx,
-      rasterScale = 0.5f,
+      rasterScale = resolveAdaptiveBackdropRasterScale(blurPx, totalW * totalH, params.performanceMode.inputScale),
       fallbackColor = fallbackBg,
     )
 
     val builder = RuntimeShaderBuilder(effect)
-    builder.uniform("contentSize", totalW, totalH)
-    builder.uniform("layerOffset", padXPx, padTopPx)
-    builder.uniform("bodyRect", g.bodyCx, g.bodyCy, g.bodyHx, g.bodyHy)
-    builder.uniform("bodyRadius", g.bodyRadius)
-    builder.uniform("restHeight", g.restHeightPx)
-    val count = g.droplets.size.coerceAtMost(4)
-    builder.uniform("dropCount", count)
-    for (i in 0 until 4) {
-      val d = g.droplets.getOrNull(i)
-      val name = "drop$i"
-      if (d != null) builder.uniform(name, d.cx, d.cy, d.radius, d.softness)
-      else builder.uniform(name, 99999f, 99999f, 0f, 0f)
+    val builtShader = try {
+      builder.uniform("contentSize", totalW, totalH)
+      builder.uniform("layerOffset", padXPx, padTopPx)
+      builder.uniform("bodyRect", g.bodyCx, g.bodyCy, g.bodyHx, g.bodyHy)
+      builder.uniform("bodyRadius", g.bodyRadius)
+      builder.uniform("restHeight", g.restHeightPx)
+      val count = g.droplets.size.coerceAtMost(4)
+      builder.uniform("dropCount", count)
+      for (i in 0 until 4) {
+        val d = g.droplets.getOrNull(i)
+        val name = "drop$i"
+        if (d != null) builder.uniform(name, d.cx, d.cy, d.radius, d.softness)
+        else builder.uniform(name, 99999f, 99999f, 0f, 0f)
+      }
+      builder.uniform("tintAlpha", g.tintAlpha.coerceIn(0f, 1f))
+      if (g.tintColor != Color.Unspecified) {
+        builder.uniform("tintColor", g.tintColor.red, g.tintColor.green, g.tintColor.blue, 1f)
+      } else {
+        builder.uniform("tintColor", 0f, 0f, 0f, 0f)
+      }
+      builder.uniform("isDark", if (params.isDark) 1f else 0f)
+      builder.child("content", contentShader)
+      builder.makeShader()
+    } finally {
+      builder.closeQuietly()
     }
-    builder.uniform("tintAlpha", g.tintAlpha.coerceIn(0f, 1f))
-    if (g.tintColor != Color.Unspecified) {
-      builder.uniform("tintColor", g.tintColor.red, g.tintColor.green, g.tintColor.blue, 1f)
-    } else {
-      builder.uniform("tintColor", 0f, 0f, 0f, 0f)
-    }
-    builder.uniform("isDark", if (params.isDark) 1f else 0f)
-    builder.child("content", contentShader)
 
-    val paint = Paint().apply { shader = builder.makeShader() }
+    val drawPaint = Paint().apply { shader = builtShader }
     val nc = drawContext.canvas.nativeCanvas
-    nc.save()
-    nc.translate(-padXPx, -padTopPx)
-    nc.drawRect(Rect.makeWH(totalW, totalH), paint)
-    nc.restore()
+    try {
+      nc.save()
+      nc.translate(-padXPx, -padTopPx)
+      nc.drawRect(Rect.makeWH(totalW, totalH), drawPaint)
+      nc.restore()
+    } finally {
+      drawPaint.closeQuietly()
+      builtShader.closeQuietly()
+    }
     return true
   }
 
@@ -299,7 +311,7 @@ private class OhosStretchGlassNode(
     if (activeBackdrop() != null) offsetTracker.recordDrawnOffset(relativeOffset)
 
     val fallbackBg = if (params.isDark) Color(0xFF10131C) else Color(0xFFF2F2F5)
-    val contentShader = surfaceBox.rasterizeBackdropCrop(
+    val contentShader = surfaceBox.obtainBackdropCropShader(
       picture = sampleBackdrop?.platformBuffer?.picture,
       relativeOffset = relativeOffset,
       padX = padPx,
@@ -307,33 +319,43 @@ private class OhosStretchGlassNode(
       paddedW = paddedW,
       paddedH = paddedH,
       blurRadiusPx = blurPx,
-      rasterScale = 0.5f,
+      rasterScale = resolveAdaptiveBackdropRasterScale(blurPx, paddedW * paddedH, params.performanceMode.inputScale),
       fallbackColor = fallbackBg,
     )
 
     val builder = RuntimeShaderBuilder(effect)
-    builder.uniform("contentSize", paddedW, paddedH)
-    builder.uniform("resolution", size.width, size.height)
-    builder.uniform("layerOffset", padPx, padPx)
-    builder.uniform("triggerRect", g.triggerCx, g.triggerCy, g.triggerHx, g.triggerHy)
-    builder.uniform("triggerRadius", g.triggerRadius)
-    builder.uniform("panelRect", g.panelCx, g.panelCy, g.panelHx, g.panelHy)
-    builder.uniform("panelRadius", g.panelRadius)
-    builder.uniform("neckSoftness", g.neckSoftness)
-    builder.uniform("neckWidth", g.neckWidth)
-    builder.uniform("panelActive", g.panelActive.coerceIn(0f, 2f))
-    builder.uniform("cardMix", g.cardMix.coerceIn(0f, 1f))
-    builder.uniform("isDark", if (params.isDark) 1f else 0f)
-    builder.uniform("shadowStrength", g.shadowStrength.coerceIn(0f, 1f))
-    builder.uniform("pressGlow", g.pressGlow.coerceIn(0f, 1f))
-    builder.child("content", contentShader)
+    val builtShader = try {
+      builder.uniform("contentSize", paddedW, paddedH)
+      builder.uniform("resolution", size.width, size.height)
+      builder.uniform("layerOffset", padPx, padPx)
+      builder.uniform("triggerRect", g.triggerCx, g.triggerCy, g.triggerHx, g.triggerHy)
+      builder.uniform("triggerRadius", g.triggerRadius)
+      builder.uniform("panelRect", g.panelCx, g.panelCy, g.panelHx, g.panelHy)
+      builder.uniform("panelRadius", g.panelRadius)
+      builder.uniform("neckSoftness", g.neckSoftness)
+      builder.uniform("neckWidth", g.neckWidth)
+      builder.uniform("panelActive", g.panelActive.coerceIn(0f, 2f))
+      builder.uniform("cardMix", g.cardMix.coerceIn(0f, 1f))
+      builder.uniform("isDark", if (params.isDark) 1f else 0f)
+      builder.uniform("shadowStrength", g.shadowStrength.coerceIn(0f, 1f))
+      builder.uniform("pressGlow", g.pressGlow.coerceIn(0f, 1f))
+      builder.child("content", contentShader)
+      builder.makeShader()
+    } finally {
+      builder.closeQuietly()
+    }
 
-    val paint = Paint().apply { shader = builder.makeShader() }
+    val drawPaint = Paint().apply { shader = builtShader }
     val nc = drawContext.canvas.nativeCanvas
-    nc.save()
-    nc.translate(-padPx, -padPx)
-    nc.drawRect(Rect.makeWH(paddedW, paddedH), paint)
-    nc.restore()
+    try {
+      nc.save()
+      nc.translate(-padPx, -padPx)
+      nc.drawRect(Rect.makeWH(paddedW, paddedH), drawPaint)
+      nc.restore()
+    } finally {
+      drawPaint.closeQuietly()
+      builtShader.closeQuietly()
+    }
     return true
   }
 
@@ -360,6 +382,47 @@ private class OhosStretchGlassNode(
   }
 }
 
+private inline fun ContentDrawScope.drawReusableContentEffect(
+  effect: org.jetbrains.skia.RuntimeEffect,
+  w: Float,
+  h: Float,
+  surfBox: OhosReusableSurface,
+  populate: (RuntimeShaderBuilder) -> Unit,
+) {
+  val surf = surfBox.obtain(w.toInt(), h.toInt())
+  val sc = surf.canvas
+  sc.clear(0x00000000)
+  val prev = drawContext.canvas
+  drawContext.canvas = sc.asComposeCanvas()
+  try {
+    drawContent()
+  } finally {
+    drawContext.canvas = prev
+  }
+  val snap = surf.makeImageSnapshot()
+  val contentShader = try {
+    snap.makeShader(FilterTileMode.CLAMP, FilterTileMode.CLAMP, SamplingMode.LINEAR, null)
+  } finally {
+    snap.closeQuietly()
+  }
+  val builder = RuntimeShaderBuilder(effect)
+  val builtShader = try {
+    populate(builder)
+    builder.child("content", contentShader)
+    builder.makeShader()
+  } finally {
+    builder.closeQuietly()
+    contentShader.closeQuietly()
+  }
+  val drawPaint = Paint().apply { shader = builtShader }
+  try {
+    drawContext.canvas.nativeCanvas.drawRect(Rect.makeWH(w, h), drawPaint)
+  } finally {
+    drawPaint.closeQuietly()
+    builtShader.closeQuietly()
+  }
+}
+
 actual fun Modifier.liuliTabsLensEffect(
   enabled: Boolean,
   lensCenterX: () -> Float,
@@ -378,6 +441,9 @@ actual fun Modifier.liuliTabsLensEffect(
   shadowScale: Float,
 ): Modifier = composed {
   val surfBox = remember { OhosReusableSurface() }
+  DisposableEffect(surfBox) {
+    onDispose { surfBox.clear() }
+  }
   drawWithContent {
     val eff = OhosSkslRegistry.tabsLensEffect
     val str = strength()
@@ -387,36 +453,21 @@ actual fun Modifier.liuliTabsLensEffect(
       drawContent()
       return@drawWithContent
     }
-    val surf = surfBox.obtain(w.toInt(), h.toInt())
-    val sc = surf.canvas
-    sc.clear(0x00000000)
-    val prev = drawContext.canvas
-    drawContext.canvas = sc.asComposeCanvas()
-    try {
-      drawContent()
-    } finally {
-      drawContext.canvas = prev
+    drawReusableContentEffect(eff, w, h, surfBox) { builder ->
+      builder.uniform("resolution", w, h)
+      builder.uniform("lensCenter", lensCenterX(), lensCenterY())
+      builder.uniform("lensHalfSize", lensHalfWidth(), lensHalfHeight())
+      builder.uniform("lensRadius", lensRadius())
+      builder.uniform("pressProgress", pressProgress().coerceIn(0f, 1f))
+      builder.uniform("strength", str.coerceIn(0f, 1f))
+      builder.uniform("highlightColor", highlightColor.red, highlightColor.green, highlightColor.blue, highlightColor.alpha)
+      builder.uniform("isDark", if (isDark) 1f else 0f)
+      builder.uniform("landingGlow", landingGlow().coerceIn(0f, 1f))
+      builder.uniform("magnify", magnify.coerceIn(0f, 0.25f))
+      builder.uniform("transparentLens", if (transparentLens) 1f else 0f)
+      builder.uniform("bendScale", bendScale.coerceIn(0f, 1.5f))
+      builder.uniform("shadowScale", shadowScale.coerceIn(0f, 1.5f))
     }
-    val contentShader = surf.makeImageSnapshot().makeShader(FilterTileMode.CLAMP, FilterTileMode.CLAMP, SamplingMode.LINEAR, null)
-
-    val builder = RuntimeShaderBuilder(eff)
-    builder.uniform("resolution", w, h)
-    builder.uniform("lensCenter", lensCenterX(), lensCenterY())
-    builder.uniform("lensHalfSize", lensHalfWidth(), lensHalfHeight())
-    builder.uniform("lensRadius", lensRadius())
-    builder.uniform("pressProgress", pressProgress().coerceIn(0f, 1f))
-    builder.uniform("strength", str.coerceIn(0f, 1f))
-    builder.uniform("highlightColor", highlightColor.red, highlightColor.green, highlightColor.blue, highlightColor.alpha)
-    builder.uniform("isDark", if (isDark) 1f else 0f)
-    builder.uniform("landingGlow", landingGlow().coerceIn(0f, 1f))
-    builder.uniform("magnify", magnify.coerceIn(0f, 0.25f))
-    builder.uniform("transparentLens", if (transparentLens) 1f else 0f)
-    builder.uniform("bendScale", bendScale.coerceIn(0f, 1.5f))
-    builder.uniform("shadowScale", shadowScale.coerceIn(0f, 1.5f))
-    builder.child("content", contentShader)
-
-    val paint = Paint().apply { shader = builder.makeShader() }
-    drawContext.canvas.nativeCanvas.drawRect(Rect.makeWH(w, h), paint)
   }
 }
 
@@ -429,6 +480,9 @@ actual fun Modifier.liuliBadgeGlassEffect(
   isDark: Boolean,
 ): Modifier = composed {
   val surfBox = remember { OhosReusableSurface() }
+  DisposableEffect(surfBox) {
+    onDispose { surfBox.clear() }
+  }
   drawWithContent {
     val eff = OhosSkslRegistry.badgeGlassEffect
     val w = size.width
@@ -439,27 +493,12 @@ actual fun Modifier.liuliBadgeGlassEffect(
       drawContent()
       return@drawWithContent
     }
-    val surf = surfBox.obtain(w.toInt(), h.toInt())
-    val sc = surf.canvas
-    sc.clear(0x00000000)
-    val prev = drawContext.canvas
-    drawContext.canvas = sc.asComposeCanvas()
-    try {
-      drawContent()
-    } finally {
-      drawContext.canvas = prev
+    drawReusableContentEffect(eff, w, h, surfBox) { builder ->
+      builder.uniform("resolution", w, h)
+      builder.uniform("badgeCenter", badgeCenterX(), badgeCenterY())
+      builder.uniform("badgeHalfSize", hw, hh)
+      builder.uniform("isDark", if (isDark) 1f else 0f)
     }
-    val contentShader = surf.makeImageSnapshot().makeShader(FilterTileMode.CLAMP, FilterTileMode.CLAMP, SamplingMode.LINEAR, null)
-
-    val builder = RuntimeShaderBuilder(eff)
-    builder.uniform("resolution", w, h)
-    builder.uniform("badgeCenter", badgeCenterX(), badgeCenterY())
-    builder.uniform("badgeHalfSize", hw, hh)
-    builder.uniform("isDark", if (isDark) 1f else 0f)
-    builder.child("content", contentShader)
-
-    val paint = Paint().apply { shader = builder.makeShader() }
-    drawContext.canvas.nativeCanvas.drawRect(Rect.makeWH(w, h), paint)
   }
 }
 
@@ -473,6 +512,9 @@ actual fun Modifier.liuliCheckboxCapEffect(
   isDark: Boolean,
 ): Modifier = composed {
   val surfBox = remember { OhosReusableSurface() }
+  DisposableEffect(surfBox) {
+    onDispose { surfBox.clear() }
+  }
   drawWithContent {
     val eff = OhosSkslRegistry.checkboxCapEffect
     val w = size.width
@@ -482,29 +524,14 @@ actual fun Modifier.liuliCheckboxCapEffect(
       drawContent()
       return@drawWithContent
     }
-    val surf = surfBox.obtain(w.toInt(), h.toInt())
-    val sc = surf.canvas
-    sc.clear(0x00000000)
-    val prev = drawContext.canvas
-    drawContext.canvas = sc.asComposeCanvas()
-    try {
-      drawContent()
-    } finally {
-      drawContext.canvas = prev
+    drawReusableContentEffect(eff, w, h, surfBox) { builder ->
+      builder.uniform("resolution", w, h)
+      builder.uniform("capCenter", capCenterX(), capCenterY())
+      builder.uniform("capHalf", ch)
+      builder.uniform("capRadius", capRadius())
+      builder.uniform("pressProgress", pressProgress().coerceIn(0f, 1f))
+      builder.uniform("isDark", if (isDark) 1f else 0f)
     }
-    val contentShader = surf.makeImageSnapshot().makeShader(FilterTileMode.CLAMP, FilterTileMode.CLAMP, SamplingMode.LINEAR, null)
-
-    val builder = RuntimeShaderBuilder(eff)
-    builder.uniform("resolution", w, h)
-    builder.uniform("capCenter", capCenterX(), capCenterY())
-    builder.uniform("capHalf", ch)
-    builder.uniform("capRadius", capRadius())
-    builder.uniform("pressProgress", pressProgress().coerceIn(0f, 1f))
-    builder.uniform("isDark", if (isDark) 1f else 0f)
-    builder.child("content", contentShader)
-
-    val paint = Paint().apply { shader = builder.makeShader() }
-    drawContext.canvas.nativeCanvas.drawRect(Rect.makeWH(w, h), paint)
   }
 }
 
@@ -512,6 +539,9 @@ actual fun Modifier.liuliSweepEffect(
   paramsProvider: (widthPx: Float, heightPx: Float) -> LiuliSweepShaderParams?,
 ): Modifier = composed {
   val surfBox = remember { OhosReusableSurface() }
+  DisposableEffect(surfBox) {
+    onDispose { surfBox.clear() }
+  }
   drawWithContent {
     val eff = OhosSkslRegistry.sweepWaveEffect
     val w = size.width
@@ -521,61 +551,61 @@ actual fun Modifier.liuliSweepEffect(
       drawContent()
       return@drawWithContent
     }
-    val surf = surfBox.obtain(w.toInt(), h.toInt())
-    val sc = surf.canvas
-    sc.clear(0x00000000)
-    val prev = drawContext.canvas
-    drawContext.canvas = sc.asComposeCanvas()
-    try {
-      drawContent()
-    } finally {
-      drawContext.canvas = prev
+    drawReusableContentEffect(eff, w, h, surfBox) { builder ->
+      builder.uniform("uSizePx", p.widthPx, p.heightPx)
+      builder.uniform("uSizePt", p.widthPt.coerceAtLeast(1f), p.heightPt.coerceAtLeast(1f))
+      builder.uniform("uFlip", if (p.flipX) 1f else 0f, if (p.flipY) 1f else 0f)
+      builder.uniform("uFront0", p.ox, p.oy, p.spine, p.radius)
+      builder.uniform("uFront1", p.squash, p.time, p.energy, p.swell)
+      builder.uniform("uFront2", p.gravity, p.glow, p.clearRadius, p.rim)
+      builder.uniform("uFront3", p.tilt, if (p.isRing) 1f else 0f, p.hold, p.hairClearRadius)
+      builder.uniform("uLens", p.amplitude, p.lensWidth, p.aberration, p.blur)
+      builder.uniform("uBlur", p.blurAhead, p.blurBehind, p.lead, p.tail)
+      builder.uniform("uBand", p.strength, p.rimWidth, p.rimSoftness, p.cornerRadius)
+      builder.uniform("uRim", p.rimUnevenness, p.rimPulse, p.hairlineWidth, p.hairlineOpacity)
+      builder.uniform("uFlags", p.hairlineWhite, if (p.isLightSurface) 1f else 0f)
+      val pal = p.paletteOklab
+      builder.uniform("uPal0", pal[0], pal[1], pal[2])
+      builder.uniform("uPal1", pal[3], pal[4], pal[5])
+      builder.uniform("uPal2", pal[6], pal[7], pal[8])
+      builder.uniform("uPal3", pal[9], pal[10], pal[11])
+      builder.uniform("uPal4", pal[12], pal[13], pal[14])
+      builder.uniform("uPal5", pal[15], pal[16], pal[17])
+      builder.uniform("uPal6", pal[18], pal[19], pal[20])
+      builder.uniform("uAhead", p.aheadOklab[0], p.aheadOklab[1], p.aheadOklab[2])
+      builder.uniform("uBehind", p.behindOklab[0], p.behindOklab[1], p.behindOklab[2])
+      val l = p.rimLumps
+      builder.uniform("uLump0", l[0], l[1], l[2])
+      builder.uniform("uLump1", l[3], l[4], l[5])
+      builder.uniform("uLump2", l[6], l[7], l[8])
+      builder.uniform("uLump3", l[9], l[10], l[11])
+      builder.uniform("uLump4", l[12], l[13], l[14])
+      builder.uniform("uLump5", l[15], l[16], l[17])
+      builder.uniform("uLump6", l[18], l[19], l[20])
     }
-    val contentShader = surf.makeImageSnapshot().makeShader(FilterTileMode.CLAMP, FilterTileMode.CLAMP, SamplingMode.LINEAR, null)
-
-    val builder = RuntimeShaderBuilder(eff)
-    builder.uniform("uSizePx", p.widthPx, p.heightPx)
-    builder.uniform("uSizePt", p.widthPt.coerceAtLeast(1f), p.heightPt.coerceAtLeast(1f))
-    builder.uniform("uFlip", if (p.flipX) 1f else 0f, if (p.flipY) 1f else 0f)
-    builder.uniform("uFront0", p.ox, p.oy, p.spine, p.radius)
-    builder.uniform("uFront1", p.squash, p.time, p.energy, p.swell)
-    builder.uniform("uFront2", p.gravity, p.glow, p.clearRadius, p.rim)
-    builder.uniform("uFront3", p.tilt, if (p.isRing) 1f else 0f, p.hold, p.hairClearRadius)
-    builder.uniform("uLens", p.amplitude, p.lensWidth, p.aberration, p.blur)
-    builder.uniform("uBlur", p.blurAhead, p.blurBehind, p.lead, p.tail)
-    builder.uniform("uBand", p.strength, p.rimWidth, p.rimSoftness, p.cornerRadius)
-    builder.uniform("uRim", p.rimUnevenness, p.rimPulse, p.hairlineWidth, p.hairlineOpacity)
-    builder.uniform("uFlags", p.hairlineWhite, if (p.isLightSurface) 1f else 0f)
-    val pal = p.paletteOklab
-    builder.uniform("uPal0", pal[0], pal[1], pal[2])
-    builder.uniform("uPal1", pal[3], pal[4], pal[5])
-    builder.uniform("uPal2", pal[6], pal[7], pal[8])
-    builder.uniform("uPal3", pal[9], pal[10], pal[11])
-    builder.uniform("uPal4", pal[12], pal[13], pal[14])
-    builder.uniform("uPal5", pal[15], pal[16], pal[17])
-    builder.uniform("uPal6", pal[18], pal[19], pal[20])
-    builder.uniform("uAhead", p.aheadOklab[0], p.aheadOklab[1], p.aheadOklab[2])
-    builder.uniform("uBehind", p.behindOklab[0], p.behindOklab[1], p.behindOklab[2])
-    val l = p.rimLumps
-    builder.uniform("uLump0", l[0], l[1], l[2])
-    builder.uniform("uLump1", l[3], l[4], l[5])
-    builder.uniform("uLump2", l[6], l[7], l[8])
-    builder.uniform("uLump3", l[9], l[10], l[11])
-    builder.uniform("uLump4", l[12], l[13], l[14])
-    builder.uniform("uLump5", l[15], l[16], l[17])
-    builder.uniform("uLump6", l[18], l[19], l[20])
-    builder.child("content", contentShader)
-
-    val paint = Paint().apply { shader = builder.makeShader() }
-    drawContext.canvas.nativeCanvas.drawRect(Rect.makeWH(w, h), paint)
   }
 }
 
-actual fun Modifier.liuliLayerBlur(radiusPx: () -> Float): Modifier = this.graphicsLayer {
-  val r = radiusPx()
-  renderEffect = if (r > 0.5f) {
-    ImageFilter.makeBlur(r, r, FilterTileMode.CLAMP).asComposeRenderEffect()
-  } else {
-    null
+actual fun Modifier.liuliLayerBlur(radiusPx: () -> Float): Modifier = composed {
+  val cache = remember {
+    object {
+      var lastBucket: Int = -1
+      var lastEffect: androidx.compose.ui.graphics.RenderEffect? = null
+    }
+  }
+  this.graphicsLayer {
+    val r = radiusPx()
+    if (r > 0.5f) {
+      val bucket = (r * 4f).roundToInt()
+      if (cache.lastBucket != bucket || cache.lastEffect == null) {
+        cache.lastBucket = bucket
+        cache.lastEffect = ImageFilter.makeBlur(r, r, FilterTileMode.CLAMP).asComposeRenderEffect()
+      }
+      renderEffect = cache.lastEffect
+    } else {
+      cache.lastBucket = -1
+      cache.lastEffect = null
+      renderEffect = null
+    }
   }
 }

@@ -462,33 +462,41 @@ private fun ActionSpinnerIcon(
   reduceMotion: Boolean,
 ) {
   val transition = rememberInfiniteTransition(label = "actionSpinner")
-  val rotation by transition.animateFloat(
-    initialValue = 0f,
-    targetValue = 360f,
-    animationSpec = infiniteRepeatable(
-      animation = tween(durationMillis = 800, easing = LinearEasing),
-      repeatMode = RepeatMode.Restart,
-    ),
-    label = "spinnerRotation",
-  )
-  val breatheAlpha by transition.animateFloat(
-    initialValue = 1f,
-    targetValue = 0.35f,
-    animationSpec = infiniteRepeatable(
-      animation = tween(durationMillis = 800, easing = LinearEasing),
-      repeatMode = RepeatMode.Reverse,
-    ),
-    label = "spinnerBreathe",
-  )
+  val rotationState = if (!reduceMotion) {
+    transition.animateFloat(
+      initialValue = 0f,
+      targetValue = 360f,
+      animationSpec = infiniteRepeatable(
+        animation = tween(durationMillis = 800, easing = LinearEasing),
+        repeatMode = RepeatMode.Restart,
+      ),
+      label = "spinnerRotation",
+    )
+  } else {
+    null
+  }
+  val breatheAlphaState = if (reduceMotion) {
+    transition.animateFloat(
+      initialValue = 1f,
+      targetValue = 0.35f,
+      animationSpec = infiniteRepeatable(
+        animation = tween(durationMillis = 800, easing = LinearEasing),
+        repeatMode = RepeatMode.Reverse,
+      ),
+      label = "spinnerBreathe",
+    )
+  } else {
+    null
+  }
 
   Canvas(
     modifier = Modifier
       .size(size)
       .graphicsLayer {
         if (reduceMotion) {
-          alpha = breatheAlpha
+          alpha = breatheAlphaState?.value ?: 1f
         } else {
-          rotationZ = rotation
+          rotationZ = rotationState?.value ?: 0f
         }
       },
   ) {

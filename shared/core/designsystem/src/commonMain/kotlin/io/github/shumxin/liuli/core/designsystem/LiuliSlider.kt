@@ -294,11 +294,6 @@ fun LiuliSlider(
     }
   }
 
-  val tick = frameTick
-  val pc = pressSpring.value.coerceIn(0f, 1f)
-  val pRaw = pressSpring.value.coerceIn(-0.10f, 1.08f)
-  val displayFraction = valueSpring.value.coerceIn(0f, 1f)
-
   // The held-lens swell & end overhang are rendered by the AGSL lens, which only runs on the
   // FullAgsl tier; every other tier (pre-API 33, ReduceTransparency, Minimal) keeps the resting
   // thumb geometry so a solid fallback pill never engulfs the track or pokes past its ends.
@@ -313,37 +308,9 @@ fun LiuliSlider(
   val restHPx = with(density) { size.restThumbHeight.toPx() }
   val rawHeldWPx = with(density) { size.heldLensWidth.toPx() } * clampedLensScale
   val rawHeldHPx = with(density) { size.heldLensHeight.toPx() } * clampedLensScale
-  // Prevent ultra-large sizes on narrow mobile containers from engulfing over half the track
-  val fitCap = if (trackWidthPx > 1f && rawHeldWPx > trackWidthPx * 0.44f) {
-    (trackWidthPx * 0.44f / rawHeldWPx).coerceIn(0.60f, 1f)
-  } else {
-    1f
-  }
-  val heldWPx = rawHeldWPx * fitCap
-  val heldHPx = rawHeldHPx * fitCap
-
-  val lensWPx = if (lensCapable) restWPx + (heldWPx - restWPx) * pRaw else restWPx
-  val lensHPx = if (lensCapable) restHPx + (heldHPx - restHPx) * pRaw else restHPx
-  val curW = lensWPx * (1f + abs(velocityStretch))
-  val curH = lensHPx * (1f - abs(velocityStretch) * 0.45f)
-  val halfW = max(curW * 0.5f, 4f)
-  val halfH = max(curH * 0.5f, 4f)
 
   val areaHeightDp = (size.restThumbHeight + 10.dp).coerceAtLeast(30.dp)
   val areaHPx = with(density) { areaHeightDp.toPx() }
-
-  // Exact RangeSlider.tsx inset: uses live swollen halfW so left/right overhang is symmetric
-  // and gentle; non-lens tiers stay flush with the track ends for the whole drag.
-  val insetPx = if (lensCapable) {
-    resolveSliderInsetPx(lensHalfWidthPx = halfW, pressProgress = pc)
-  } else {
-    halfW
-  }
-  val clampedCenterX = if (trackWidthPx > insetPx * 2f) {
-    (displayFraction * trackWidthPx).coerceIn(insetPx, trackWidthPx - insetPx)
-  } else {
-    trackWidthPx * 0.5f
-  }
 
   // Dynamic render-effect bleed room scaled to the active lens size so shadow & swollen rim never clip
   val padXDp = (size.heldLensWidth * 0.58f).coerceAtLeast(24.dp)
@@ -354,9 +321,65 @@ fun LiuliSlider(
   val padBottomPx = with(density) { padBottomDp.roundToPx() }
 
   var paddedSize by remember { mutableStateOf(IntSize.Zero) }
-  val effectiveClarity = max(pc, 1f - clampedRestFrost)
-  val useAgslLens = (effectiveClarity > 0.02f || !simIdle) && lensCapable
-  val lensEnabled = useAgslLens && paddedSize.width > 0 && paddedSize.height > 0 && tick >= 0
+  // At rest (`simIdle == true`), `pressSpring` is settled at 0 so `(clampedRestFrost < 0.98f || !simIdle)`
+  // is equivalent to `(max(pc, 1 - clampedRestFrost) > 0.02f || !simIdle)` without reading `frameTick`
+  // during composition.
+  val useAgslLens = (clampedRestFrost < 0.98f || !simIdle) && lensCapable
+  val lensEnabled = useAgslLens && paddedSize.width > 0 && paddedSize.height > 0
+
+  fun fitScale(): Float {
+    val tw = trackWidthPx
+    return if (tw > 1f && rawHeldWPx > tw * 0.44f) {
+      (tw * 0.44f / rawHeldWPx).coerceIn(0.60f, 1f)
+    } else {
+      1f
+    }
+  }
+
+  fun computeHalfW(pRaw: Float, stretch: Float): Float {
+    val heldW = rawHeldWPx * fitScale()
+    val lensW = if (lensCapable) restWPx + (heldW - restWPx) * pRaw else restWPx
+    return max(lensW * (1f + abs(stretch)) * 0.5f, 4f)
+  }
+
+  fun computeHalfH(pRaw: Float, stretch: Float): Float {
+    val heldH = rawHeldHPx * fitScale()
+    val lensH = if (lensCapable) restHPx + (heldH - restHPx) * pRaw else restHPx
+    return max(lensH * (1f - abs(stretch) * 0.45f) * 0.5f, 4f)
+  }
+
+  fun computeClampedCenterX(frac: Float, halfW: Float, pc: Float): Float {
+    val tw = trackWidthPx
+    val insetPx = if (lensCapable) {
+      resolveSliderInsetPx(lensHalfWidthPx = halfW, pressProgress = pc)
+    } else {
+      halfW
+    }
+    return if (tw > insetPx * 2f) {
+      (frac * tw).coerceIn(insetPx, tw - insetPx)
+    } else {
+      tw * 0.5f
+    }
+  }
+
+  fun readPc(): Float {
+    frameTick
+    return pressSpring.value.coerceIn(0f, 1f)
+  }
+
+  fun readPRaw(): Float {
+    frameTick
+    return pressSpring.value.coerceIn(-0.10f, 1.08f)
+  }
+
+  fun readDisplayFraction(): Float {
+    frameTick
+    return valueSpring.value.coerceIn(0f, 1f)
+  }
+
+  fun readHalfW(): Float = computeHalfW(readPRaw(), velocityStretch)
+  fun readHalfH(): Float = computeHalfH(readPRaw(), velocityStretch)
+  fun readClampedCenterX(): Float = computeClampedCenterX(readDisplayFraction(), readHalfW(), readPc())
 
   val iconInk = colors.inkSecondary
 
@@ -440,12 +463,12 @@ fun LiuliSlider(
               .onSizeChanged { paddedSize = it }
               .liuliTabsLensEffect(
                 enabled = lensEnabled,
-                lensCenterX = { padXPx + clampedCenterX },
+                lensCenterX = { padXPx + readClampedCenterX() },
                 lensCenterY = { padTopPx + areaHPx * 0.5f },
-                lensHalfWidth = { halfW },
-                lensHalfHeight = { halfH },
-                lensRadius = { min(halfW, halfH) },
-                pressProgress = { effectiveClarity },
+                lensHalfWidth = { readHalfW() },
+                lensHalfHeight = { readHalfH() },
+                lensRadius = { min(readHalfW(), readHalfH()) },
+                pressProgress = { max(readPc(), 1f - clampedRestFrost) },
                 strength = { 1f },
                 highlightColor = Color.White,
                 isDark = colors.isDark,
@@ -469,9 +492,13 @@ fun LiuliSlider(
                     isPressed = true
                     wakeSim()
 
-                    val grabDist = abs(down.position.x - clampedCenterX)
+                    val livePRaw = pressSpring.value.coerceIn(-0.10f, 1.08f)
+                    val livePc = pressSpring.value.coerceIn(0f, 1f)
+                    val liveHalfW = computeHalfW(livePRaw, velocityStretch)
+                    val liveCenterX = computeClampedCenterX(valueSpring.value.coerceIn(0f, 1f), liveHalfW, livePc)
+                    val grabDist = abs(down.position.x - liveCenterX)
                     var startFrac = currentFraction
-                    if (grabDist > halfW + 12f) {
+                    if (grabDist > liveHalfW + 12f) {
                       startFrac = (down.position.x / w).coerceIn(0f, 1f)
                       val snapped = quantizeSliderValue(
                         fraction = startFrac,
@@ -530,55 +557,59 @@ fun LiuliSlider(
                 },
               contentAlignment = Alignment.CenterStart,
             ) {
-              // Track + colored active fill + optional segmented tick dots
-              Box(
+              // Track + colored active fill + optional segmented tick dots drawn in a single Canvas
+              // so spring-driven drags trigger zero child layout re-measures or recompositions.
+              val activeTickColor = Color.White.copy(alpha = 0.88f)
+              val inactiveTickColor = if (colors.isDark) {
+                Color.White.copy(alpha = 0.34f)
+              } else {
+                Color.Black.copy(alpha = 0.24f)
+              }
+              Canvas(
                 modifier = Modifier
                   .fillMaxWidth()
                   .height(size.trackHeight)
-                  .background(colors.trackInactive, ContinuousRoundedCornerShape.Capsule)
-                  .clip(ContinuousRoundedCornerShape.Capsule),
+                  .clip(ContinuousRoundedCornerShape.Capsule)
+                  .background(colors.trackInactive),
               ) {
-                Box(
-                  modifier = Modifier
-                    .fillMaxWidth(displayFraction.coerceIn(0.0001f, 1f))
-                    .fillMaxHeight()
-                    .background(activeColor),
-                )
+                val frac = readDisplayFraction()
+                val h = this.size.height
+                val w = this.size.width
+                val fillW = (w * frac).coerceIn(0f, w)
+                if (fillW > 0.25f) {
+                  drawRect(
+                    color = activeColor,
+                    size = Size(fillW, h),
+                  )
+                }
 
-                if (tickIntervals > 0) {
-                  val activeTickColor = Color.White.copy(alpha = 0.88f)
-                  val inactiveTickColor = if (colors.isDark) {
-                    Color.White.copy(alpha = 0.34f)
-                  } else {
-                    Color.Black.copy(alpha = 0.24f)
-                  }
-                  Canvas(modifier = Modifier.fillMaxWidth().fillMaxHeight()) {
-                    val h = this.size.height
-                    val w = this.size.width
-                    if (w <= h) return@Canvas
-                    val tickRadius = (h * 0.24f).coerceIn(1.6.dp.toPx(), 3.5.dp.toPx())
-                    val edgePad = max(h * 0.5f, tickRadius * 2.2f)
-                    val usableW = (w - edgePad * 2f).coerceAtLeast(1f)
-                    val cy = h * 0.5f
-                    val fillEdgeX = displayFraction * w
-                    // At rest (opaque pill), hide dots sitting under the thumb so they never
-                    // peek awkwardly; while held (clear glass lens), keep dots visible so the
-                    // magnifying lens smoothly refracts them as it glides past!
-                    val lensClarity = if (lensEnabled) effectiveClarity else 0f
-                    for (i in 0..tickIntervals) {
-                      val frac = i.toFloat() / tickIntervals.toFloat()
-                      val cx = edgePad + usableW * frac
-                      val underThumb = abs(cx - clampedCenterX) < halfW + tickRadius * 0.5f
-                      val visibility = if (underThumb) lensClarity else 1f
-                      if (visibility > 0.02f) {
-                        val isFilled = cx <= fillEdgeX + 0.5f
-                        val baseColor = if (isFilled) activeTickColor else inactiveTickColor
-                        drawCircle(
-                          color = baseColor.copy(alpha = baseColor.alpha * visibility),
-                          radius = tickRadius,
-                          center = Offset(cx, cy),
-                        )
-                      }
+                if (tickIntervals > 0 && w > h) {
+                  val pc = readPc()
+                  val liveHalfW = readHalfW()
+                  val liveCenterX = computeClampedCenterX(frac, liveHalfW, pc)
+                  val liveClarity = max(pc, 1f - clampedRestFrost)
+                  val tickRadius = (h * 0.24f).coerceIn(1.6.dp.toPx(), 3.5.dp.toPx())
+                  val edgePad = max(h * 0.5f, tickRadius * 2.2f)
+                  val usableW = (w - edgePad * 2f).coerceAtLeast(1f)
+                  val cy = h * 0.5f
+                  val fillEdgeX = frac * w
+                  // At rest (opaque pill), hide dots sitting under the thumb so they never
+                  // peek awkwardly; while held (clear glass lens), keep dots visible so the
+                  // magnifying lens smoothly refracts them as it glides past!
+                  val lensClarity = if (lensEnabled) liveClarity else 0f
+                  for (i in 0..tickIntervals) {
+                    val tFrac = i.toFloat() / tickIntervals.toFloat()
+                    val cx = edgePad + usableW * tFrac
+                    val underThumb = abs(cx - liveCenterX) < liveHalfW + tickRadius * 0.5f
+                    val visibility = if (underThumb) lensClarity else 1f
+                    if (visibility > 0.02f) {
+                      val isFilled = cx <= fillEdgeX + 0.5f
+                      val baseColor = if (isFilled) activeTickColor else inactiveTickColor
+                      drawCircle(
+                        color = baseColor.copy(alpha = baseColor.alpha * visibility),
+                        radius = tickRadius,
+                        center = Offset(cx, cy),
+                      )
                     }
                   }
                 }
@@ -588,18 +619,25 @@ fun LiuliSlider(
               // cleanly on pure white cards; yields seamlessly to AGSL lens when open)
               if (!lensEnabled) {
                 val pillShape = ContinuousRoundedCornerShape.Capsule
-                val pillTopLeftX = (clampedCenterX - halfW).roundToInt()
-                val pillTopLeftY = (areaHPx * 0.5f - halfH).roundToInt()
                 Box(
                   modifier = Modifier
                     .align(Alignment.TopStart)
-                    .offset { IntOffset(x = pillTopLeftX, y = pillTopLeftY) }
-                    .size(
-                      width = with(density) { (halfW * 2f).toDp() },
-                      height = with(density) { (halfH * 2f).toDp() },
-                    )
+                    .offset {
+                      val liveCenterX = readClampedCenterX()
+                      IntOffset(
+                        x = (liveCenterX - restWPx * 0.5f).roundToInt(),
+                        y = (areaHPx * 0.5f - restHPx * 0.5f).roundToInt(),
+                      )
+                    }
+                    .size(width = size.restThumbWidth, height = size.restThumbHeight)
+                    .graphicsLayer {
+                      frameTick
+                      val s = abs(velocityStretch)
+                      scaleX = 1f + s
+                      scaleY = 1f - s * 0.45f
+                    }
                     .shadow(
-                      elevation = if (pc > 0.1f) 8.dp else 4.dp,
+                      elevation = 4.dp,
                       shape = pillShape,
                       ambientColor = Color.Black.copy(alpha = if (colors.isDark) 0.45f else 0.18f),
                       spotColor = Color.Black.copy(alpha = if (colors.isDark) 0.50f else 0.22f),

@@ -34,6 +34,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -423,7 +425,6 @@ fun LiuliSwitch(
     }
   }
 
-  val tick = frameTick
   val trackWPx = with(density) { size.trackWidth.toPx() }
   val trackHPx = with(density) { size.trackHeight.toPx() }
   val knobWPx = with(density) { size.knobWidth.toPx() }
@@ -433,10 +434,8 @@ fun LiuliSwitch(
   val activeKnobWPx = resolveSwitchLoadingKnobWidth(knobWPx, knobHPx, loadT)
   val travelPx = (trackWPx - activeKnobWPx - padPx * 2f).coerceAtLeast(1f)
   val restTravelPx = (trackWPx - knobWPx - padPx * 2f).coerceAtLeast(1f)
+  val knobCenterY = trackHPx * 0.5f
 
-  val pos = sim.posSpring.value.coerceIn(-0.08f, 1.08f)
-  val pc = sim.pressSpring.value.coerceIn(0f, 1f)
-  val pRaw = sim.pressSpring.value.coerceIn(-0.10f, 1.12f)
   // The press swell hands the knob off to the AGSL magnifying lens; the lens only runs on the
   // FullAgsl tier, so every other tier (pre-API 33, ReduceTransparency, Minimal) keeps the
   // resting crisp knob geometry while dragged.
@@ -446,12 +445,6 @@ fun LiuliSwitch(
     accessibility = LiuliTheme.accessibility,
     shaderCompileFailed = liuliShaderCompileFailed,
   ) == LiuliRenderTier.FullAgsl
-  val scale = if (lensCapable) 1f + (clampedLensScale - 1f) * pRaw else 1f
-
-  val curHalfW = max(activeKnobWPx * 0.5f * scale, 4f)
-  val curHalfH = max(knobHPx * 0.5f * scale, 4f)
-  val knobCenterX = padPx + activeKnobWPx * 0.5f + pos * travelPx
-  val knobCenterY = trackHPx * 0.5f
 
   // Dynamic render-effect bleed room matching Switch.tsx MARGIN (60 / 50 / 130 units) so the
   // swollen 1.55x-1.75x lens, crescent overhang, and drop shadow never clip at any size.
@@ -463,13 +456,33 @@ fun LiuliSwitch(
   val padBottomPx = with(density) { padBottomDp.roundToPx() }
 
   var paddedSize by remember { mutableStateOf(IntSize.Zero) }
-  val lensActive = (pc > 0.02f || !simIdle) &&
+  // At rest (`simIdle == true`), `pressSpring` is settled at 0 so `!simIdle` is equivalent to
+  // `(pc > 0.02f || !simIdle)` without reading `frameTick` in composition.
+  val lensActive = !simIdle &&
     lensCapable &&
     paddedSize.width > 0 &&
-    paddedSize.height > 0 &&
-    tick >= 0
+    paddedSize.height > 0
 
-  val trackColor = lerp(colors.trackInactive, activeColor, pos.coerceIn(0f, 1f))
+  fun readPos(): Float {
+    frameTick
+    return sim.posSpring.value.coerceIn(-0.08f, 1.08f)
+  }
+
+  fun readPc(): Float {
+    frameTick
+    return sim.pressSpring.value.coerceIn(0f, 1f)
+  }
+
+  fun readScale(): Float {
+    frameTick
+    val pRaw = sim.pressSpring.value.coerceIn(-0.10f, 1.12f)
+    return if (lensCapable) 1f + (clampedLensScale - 1f) * pRaw else 1f
+  }
+
+  fun readCurHalfW(): Float = max(activeKnobWPx * 0.5f * readScale(), 4f)
+  fun readCurHalfH(): Float = max(knobHPx * 0.5f * readScale(), 4f)
+  fun readKnobCenterX(): Float = padPx + activeKnobWPx * 0.5f + readPos() * travelPx
+
   val pillShape = ContinuousRoundedCornerShape.Capsule
   val loadingAccent = remember(activeColor, colors.isDark, checked) {
     if (checked) {
@@ -485,6 +498,37 @@ fun LiuliSwitch(
     loadingAccent.copy(alpha = 0.24f),
     loadT,
   )
+  val sweepBrushCache = remember {
+    object {
+      var lastSize = Size.Unspecified
+      var lastAccent = Color.Unspecified
+      var lastAlphaBucket = -1
+      var brush: Brush? = null
+      fun obtain(sz: Size, accent: Color, alpha: Float): Brush {
+        val bucket = (alpha * 100f).roundToInt()
+        val existing = brush
+        if (existing != null && lastSize == sz && lastAccent == accent && lastAlphaBucket == bucket) {
+          return existing
+        }
+        val center = Offset(sz.width * 0.5f, sz.height * 0.5f)
+        return Brush.sweepGradient(
+          colorStops = arrayOf(
+            0.00f to accent.copy(alpha = 0f),
+            0.16f to accent.copy(alpha = 0f),
+            0.56f to accent.copy(alpha = 0.38f * alpha),
+            0.86f to accent.copy(alpha = alpha),
+            1.00f to accent.copy(alpha = alpha),
+          ),
+          center = center,
+        ).also {
+          lastSize = sz
+          lastAccent = accent
+          lastAlphaBucket = bucket
+          brush = it
+        }
+      }
+    }
+  }
 
   val switchControl: @Composable () -> Unit = {
     Layout(
@@ -506,12 +550,12 @@ fun LiuliSwitch(
             .onSizeChanged { paddedSize = it }
             .liuliTabsLensEffect(
               enabled = lensActive,
-              lensCenterX = { padXPx + knobCenterX },
+              lensCenterX = { padXPx + readKnobCenterX() },
               lensCenterY = { padTopPx + knobCenterY },
-              lensHalfWidth = { curHalfW },
-              lensHalfHeight = { curHalfH },
-              lensRadius = { min(curHalfW, curHalfH) },
-              pressProgress = { pc },
+              lensHalfWidth = { readCurHalfW() },
+              lensHalfHeight = { readCurHalfH() },
+              lensRadius = { min(readCurHalfW(), readCurHalfH()) },
+              pressProgress = { readPc() },
               strength = { 1f },
               highlightColor = knobLoadingTint,
               isDark = colors.isDark,
@@ -598,27 +642,35 @@ fun LiuliSwitch(
                 }
               },
           ) {
-            // Capsule track
+            // Capsule track colored in draw phase so flipping/dragging causes zero recompositions
             Box(
               modifier = Modifier
                 .fillMaxSize()
-                .background(trackColor, pillShape),
+                .clip(pillShape)
+                .drawBehind {
+                  val p = readPos().coerceIn(0f, 1f)
+                  drawRect(lerp(colors.trackInactive, activeColor, p))
+                },
             )
 
             // Resting crisp white knob pill (yields to AGSL magnifying lens while open)
             if (!lensActive) {
-              val knobLeft = (knobCenterX - curHalfW).roundToInt()
-              val knobTop = (knobCenterY - curHalfH).roundToInt()
               Box(
                 modifier = Modifier
                   .align(Alignment.TopStart)
-                  .offset { IntOffset(x = knobLeft, y = knobTop) }
+                  .offset {
+                    val cx = readKnobCenterX()
+                    IntOffset(
+                      x = (cx - activeKnobWPx * 0.5f).roundToInt(),
+                      y = (knobCenterY - knobHPx * 0.5f).roundToInt(),
+                    )
+                  }
                   .size(
-                    width = with(density) { (curHalfW * 2f).toDp() },
-                    height = with(density) { (curHalfH * 2f).toDp() },
+                    width = with(density) { activeKnobWPx.toDp() },
+                    height = size.knobHeight,
                   )
                   .shadow(
-                    elevation = if (pc > 0.1f) 6.dp else 3.dp,
+                    elevation = 3.dp,
                     shape = pillShape,
                     ambientColor = Color.Black.copy(alpha = 0.22f),
                     spotColor = Color.Black.copy(alpha = 0.28f),
@@ -676,12 +728,16 @@ fun LiuliSwitch(
         val strokePx = (knobHPx * 0.095f).coerceAtLeast(with(density) { 1.6.dp.toPx() })
         val boxPx = spinnerDiameterPx + strokePx * 2f
         val boxDp = with(density) { boxPx.toDp() }
-        val spinnerLeft = (knobCenterX - boxPx * 0.5f).roundToInt()
         val spinnerTop = (knobCenterY - boxPx * 0.5f).roundToInt()
         Canvas(
           modifier = Modifier
             .align(Alignment.TopStart)
-            .offset { IntOffset(x = spinnerLeft, y = spinnerTop) }
+            .offset {
+              IntOffset(
+                x = (readKnobCenterX() - boxPx * 0.5f).roundToInt(),
+                y = spinnerTop,
+              )
+            }
             .size(boxDp),
         ) {
           val inset = strokePx * 0.5f
@@ -699,16 +755,7 @@ fun LiuliSwitch(
             style = Stroke(width = strokePx),
           )
 
-          val sweepBrush = Brush.sweepGradient(
-            colorStops = arrayOf(
-              0.00f to loadingAccent.copy(alpha = 0f),
-              0.16f to loadingAccent.copy(alpha = 0f),
-              0.56f to loadingAccent.copy(alpha = 0.38f * spinA),
-              0.86f to loadingAccent.copy(alpha = spinA),
-              1.00f to loadingAccent.copy(alpha = spinA),
-            ),
-            center = center,
-          )
+          val sweepBrush = sweepBrushCache.obtain(this.size, loadingAccent, spinA)
           rotate(degrees = spinnerRotation, pivot = center) {
             drawArc(
               brush = sweepBrush,

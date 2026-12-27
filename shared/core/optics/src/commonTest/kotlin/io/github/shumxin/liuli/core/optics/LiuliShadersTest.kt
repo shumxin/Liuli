@@ -113,4 +113,47 @@ class LiuliShadersTest {
     )
     assertTrue(rect is Outline.Rectangle)
   }
+
+  @Test
+  fun adaptiveBackdropRasterScale_downsamplesHeavyBlurWhilePreservingCrispClearGlass() {
+    // Heavy frosted glass (e.g. TopAppBar / NavBar at 20-28dp blur) downsamples cleanly for speed
+    val frostedScale = resolveAdaptiveBackdropRasterScale(
+      blurPx = 40f,
+      paddedAreaPx = 400_000f,
+      inputScale = 1.0f,
+    )
+    assertTrue(frostedScale in 0.22f..0.30f, "Expected strong blur downsample, got $frostedScale")
+
+    // Light frosted glass (e.g. LiuliCard at 3dp blur ~ 9px) stays crisp while saving >80% pixels
+    val lightBlurScale = resolveAdaptiveBackdropRasterScale(
+      blurPx = 9f,
+      paddedAreaPx = 220_000f,
+      inputScale = 1.0f,
+    )
+    assertTrue(lightBlurScale in 0.35f..0.45f, "Expected light blur moderate scale, got $lightBlurScale")
+
+    // Crisp unblurred clear glass (e.g. LiuliButton) stays near full resolution on normal sizes
+    val clearSmallScale = resolveAdaptiveBackdropRasterScale(
+      blurPx = 0f,
+      paddedAreaPx = 120_000f,
+      inputScale = 1.0f,
+    )
+    assertEquals(1.0f, clearSmallScale, 1e-4f)
+
+    // Very large unblurred surfaces cap rasterization area smoothly
+    val clearLargeScale = resolveAdaptiveBackdropRasterScale(
+      blurPx = 0f,
+      paddedAreaPx = 260_000f,
+      inputScale = 1.0f,
+    )
+    assertEquals(0.65f, clearLargeScale, 1e-4f)
+
+    // Respects Performance mode's lower inputScale ceiling
+    val perfScale = resolveAdaptiveBackdropRasterScale(
+      blurPx = 0f,
+      paddedAreaPx = 120_000f,
+      inputScale = 0.5f,
+    )
+    assertEquals(0.5f, perfScale, 1e-4f)
+  }
 }

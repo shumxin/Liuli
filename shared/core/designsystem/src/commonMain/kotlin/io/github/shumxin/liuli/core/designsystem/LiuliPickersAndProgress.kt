@@ -272,15 +272,15 @@ fun LiuliProgressBar(
     LiuliProgressDefaults.resolveTrackColor(colors.isDark)
   }
 
-  val animatedProgress by animateFloatAsState(
+  val animatedProgressState = animateFloatAsState(
     targetValue = (progress ?: 0f).coerceIn(0f, 1f),
     animationSpec = if (a11y.reduceMotion) snap() else spring(dampingRatio = 1f, stiffness = 340f),
     label = "liuliProgressFill",
   )
 
-  val indeterminatePhase = if (progress == null && !a11y.reduceMotion) {
+  val indeterminatePhaseState = if (progress == null && !a11y.reduceMotion) {
     val transition = rememberInfiniteTransition(label = "liuliProgressIndeterminate")
-    val p by transition.animateFloat(
+    transition.animateFloat(
       initialValue = 0f,
       targetValue = 1f,
       animationSpec = infiniteRepeatable(
@@ -289,14 +289,16 @@ fun LiuliProgressBar(
       ),
       label = "indeterminatePhase",
     )
-    p
   } else {
-    0.35f
+    null
   }
 
   val sheenTop = Color.White.copy(alpha = if (colors.isDark) 0.22f else 0.18f)
   val rimDark = Color.Black.copy(alpha = if (colors.isDark) 0.24f else 0.08f)
   val rimLight = Color.White.copy(alpha = if (colors.isDark) 0.10f else 0.45f)
+  val rimBrush = remember(rimDark, rimLight) {
+    Brush.verticalGradient(colors = listOf(rimDark, rimLight))
+  }
 
   Canvas(
     modifier = modifier
@@ -317,7 +319,7 @@ fun LiuliProgressBar(
     )
     // Subtle 0.5dp vertical inner depth stroke (darker top groove, lighter bottom lip)
     drawRoundRect(
-      brush = Brush.verticalGradient(colors = listOf(rimDark, rimLight)),
+      brush = rimBrush,
       size = size,
       cornerRadius = corner,
       style = Stroke(width = 0.5.dp.toPx()),
@@ -325,9 +327,9 @@ fun LiuliProgressBar(
 
     // 2. Pure solid fill + delicate vertical top specular sheen (crisp endpoint, zero white wash)
     val (startFrac, endFrac) = if (progress == null) {
-      LiuliProgressDefaults.indeterminateSpan(indeterminatePhase)
+      LiuliProgressDefaults.indeterminateSpan(indeterminatePhaseState?.value ?: 0.35f)
     } else {
-      0f to animatedProgress
+      0f to animatedProgressState.value
     }
     val spanFrac = (endFrac - startFrac).coerceIn(0f, 1f)
     if (spanFrac > 0.002f) {
@@ -496,11 +498,11 @@ private fun LiuliSpinnerGlyph(
   modifier: Modifier = Modifier,
 ) {
   val a11y = LiuliTheme.accessibility
-  val phase = if (a11y.reduceMotion) {
-    0.15f
+  val phaseState = if (a11y.reduceMotion) {
+    null
   } else {
     val transition = rememberInfiniteTransition(label = "liuliSpinner")
-    val animPhase by transition.animateFloat(
+    transition.animateFloat(
       initialValue = 0f,
       targetValue = 1f,
       animationSpec = infiniteRepeatable(
@@ -512,10 +514,21 @@ private fun LiuliSpinnerGlyph(
       ),
       label = "spinnerPhase",
     )
-    animPhase
+  }
+  val arcSweepBrush = remember(color) {
+    Brush.sweepGradient(
+      0.00f to Color.Transparent,
+      0.05f to color.copy(alpha = 0.05f),
+      0.55f to color.copy(alpha = 0.62f),
+      0.80f to color,
+      0.88f to color,
+      0.96f to Color.Transparent,
+      1.00f to Color.Transparent,
+    )
   }
 
   Canvas(modifier = modifier.size(size)) {
+    val phase = phaseState?.value ?: 0.15f
     val cx = this.size.width * 0.5f
     val cy = this.size.height * 0.5f
     val r = minOf(cx, cy)
@@ -564,15 +577,7 @@ private fun LiuliSpinnerGlyph(
         // keep 0°/360° strictly transparent so StrokeCap.Round never samples across the wrap seam.
         rotate(degrees = phase * 360f) {
           drawArc(
-            brush = Brush.sweepGradient(
-              0.00f to Color.Transparent,
-              0.05f to color.copy(alpha = 0.05f),
-              0.55f to color.copy(alpha = 0.62f),
-              0.80f to color,
-              0.88f to color,
-              0.96f to Color.Transparent,
-              1.00f to Color.Transparent,
-            ),
+            brush = arcSweepBrush,
             startAngle = 18f,
             sweepAngle = 270f,
             useCenter = false,

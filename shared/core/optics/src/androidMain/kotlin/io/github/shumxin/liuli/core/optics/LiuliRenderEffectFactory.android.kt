@@ -38,6 +38,15 @@ internal object AndroidLiuliRenderEffectFactory {
   @Volatile
   private var sharedSweepShader: Any? = null
 
+  @Volatile
+  private var sharedTabsLensShader: Any? = null
+
+  @Volatile
+  private var sharedBadgeGlassShader: Any? = null
+
+  @Volatile
+  private var sharedCheckboxCapShader: Any? = null
+
   private const val KAWASE_THRESHOLD_PX = 42f
 
   @RequiresApi(Build.VERSION_CODES.S)
@@ -379,6 +388,117 @@ internal object AndroidLiuliRenderEffectFactory {
         shader.setFloatUniform("uLump4", l[12], l[13], l[14])
         shader.setFloatUniform("uLump5", l[15], l[16], l[17])
         shader.setFloatUniform("uLump6", l[18], l[19], l[20])
+        AndroidRenderEffect.createRuntimeShaderEffect(shader, "content")
+      }.getOrNull()
+    }
+  }
+
+  @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+  fun buildTabsLensEffect(
+    widthPx: Float,
+    heightPx: Float,
+    lensCenterX: Float,
+    lensCenterY: Float,
+    lensHalfWidth: Float,
+    lensHalfHeight: Float,
+    lensRadius: Float,
+    pressProgress: Float,
+    strength: Float,
+    highlightColor: Color,
+    isDark: Boolean,
+    landingGlow: Float,
+    magnify: Float,
+    transparentLens: Boolean,
+    bendScale: Float,
+    shadowScale: Float,
+  ): AndroidRenderEffect? {
+    val shader = (sharedTabsLensShader as? RuntimeShader) ?: synchronized(lock) {
+      if (agslCompileFailed) return@synchronized null
+      (sharedTabsLensShader as? RuntimeShader) ?: runCatching {
+        RuntimeShader(LiuliShaders.LIULI_TABS_LENS_AGSL).also { sharedTabsLensShader = it }
+      }.onFailure { agslCompileFailed = true }.getOrNull()
+    } ?: return null
+
+    return synchronized(lock) {
+      runCatching {
+        shader.setFloatUniform("resolution", widthPx, heightPx)
+        shader.setFloatUniform("lensCenter", lensCenterX, lensCenterY)
+        shader.setFloatUniform("lensHalfSize", lensHalfWidth, lensHalfHeight)
+        shader.setFloatUniform("lensRadius", lensRadius)
+        shader.setFloatUniform("pressProgress", pressProgress.coerceIn(0f, 1f))
+        shader.setFloatUniform("strength", strength.coerceIn(0f, 1f))
+        shader.setFloatUniform(
+          "highlightColor",
+          highlightColor.red,
+          highlightColor.green,
+          highlightColor.blue,
+          highlightColor.alpha,
+        )
+        shader.setFloatUniform("isDark", if (isDark) 1f else 0f)
+        shader.setFloatUniform("landingGlow", landingGlow.coerceIn(0f, 1f))
+        shader.setFloatUniform("magnify", magnify.coerceIn(0f, 0.25f))
+        shader.setFloatUniform("transparentLens", if (transparentLens) 1f else 0f)
+        shader.setFloatUniform("bendScale", bendScale.coerceIn(0f, 1.5f))
+        shader.setFloatUniform("shadowScale", shadowScale.coerceIn(0f, 1.5f))
+        AndroidRenderEffect.createRuntimeShaderEffect(shader, "content")
+      }.getOrNull()
+    }
+  }
+
+  @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+  fun buildBadgeGlassEffect(
+    widthPx: Float,
+    heightPx: Float,
+    badgeCenterX: Float,
+    badgeCenterY: Float,
+    badgeHalfWidth: Float,
+    badgeHalfHeight: Float,
+    isDark: Boolean,
+  ): AndroidRenderEffect? {
+    val shader = (sharedBadgeGlassShader as? RuntimeShader) ?: synchronized(lock) {
+      if (agslCompileFailed) return@synchronized null
+      (sharedBadgeGlassShader as? RuntimeShader) ?: runCatching {
+        RuntimeShader(LiuliShaders.LIULI_BADGE_GLASS_AGSL).also { sharedBadgeGlassShader = it }
+      }.onFailure { agslCompileFailed = true }.getOrNull()
+    } ?: return null
+
+    return synchronized(lock) {
+      runCatching {
+        shader.setFloatUniform("resolution", widthPx, heightPx)
+        shader.setFloatUniform("badgeCenter", badgeCenterX, badgeCenterY)
+        shader.setFloatUniform("badgeHalfSize", badgeHalfWidth, badgeHalfHeight)
+        shader.setFloatUniform("isDark", if (isDark) 1f else 0f)
+        AndroidRenderEffect.createRuntimeShaderEffect(shader, "content")
+      }.getOrNull()
+    }
+  }
+
+  @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+  fun buildCheckboxCapEffect(
+    widthPx: Float,
+    heightPx: Float,
+    capCenterX: Float,
+    capCenterY: Float,
+    capHalf: Float,
+    capRadius: Float,
+    pressProgress: Float,
+    isDark: Boolean,
+  ): AndroidRenderEffect? {
+    val shader = (sharedCheckboxCapShader as? RuntimeShader) ?: synchronized(lock) {
+      if (agslCompileFailed) return@synchronized null
+      (sharedCheckboxCapShader as? RuntimeShader) ?: runCatching {
+        RuntimeShader(LiuliShaders.LIULI_CHECKBOX_CAP_AGSL).also { sharedCheckboxCapShader = it }
+      }.onFailure { agslCompileFailed = true }.getOrNull()
+    } ?: return null
+
+    return synchronized(lock) {
+      runCatching {
+        shader.setFloatUniform("resolution", widthPx, heightPx)
+        shader.setFloatUniform("capCenter", capCenterX, capCenterY)
+        shader.setFloatUniform("capHalf", capHalf)
+        shader.setFloatUniform("capRadius", capRadius)
+        shader.setFloatUniform("pressProgress", pressProgress.coerceIn(0f, 1f))
+        shader.setFloatUniform("isDark", if (isDark) 1f else 0f)
         AndroidRenderEffect.createRuntimeShaderEffect(shader, "content")
       }.getOrNull()
     }

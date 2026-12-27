@@ -78,26 +78,31 @@ actual fun DrawScope.drawLiuliBackdropBuffer(buffer: LiuliPlatformBackdropBuffer
   }
 }
 
-actual fun Modifier.liuliBackdropSource(state: LiuliBackdropState): Modifier =
-  this then AndroidLiuliBackdropSourceElement(state)
+actual fun Modifier.liuliBackdropSource(
+  state: LiuliBackdropState,
+  staticContentKey: Any?,
+): Modifier = this then AndroidLiuliBackdropSourceElement(state, staticContentKey)
 
 private data class AndroidLiuliBackdropSourceElement(
   val state: LiuliBackdropState,
+  val staticContentKey: Any?,
 ) : ModifierNodeElement<AndroidLiuliBackdropSourceNode>() {
-  override fun create(): AndroidLiuliBackdropSourceNode = AndroidLiuliBackdropSourceNode(state)
+  override fun create(): AndroidLiuliBackdropSourceNode = AndroidLiuliBackdropSourceNode(state, staticContentKey)
 
   override fun update(node: AndroidLiuliBackdropSourceNode) {
-    node.updateState(state)
+    node.updateState(state, staticContentKey)
   }
 
   override fun InspectorInfo.inspectableProperties() {
     name = "liuliBackdropSource"
     properties["activeConsumers"] = state.activeConsumers
+    properties["static"] = staticContentKey != null
   }
 }
 
 private class AndroidLiuliBackdropSourceNode(
   private var state: LiuliBackdropState,
+  private var staticContentKey: Any?,
 ) : Modifier.Node(),
   CompositionLocalConsumerModifierNode,
   DrawModifierNode,
@@ -108,6 +113,10 @@ private class AndroidLiuliBackdropSourceNode(
   private var observer: ViewTreeObserver? = null
   private var lastSourceRootPosition: Offset? = null
   private var lastSourceScreenPosition: Offset? = null
+  private var cachedStaticKey: Any? = null
+  private var cachedStaticW: Int = 0
+  private var cachedStaticH: Int = 0
+  private var cachedStaticBg: Color = Color.Unspecified
   private val tmpScreenLoc = IntArray(2)
   private val tmpWindowLoc = IntArray(2)
   private val windowOriginProvider: () -> Offset? = {
@@ -118,7 +127,14 @@ private class AndroidLiuliBackdropSourceNode(
     }
   }
 
-  fun updateState(newState: LiuliBackdropState) {
+  private fun clearStaticCache() {
+    cachedStaticKey = null
+    cachedStaticW = 0
+    cachedStaticH = 0
+    cachedStaticBg = Color.Unspecified
+  }
+
+  fun updateState(newState: LiuliBackdropState, newStaticKey: Any?) {
     if (state !== newState) {
       if (state.platformBuffer.renderNode === ownedRenderNode) {
         state.platformBuffer.clear()
@@ -136,6 +152,11 @@ private class AndroidLiuliBackdropSourceNode(
       state.isRecorded = false
       lastSourceRootPosition = null
       lastSourceScreenPosition = null
+      clearStaticCache()
+    }
+    if (staticContentKey != newStaticKey) {
+      staticContentKey = newStaticKey
+      clearStaticCache()
     }
   }
 
@@ -177,6 +198,7 @@ private class AndroidLiuliBackdropSourceNode(
     state.isRecorded = false
     lastSourceRootPosition = null
     lastSourceScreenPosition = null
+    clearStaticCache()
   }
 
   override fun onPreDraw(): Boolean {
@@ -232,12 +254,28 @@ private class AndroidLiuliBackdropSourceNode(
   ) {
     val w = ceil(size.width.toDouble()).toInt().coerceAtLeast(1)
     val h = ceil(size.height.toDouble()).toInt().coerceAtLeast(1)
+    val bg = state.backgroundColor
+    val sKey = staticContentKey
+    if (
+      sKey != null &&
+      cachedStaticKey == sKey &&
+      cachedStaticW == w &&
+      cachedStaticH == h &&
+      cachedStaticBg == bg &&
+      rn.hasDisplayList()
+    ) {
+      if (!state.isRecorded) {
+        state.isRecorded = true
+      }
+      nativeOut.drawRenderNode(rn)
+      return
+    }
+
     rn.setPosition(0, 0, w, h)
     state.platformBuffer.width = w
     state.platformBuffer.height = h
     state.platformBuffer.renderNode = rn
 
-    val bg = state.backgroundColor
     val recordingCanvas = rn.beginRecording(w, h)
     state.isRecording = true
     try {
@@ -255,6 +293,15 @@ private class AndroidLiuliBackdropSourceNode(
     } finally {
       state.isRecording = false
       rn.endRecording()
+    }
+
+    if (sKey != null) {
+      cachedStaticKey = sKey
+      cachedStaticW = w
+      cachedStaticH = h
+      cachedStaticBg = bg
+    } else {
+      clearStaticCache()
     }
 
     if (!state.isRecorded) {
