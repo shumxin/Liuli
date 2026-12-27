@@ -4,7 +4,9 @@
   <application
     android:allowBackup="true"
     android:hardwareAccelerated="true"
+    android:icon="@mipmap/ic_launcher"
     android:label="Liuli Catalog"
+    android:roundIcon="@mipmap/ic_launcher_round"
     android:supportsRtl="true">
     <profileable
       android:enabled="true"
