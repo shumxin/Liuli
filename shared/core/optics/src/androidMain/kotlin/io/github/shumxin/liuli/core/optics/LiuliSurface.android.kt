@@ -7,6 +7,7 @@ import android.graphics.RenderEffect as AndroidRenderEffect
 import android.graphics.RenderNode
 import android.graphics.RuntimeShader
 import android.os.Build
+import android.os.Trace
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.remember
@@ -154,6 +155,7 @@ private data class AgslEffectCacheKey(
   val padPx: Float,
   val radiusPx: Float,
   val blurPx: Float,
+  val effectiveBlurPx: Float,
   val bandPx: Float,
   val exceedsVast: Boolean,
   val style: LiuliStyle,
@@ -175,6 +177,7 @@ private data class AgslEffectCacheKey(
 
 private data class RenderNodeRecordCacheKey(
   val sourceNode: RenderNode,
+  val sourceScale: Float,
   val offsetX: Int,
   val offsetY: Int,
   val scaledW: Int,
@@ -188,6 +191,9 @@ private class AndroidLiuliSurfaceNode(
 ) : Modifier.Node(), CompositionLocalConsumerModifierNode, DrawModifierNode, GlobalPositionAwareModifierNode {
 
   private var glassNode: RenderNode? = null
+  private var compositedGlassNode: RenderNode? = null
+  private var compositedGlassW: Int = 0
+  private var compositedGlassH: Int = 0
   private val tmpScreenLoc = IntArray(2)
   private val tmpWindowLoc = IntArray(2)
   private val consumerWindowOriginProvider: () -> Offset? = {
@@ -241,14 +247,24 @@ private class AndroidLiuliSurfaceNode(
   override fun onAttach() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
       glassNode = RenderNode("LiuliGlassSurface")
+      compositedGlassNode = RenderNode("LiuliGlassLayer").apply {
+        setUseCompositingLayer(true, null)
+      }
+      compositedGlassW = 0
+      compositedGlassH = 0
     }
     offsetTracker.updateBackdrop(activeBackdrop())
   }
 
   override fun onDetach() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      compositedGlassNode?.setUseCompositingLayer(false, null)
+      compositedGlassNode?.discardDisplayList()
       glassNode?.discardDisplayList()
     }
+    compositedGlassNode = null
+    compositedGlassW = 0
+    compositedGlassH = 0
     glassNode = null
     offsetTracker.detach()
     cachedAgslKey = null
@@ -277,13 +293,19 @@ private class AndroidLiuliSurfaceNode(
     val activeDroplet = params.dropletProvider?.invoke(size) ?: params.droplet
 
     if (!params.insideGlass && params.style.shadowElevation > 0.dp) {
-      drawSoftLiuliShadow(
-        radiusPx = radiusPx,
-        elevationPx = params.style.shadowElevation.toPx(),
-        isDark = params.isDark,
-        pressProgress = params.interactiveState?.pressProgress ?: 0f,
-        droplet = activeDroplet,
-      )
+      val shadowTracing = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && Trace.isEnabled()
+      if (shadowTracing) Trace.beginSection("Liuli.Surface.Shadow")
+      try {
+        drawSoftLiuliShadow(
+          radiusPx = radiusPx,
+          elevationPx = params.style.shadowElevation.toPx(),
+          isDark = params.isDark,
+          pressProgress = params.interactiveState?.pressProgress ?: 0f,
+          droplet = activeDroplet,
+        )
+      } finally {
+        if (shadowTracing) Trace.endSection()
+      }
     }
 
     val sampleBackdrop = if (params.style.isTintedMaterial) {
@@ -311,10 +333,12 @@ private class AndroidLiuliSurfaceNode(
       params.tier == LiuliRenderTier.FullAgsl &&
         hwAccelerated &&
         !params.style.isTintedMaterial &&
+        sampleBackdrop != null &&
         sourceNode != null &&
         relativeOffset != null &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
         drawAgslTierApi33(
+          backdrop = sampleBackdrop,
           sourceNode = sourceNode,
           relativeOffset = relativeOffset,
           radiusPx = radiusPx,
@@ -362,17 +386,77 @@ private class AndroidLiuliSurfaceNode(
 
   @RequiresApi(Build.VERSION_CODES.TIRAMISU)
   private fun ContentDrawScope.drawAgslTierApi33(
+    backdrop: LiuliBackdropState,
     sourceNode: RenderNode,
     relativeOffset: Offset,
     radiusPx: Float,
     activeDroplet: LiuliDropletGeometry,
   ): Boolean {
     val node = glassNode ?: return false
-    val scale = params.performanceMode.inputScale.coerceIn(0.4f, 1f)
+    val tracing = Trace.isEnabled()
+    if (tracing) Trace.beginSection("Liuli.Surface.AgslDraw")
+    try {
+      return drawAgslTierApi33Impl(node, backdrop, sourceNode, relativeOffset, radiusPx, activeDroplet, tracing)
+    } finally {
+      if (tracing) Trace.endSection()
+    }
+  }
+
+  private fun resolveAndroidSurfaceScale(
+    blurPx: Float,
+    mode: LiuliPerformanceMode,
+  ): Float {
+    val base = mode.inputScale.coerceIn(0.4f, 1f)
+    return when (mode) {
+      LiuliPerformanceMode.Quality -> base
+      LiuliPerformanceMode.Balanced -> when {
+        blurPx >= 44f -> min(base, 0.50f)
+        blurPx >= 14f -> min(base, 0.58f)
+        blurPx > 2f -> min(base, 0.72f)
+        else -> base
+      }
+      LiuliPerformanceMode.Performance -> when {
+        blurPx >= 44f -> min(base, 0.42f)
+        blurPx >= 14f -> min(base, 0.50f)
+        blurPx > 2f -> min(base, 0.64f)
+        else -> min(base, 0.85f)
+      }
+      LiuliPerformanceMode.Minimal -> base
+    }
+  }
+
+  @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+  private fun ContentDrawScope.drawAgslTierApi33Impl(
+    node: RenderNode,
+    backdrop: LiuliBackdropState,
+    sourceNode: RenderNode,
+    relativeOffset: Offset,
+    radiusPx: Float,
+    activeDroplet: LiuliDropletGeometry,
+    tracing: Boolean,
+  ): Boolean {
     val rawBlurPx = params.style.optics.blurRadius.toPx()
     val blurPx = if (params.performanceMode == LiuliPerformanceMode.Performance) rawBlurPx * 0.72f else rawBlurPx
+    // Use full-screen shared blurred backdrop only when amortized across multiple consumers,
+    // a static backdrop (zero per-scroll blur cost), or a large frosted surface.
+    val areaPx = size.width * size.height
+    val useSharedBlur = blurPx > 2f && (
+      backdrop.platformBuffer.isStaticBackdrop ||
+        backdrop.activeConsumers >= 4 ||
+        areaPx >= 200_000f
+      )
+    val sharedBlur = if (useSharedBlur) backdrop.platformBuffer.obtainBlurredLayer(blurPx) else null
+    val effectiveSourceNode = sharedBlur?.renderNode ?: sourceNode
+    val sourceScale = sharedBlur?.scale ?: 1f
+    val perCardBlurPx = if (sharedBlur != null) 0f else blurPx
+
+    val scale = resolveAndroidSurfaceScale(blurPx, params.performanceMode)
     val bandPx = params.style.optics.refractionBand.toPx()
-    val padPx = ceil(max(blurPx * 0.75f, bandPx * 0.72f) + 2f).coerceIn(8f, 36f)
+    val padPx = if (perCardBlurPx > 0.5f) {
+      ceil(max(perCardBlurPx * 0.75f, bandPx * 0.42f) + 2f).coerceIn(8f, 36f)
+    } else {
+      ceil(bandPx * 0.42f + 2f).coerceIn(8f, 18f)
+    }
 
     val isIdentity = scale >= 0.99f
     val padInt = padPx.toInt()
@@ -402,7 +486,8 @@ private class AndroidLiuliSurfaceNode(
       heightPx = size.height,
       padPx = effectivePad,
       radiusPx = radiusPx,
-      blurPx = blurPx,
+      blurPx = perCardBlurPx,
+      effectiveBlurPx = blurPx,
       bandPx = bandPx,
       exceedsVast = exceedsVast,
       style = params.style,
@@ -423,38 +508,45 @@ private class AndroidLiuliSurfaceNode(
     )
 
     if (cachedAgslKey != effectKey || cachedAgslEffect == null) {
-      val built = AndroidLiuliRenderEffectFactory.buildLiuliEffect(
-        contentWidthPx = scaledW.toFloat(),
-        contentHeightPx = scaledH.toFloat(),
-        resolutionWidthPx = size.width * scale,
-        resolutionHeightPx = size.height * scale,
-        layerOffsetPx = effectivePad * scale,
-        cornerRadiusPx = radiusPx * scale,
-        blurRadiusPx = blurPx * scale,
-        refractionBandPx = bandPx * scale,
-        refractionStrength = if (exceedsVast) 0f else params.style.optics.refractionStrength,
-        borderWidthPx = if (clipToG2Shape) 0f else explicitBorderWidthPx,
-        style = params.style,
-        isDark = params.isDark,
-        performanceMode = params.performanceMode,
-        accessibility = params.accessibility,
-        pressProgress = press,
-        touchOrigin = touchOrigin,
-        glowProgress = glow,
-        glowRadius = glowRadius,
-        glowOrigin = glowOrigin,
-        neighbors = params.neighbors,
-        cohesionKPx = params.cohesionRadiusPx * scale,
-        droplet = activeDroplet,
-        inputScale = scale,
-      ) ?: return false
+      if (tracing) Trace.beginSection("Liuli.Surface.AgslBuildEffect")
+      val built = try {
+        AndroidLiuliRenderEffectFactory.buildLiuliEffect(
+          contentWidthPx = scaledW.toFloat(),
+          contentHeightPx = scaledH.toFloat(),
+          resolutionWidthPx = size.width * scale,
+          resolutionHeightPx = size.height * scale,
+          layerOffsetPx = effectivePad * scale,
+          cornerRadiusPx = radiusPx * scale,
+          blurRadiusPx = perCardBlurPx * scale,
+          effectiveBlurPx = blurPx,
+          refractionBandPx = bandPx * scale,
+          refractionStrength = if (exceedsVast) 0f else params.style.optics.refractionStrength,
+          borderWidthPx = if (clipToG2Shape) 0f else explicitBorderWidthPx,
+          style = params.style,
+          isDark = params.isDark,
+          performanceMode = params.performanceMode,
+          accessibility = params.accessibility,
+          pressProgress = press,
+          touchOrigin = touchOrigin,
+          glowProgress = glow,
+          glowRadius = glowRadius,
+          glowOrigin = glowOrigin,
+          neighbors = params.neighbors,
+          cohesionKPx = params.cohesionRadiusPx * scale,
+          droplet = activeDroplet,
+          inputScale = scale,
+        )
+      } finally {
+        if (tracing) Trace.endSection()
+      } ?: return false
       cachedAgslKey = effectKey
       cachedAgslEffect = built
       node.setRenderEffect(built)
     }
 
     val recordKey = RenderNodeRecordCacheKey(
-      sourceNode = sourceNode,
+      sourceNode = effectiveSourceNode,
+      sourceScale = sourceScale,
       offsetX = relativeOffset.x.roundToInt(),
       offsetY = relativeOffset.y.roundToInt(),
       scaledW = scaledW,
@@ -463,17 +555,48 @@ private class AndroidLiuliSurfaceNode(
       scale = scale,
     )
     if (cachedRecordKey != recordKey || !node.hasDisplayList()) {
-      cachedRecordKey = recordKey
-      node.setPosition(0, 0, scaledW, scaledH)
-      node.clipToBounds = false
-      val rc = node.beginRecording(scaledW, scaledH)
+      if (tracing) Trace.beginSection("Liuli.Surface.AgslRecordNode")
       try {
-        if (!isIdentity) rc.scale(scale, scale)
-        rc.translate(-(relativeOffset.x - effectivePad), -(relativeOffset.y - effectivePad))
-        rc.drawRenderNode(sourceNode)
+        cachedRecordKey = recordKey
+        node.setPosition(0, 0, scaledW, scaledH)
+        node.clipToBounds = false
+        val rc = node.beginRecording(scaledW, scaledH)
+        try {
+          val drawScale = scale / sourceScale
+          if (abs(drawScale - 1f) > 0.005f) rc.scale(drawScale, drawScale)
+          rc.translate(
+            -(relativeOffset.x - effectivePad) * sourceScale,
+            -(relativeOffset.y - effectivePad) * sourceScale,
+          )
+          rc.drawRenderNode(effectiveSourceNode)
+        } finally {
+          node.endRecording()
+        }
       } finally {
-        node.endRecording()
+        if (tracing) Trace.endSection()
       }
+    }
+
+    // Wrap glassNode inside a compositing-layer RenderNode so HWUI executes all AGSL RenderEffects
+    // up-front in `flush layers` before opening the main framebuffer, preventing N full-screen
+    // GMEM store/load render-pass splits on TBDR mobile GPUs (Adreno/Mali).
+    val layerNode = compositedGlassNode
+    val drawTargetNode = if (layerNode != null && scaledW <= 4096 && scaledH <= 4096) {
+      if (compositedGlassW != scaledW || compositedGlassH != scaledH || !layerNode.hasDisplayList()) {
+        compositedGlassW = scaledW
+        compositedGlassH = scaledH
+        layerNode.setPosition(0, 0, scaledW, scaledH)
+        layerNode.clipToBounds = true
+        val lrc = layerNode.beginRecording(scaledW, scaledH)
+        try {
+          lrc.drawRenderNode(node)
+        } finally {
+          layerNode.endRecording()
+        }
+      }
+      layerNode
+    } else {
+      node
     }
 
     val drawNodeBlock: DrawScope.() -> Unit = {
@@ -482,18 +605,23 @@ private class AndroidLiuliSurfaceNode(
         nc.save()
         nc.translate(-effectivePad, -effectivePad)
         if (!isIdentity) nc.scale(1f / scale, 1f / scale)
-        nc.drawRenderNode(node)
+        nc.drawRenderNode(drawTargetNode)
         nc.restore()
       }
     }
 
     if (clipToG2Shape) {
-      val clipPath = obtainClipPath()
-      clipPath(clipPath) {
-        drawNodeBlock()
-        if (explicitBorderWidthPx > 0.1f) {
-          drawPath(path = clipPath, color = explicitBorderCol, style = Stroke(width = explicitBorderWidthPx * 2f))
+      if (tracing) Trace.beginSection("Liuli.Surface.AgslClipPath")
+      try {
+        val clipPath = obtainClipPath()
+        clipPath(clipPath) {
+          drawNodeBlock()
+          if (explicitBorderWidthPx > 0.1f) {
+            drawPath(path = clipPath, color = explicitBorderCol, style = Stroke(width = explicitBorderWidthPx * 2f))
+          }
         }
+      } finally {
+        if (tracing) Trace.endSection()
       }
     } else {
       val bleed = (if (activeDroplet.isActive) ceil(activeDroplet.bridgeK * 0.30f + 2f) else 2f).coerceAtMost(padInt.toFloat())
@@ -614,6 +742,7 @@ private class AndroidLiuliSurfaceNode(
 
     val recordKey = RenderNodeRecordCacheKey(
       sourceNode = sourceNode,
+      sourceScale = 1f,
       offsetX = relativeOffset.x.roundToInt(),
       offsetY = relativeOffset.y.roundToInt(),
       scaledW = scaledW,

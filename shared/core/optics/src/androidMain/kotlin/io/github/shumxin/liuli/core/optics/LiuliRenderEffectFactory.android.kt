@@ -86,25 +86,14 @@ internal object AndroidLiuliRenderEffectFactory {
   @RequiresApi(Build.VERSION_CODES.TIRAMISU)
   private fun buildBlurStage(
     blurRadiusPx: Float,
-    contentWidthPx: Float,
-    contentHeightPx: Float,
+    @Suppress("UNUSED_PARAMETER") contentWidthPx: Float,
+    @Suppress("UNUSED_PARAMETER") contentHeightPx: Float,
   ): AndroidRenderEffect? {
     if (blurRadiusPx <= 0.5f) return null
-    if (blurRadiusPx <= KAWASE_THRESHOLD_PX) {
-      return AndroidRenderEffect.createBlurEffect(blurRadiusPx, blurRadiusPx, Shader.TileMode.CLAMP)
-    }
-    val kawase = obtainSharedKawaseShader()
-      ?: return AndroidRenderEffect.createBlurEffect(blurRadiusPx, blurRadiusPx, Shader.TileMode.CLAMP)
-    val baseR = (blurRadiusPx * 0.45f).coerceAtMost(28f)
-    var chain: AndroidRenderEffect = AndroidRenderEffect.createBlurEffect(baseR, baseR, Shader.TileMode.CLAMP)
-    val offsets = floatArrayOf(blurRadiusPx * 0.14f, blurRadiusPx * 0.28f)
-    for (off in offsets) {
-      kawase.setFloatUniform("contentSize", contentWidthPx, contentHeightPx)
-      kawase.setFloatUniform("offsetPx", off)
-      val pass = AndroidRenderEffect.createRuntimeShaderEffect(kawase, "content")
-      chain = AndroidRenderEffect.createChainEffect(pass, chain)
-    }
-    return chain
+    // Skia's native createBlurEffect uses hardware mipmap downsampling + separable 1D Gaussian
+    // passes, avoiding extra full-resolution offscreen RuntimeShader passes on mobile TBDR GPUs.
+    val r = blurRadiusPx.coerceAtMost(120f)
+    return AndroidRenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP)
   }
 
   @RequiresApi(Build.VERSION_CODES.TIRAMISU)
@@ -132,6 +121,7 @@ internal object AndroidLiuliRenderEffectFactory {
     layerOffsetPx: Float,
     cornerRadiusPx: Float,
     blurRadiusPx: Float,
+    effectiveBlurPx: Float,
     refractionBandPx: Float,
     refractionStrength: Float,
     borderWidthPx: Float,
@@ -153,8 +143,13 @@ internal object AndroidLiuliRenderEffectFactory {
     return synchronized(lock) {
       runCatching {
         val optics = style.optics
+        // Heavily frosted surfaces already average across >=18px, so 3-tap dispersion adds 3x
+        // texture fetches with negligible visual difference; keep full dispersion on clear/light glass.
+        val allowDispersion = performanceMode.allowRefraction &&
+          optics.dispersion > 0.01f &&
+          (performanceMode == LiuliPerformanceMode.Quality || effectiveBlurPx < 18f)
         val dispersionMode = when {
-          !performanceMode.allowRefraction || optics.dispersion <= 0.01f -> 0
+          !allowDispersion -> 0
           performanceMode.dispersionTaps >= 7 -> 2
           performanceMode.dispersionTaps >= 3 -> 1
           else -> 0

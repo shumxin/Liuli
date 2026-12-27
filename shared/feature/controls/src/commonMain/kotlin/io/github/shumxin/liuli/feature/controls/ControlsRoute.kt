@@ -40,6 +40,8 @@ import androidx.compose.ui.unit.sp
 import io.github.shumxin.liuli.core.backdrop.LocalLiuliBackdropState
 import io.github.shumxin.liuli.core.backdrop.liuliBackdropSource
 import io.github.shumxin.liuli.core.backdrop.rememberLiuliBackdropState
+import io.github.shumxin.liuli.core.designsystem.LiuliButton
+import io.github.shumxin.liuli.core.designsystem.LiuliButtonSize
 import io.github.shumxin.liuli.core.designsystem.LiuliHairlineDivider
 import io.github.shumxin.liuli.core.designsystem.LiuliInsetCard
 import io.github.shumxin.liuli.core.designsystem.LiuliSegmentedControl
@@ -73,6 +75,7 @@ fun ControlsRoute(
   onUiStateChange: (ControlsUiState) -> Unit,
   listState: LazyListState,
   modifier: Modifier = Modifier,
+  onOpenBenchmarkLab: (() -> Unit)? = null,
 ) {
   val colors = LiuliTheme.colors
   var sampleSwitch by remember { mutableStateOf(true) }
@@ -301,6 +304,39 @@ fun ControlsRoute(
             )
           },
         )
+      }
+    }
+
+    if (onOpenBenchmarkLab != null) {
+      item(key = "benchmark_lab") {
+        LiuliInsetCard(modifier = Modifier.fillMaxWidth()) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+              BasicText(
+                text = "Heavy Benchmark Lab",
+                style = TextStyle(
+                  color = colors.inkPrimary,
+                  fontSize = 14.sp,
+                  fontWeight = FontWeight.SemiBold,
+                ),
+              )
+              Spacer(Modifier.height(2.dp))
+              BasicText(
+                text = "24-glass matrix, heavy frost, & scroll stress cases",
+                style = TextStyle(color = colors.inkSecondary, fontSize = 12.sp),
+              )
+            }
+            LiuliButton(
+              text = "Open",
+              size = LiuliButtonSize.Sm,
+              onClick = onOpenBenchmarkLab,
+            )
+          }
+        }
       }
     }
   }

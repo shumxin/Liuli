@@ -6,6 +6,9 @@
     android:hardwareAccelerated="true"
     android:label="Liuli Catalog"
     android:supportsRtl="true">
+    <profileable
+      android:enabled="true"
+      android:shell="true" />
     <activity
       android:name=".MainActivity"
       android:exported="true"

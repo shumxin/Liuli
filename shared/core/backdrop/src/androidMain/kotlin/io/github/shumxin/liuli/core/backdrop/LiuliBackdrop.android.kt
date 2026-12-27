@@ -1,7 +1,10 @@
 package io.github.shumxin.liuli.core.backdrop
 
+import android.graphics.RenderEffect as AndroidRenderEffect
 import android.graphics.RenderNode
+import android.graphics.Shader
 import android.os.Build
+import android.os.Trace
 import android.view.View
 import android.view.ViewTreeObserver
 import androidx.annotation.RequiresApi
@@ -25,6 +28,24 @@ import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalView
 import kotlin.math.ceil
+import kotlin.math.roundToInt
+
+data class LiuliSharedBlurredBackdrop(
+  val renderNode: RenderNode,
+  val scale: Float,
+  val blurBucketPx: Int,
+)
+
+private class CachedBlurLayerEntry(
+  val blurBucketPx: Int,
+  val scale: Float,
+  val blurInnerNode: RenderNode,
+  val blurLayerNode: RenderNode,
+  var recordedGeneration: Long = -1L,
+  var sourceWidth: Int = 0,
+  var sourceHeight: Int = 0,
+  var lastUsedTick: Long = 0L,
+)
 
 actual class LiuliPlatformBackdropBuffer actual constructor() {
   var renderNode: RenderNode? = null
@@ -33,6 +54,13 @@ actual class LiuliPlatformBackdropBuffer actual constructor() {
     internal set
   var height: Int = 0
     internal set
+  var generation: Long = 0L
+    internal set
+  var isStaticBackdrop: Boolean = false
+    internal set
+
+  private var useTick: Long = 0L
+  private val blurLayers = ArrayList<CachedBlurLayerEntry>(3)
 
   actual val hasContent: Boolean
     get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
@@ -40,13 +68,136 @@ actual class LiuliPlatformBackdropBuffer actual constructor() {
       width > 0 &&
       height > 0
 
+  @RequiresApi(Build.VERSION_CODES.S)
+  fun obtainBlurredLayer(blurPx: Float): LiuliSharedBlurredBackdrop? {
+    val src = renderNode ?: return null
+    if (!hasContent || blurPx <= 2f || width > 4096 || height > 4096) return null
+
+    val bucketPx = ((blurPx / 6f).roundToInt() * 6).coerceIn(6, 120)
+    val blurScale = when {
+      bucketPx >= 42 -> 0.30f
+      bucketPx >= 16 -> 0.44f
+      else -> 0.56f
+    }
+
+    var entry: CachedBlurLayerEntry? = null
+    for (i in 0 until blurLayers.size) {
+      val e = blurLayers[i]
+      if (e.blurBucketPx == bucketPx) {
+        entry = e
+        break
+      }
+    }
+
+    if (entry == null) {
+      if (blurLayers.size >= 3) {
+        var evictIdx = 0
+        var oldest = blurLayers[0].lastUsedTick
+        for (i in 1 until blurLayers.size) {
+          if (blurLayers[i].lastUsedTick < oldest) {
+            oldest = blurLayers[i].lastUsedTick
+            evictIdx = i
+          }
+        }
+        releaseBlurEntry(blurLayers.removeAt(evictIdx))
+      }
+      val scaledRadius = (bucketPx * blurScale).coerceIn(1f, 80f)
+      val blurEffect = runCatching {
+        AndroidRenderEffect.createBlurEffect(scaledRadius, scaledRadius, Shader.TileMode.CLAMP)
+      }.getOrNull() ?: return null
+
+      val inner = RenderNode("LiuliBackdropBlurInner").apply {
+        clipToBounds = true
+        setRenderEffect(blurEffect)
+      }
+      val layer = RenderNode("LiuliBackdropBlurLayer").apply {
+        clipToBounds = true
+        setUseCompositingLayer(true, null)
+      }
+      entry = CachedBlurLayerEntry(
+        blurBucketPx = bucketPx,
+        scale = blurScale,
+        blurInnerNode = inner,
+        blurLayerNode = layer,
+      )
+      blurLayers.add(entry)
+    }
+
+    entry.lastUsedTick = ++useTick
+
+    if (
+      entry.recordedGeneration != generation ||
+      entry.sourceWidth != width ||
+      entry.sourceHeight != height ||
+      !entry.blurLayerNode.hasDisplayList()
+    ) {
+      val tracing = Trace.isEnabled()
+      if (tracing) Trace.beginSection("Liuli.Backdrop.SharedBlurRecord")
+      try {
+        val bw = ceil(width * blurScale).toInt().coerceAtLeast(2)
+        val bh = ceil(height * blurScale).toInt().coerceAtLeast(2)
+
+        entry.blurInnerNode.setPosition(0, 0, bw, bh)
+        val innerCanvas = entry.blurInnerNode.beginRecording(bw, bh)
+        try {
+          innerCanvas.scale(blurScale, blurScale)
+          innerCanvas.drawRenderNode(src)
+        } finally {
+          entry.blurInnerNode.endRecording()
+        }
+
+        entry.blurLayerNode.setPosition(0, 0, bw, bh)
+        val layerCanvas = entry.blurLayerNode.beginRecording(bw, bh)
+        try {
+          layerCanvas.drawRenderNode(entry.blurInnerNode)
+        } finally {
+          entry.blurLayerNode.endRecording()
+        }
+
+        entry.recordedGeneration = generation
+        entry.sourceWidth = width
+        entry.sourceHeight = height
+      } finally {
+        if (tracing) Trace.endSection()
+      }
+    }
+
+    return LiuliSharedBlurredBackdrop(
+      renderNode = entry.blurLayerNode,
+      scale = entry.scale,
+      blurBucketPx = entry.blurBucketPx,
+    )
+  }
+
+  fun clearBlurLayers() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      for (i in 0 until blurLayers.size) {
+        releaseBlurEntry(blurLayers[i])
+      }
+    }
+    blurLayers.clear()
+  }
+
+  @RequiresApi(Build.VERSION_CODES.Q)
+  private fun releaseBlurEntry(entry: CachedBlurLayerEntry) {
+    entry.blurLayerNode.setUseCompositingLayer(false, null)
+    entry.blurLayerNode.discardDisplayList()
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      entry.blurInnerNode.setRenderEffect(null)
+    }
+    entry.blurInnerNode.discardDisplayList()
+  }
+
   actual fun clear() {
+    clearBlurLayers()
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
       renderNode?.discardDisplayList()
     }
     renderNode = null
     width = 0
     height = 0
+    generation = 0L
+    isStaticBackdrop = false
   }
 }
 
@@ -110,6 +261,7 @@ private class AndroidLiuliBackdropSourceNode(
   ViewTreeObserver.OnPreDrawListener {
 
   private var ownedRenderNode: RenderNode? = null
+  private var compositingLayerEnabled: Boolean = false
   private var observer: ViewTreeObserver? = null
   private var lastSourceRootPosition: Offset? = null
   private var lastSourceScreenPosition: Offset? = null
@@ -183,6 +335,10 @@ private class AndroidLiuliBackdropSourceNode(
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
       val rn = ownedRenderNode
       if (rn != null) {
+        if (compositingLayerEnabled) {
+          rn.setUseCompositingLayer(false, null)
+          compositingLayerEnabled = false
+        }
         if (state.platformBuffer.renderNode === rn) {
           state.platformBuffer.clear()
         } else {
@@ -241,6 +397,13 @@ private class AndroidLiuliBackdropSourceNode(
       !state.hasActiveConsumers ||
       !nativeOut.isHardwareAccelerated
     ) {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && rn != null && compositingLayerEnabled) {
+        rn.setUseCompositingLayer(false, null)
+        rn.discardDisplayList()
+        state.platformBuffer.clearBlurLayers()
+        compositingLayerEnabled = false
+        clearStaticCache()
+      }
       drawContent()
       return
     }
@@ -254,6 +417,13 @@ private class AndroidLiuliBackdropSourceNode(
   ) {
     val w = ceil(size.width.toDouble()).toInt().coerceAtLeast(1)
     val h = ceil(size.height.toDouble()).toInt().coerceAtLeast(1)
+    // Cache backdrop RenderNode into a single GPU hardware texture so N glass consumers sample
+    // one texture quad instead of replaying the entire backdrop DisplayList N+1 times per frame.
+    val wantLayer = w <= 4096 && h <= 4096
+    if (wantLayer != compositingLayerEnabled) {
+      rn.setUseCompositingLayer(wantLayer, null)
+      compositingLayerEnabled = wantLayer
+    }
     val bg = state.backgroundColor
     val sKey = staticContentKey
     if (
@@ -267,46 +437,61 @@ private class AndroidLiuliBackdropSourceNode(
       if (!state.isRecorded) {
         state.isRecorded = true
       }
-      nativeOut.drawRenderNode(rn)
+      val tracing = Trace.isEnabled()
+      if (tracing) Trace.beginSection("Liuli.Backdrop.StaticHit")
+      try {
+        nativeOut.drawRenderNode(rn)
+      } finally {
+        if (tracing) Trace.endSection()
+      }
       return
     }
 
-    rn.setPosition(0, 0, w, h)
-    state.platformBuffer.width = w
-    state.platformBuffer.height = h
-    state.platformBuffer.renderNode = rn
-
-    val recordingCanvas = rn.beginRecording(w, h)
-    state.isRecording = true
+    val tracing = Trace.isEnabled()
+    if (tracing) Trace.beginSection("Liuli.Backdrop.Record")
     try {
-      draw(
-        density = this,
-        layoutDirection = layoutDirection,
-        canvas = Canvas(recordingCanvas),
-        size = size,
-      ) {
-        if (bg != Color.Unspecified) {
-          drawRect(bg)
+      rn.setPosition(0, 0, w, h)
+      state.platformBuffer.width = w
+      state.platformBuffer.height = h
+      state.platformBuffer.renderNode = rn
+      state.platformBuffer.generation += 1L
+
+      val recordingCanvas = rn.beginRecording(w, h)
+      state.isRecording = true
+      try {
+        draw(
+          density = this,
+          layoutDirection = layoutDirection,
+          canvas = Canvas(recordingCanvas),
+          size = size,
+        ) {
+          if (bg != Color.Unspecified) {
+            drawRect(bg)
+          }
+          this@drawWithRenderNodeApi29.drawContent()
         }
-        this@drawWithRenderNodeApi29.drawContent()
+      } finally {
+        state.isRecording = false
+        rn.endRecording()
       }
+
+      if (sKey != null) {
+        cachedStaticKey = sKey
+        cachedStaticW = w
+        cachedStaticH = h
+        cachedStaticBg = bg
+        state.platformBuffer.isStaticBackdrop = true
+      } else {
+        clearStaticCache()
+        state.platformBuffer.isStaticBackdrop = false
+      }
+
+      if (!state.isRecorded) {
+        state.isRecorded = true
+      }
+      nativeOut.drawRenderNode(rn)
     } finally {
-      state.isRecording = false
-      rn.endRecording()
+      if (tracing) Trace.endSection()
     }
-
-    if (sKey != null) {
-      cachedStaticKey = sKey
-      cachedStaticW = w
-      cachedStaticH = h
-      cachedStaticBg = bg
-    } else {
-      clearStaticCache()
-    }
-
-    if (!state.isRecorded) {
-      state.isRecorded = true
-    }
-    nativeOut.drawRenderNode(rn)
   }
 }

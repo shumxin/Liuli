@@ -4,6 +4,7 @@ import android.graphics.RenderEffect as AndroidRenderEffect
 import android.graphics.RenderNode
 import android.graphics.Shader
 import android.os.Build
+import android.os.Trace
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.remember
@@ -508,34 +509,94 @@ actual fun Modifier.liuliTabsLensEffect(
   transparentLens: Boolean,
   bendScale: Float,
   shadowScale: Float,
-): Modifier = this.graphicsLayer {
-  if (!enabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || liuliShaderCompileFailed) {
-    renderEffect = null
-    return@graphicsLayer
+): Modifier = composed {
+  val cache = remember {
+    object {
+      var w: Int = -1
+      var h: Int = -1
+      var cx: Int = Int.MIN_VALUE
+      var cy: Int = Int.MIN_VALUE
+      var hw: Int = -1
+      var hh: Int = -1
+      var r: Int = -1
+      var press: Int = -1
+      var str: Int = -1
+      var glow: Int = -1
+      var colorArgb: Int = 0
+      var dark: Boolean = false
+      var effect: androidx.compose.ui.graphics.RenderEffect? = null
+    }
   }
-  val str = strength()
-  if (size.width < 2f || size.height < 2f || str <= 0.005f) {
-    renderEffect = null
-    return@graphicsLayer
+  this.graphicsLayer {
+    if (!enabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || liuliShaderCompileFailed) {
+      renderEffect = null
+      return@graphicsLayer
+    }
+    val str = strength()
+    if (size.width < 2f || size.height < 2f || str <= 0.005f) {
+      renderEffect = null
+      return@graphicsLayer
+    }
+    val lcx = lensCenterX()
+    val lcy = lensCenterY()
+    val lhw = lensHalfWidth()
+    val lhh = lensHalfHeight()
+    val lr = lensRadius()
+    val lp = pressProgress()
+    val lg = landingGlow()
+    val wi = size.width.roundToInt()
+    val hi = size.height.roundToInt()
+    val cxi = (lcx * 2f).roundToInt()
+    val cyi = (lcy * 2f).roundToInt()
+    val hwi = (lhw * 2f).roundToInt()
+    val hhi = (lhh * 2f).roundToInt()
+    val ri = (lr * 2f).roundToInt()
+    val pi = (lp * 100f).roundToInt()
+    val si = (str * 100f).roundToInt()
+    val gi = (lg * 100f).roundToInt()
+    val argb = highlightColor.toArgb()
+
+    if (
+      cache.effect == null ||
+      cache.w != wi || cache.h != hi ||
+      cache.cx != cxi || cache.cy != cyi ||
+      cache.hw != hwi || cache.hh != hhi || cache.r != ri ||
+      cache.press != pi || cache.str != si || cache.glow != gi ||
+      cache.colorArgb != argb || cache.dark != isDark
+    ) {
+      val tracing = Trace.isEnabled()
+      if (tracing) Trace.beginSection("Liuli.TabsLens.Build")
+      val built = try {
+        AndroidLiuliRenderEffectFactory.buildTabsLensEffect(
+          widthPx = size.width,
+          heightPx = size.height,
+          lensCenterX = lcx,
+          lensCenterY = lcy,
+          lensHalfWidth = lhw,
+          lensHalfHeight = lhh,
+          lensRadius = lr,
+          pressProgress = lp,
+          strength = str,
+          highlightColor = highlightColor,
+          isDark = isDark,
+          landingGlow = lg,
+          magnify = magnify,
+          transparentLens = transparentLens,
+          bendScale = bendScale,
+          shadowScale = shadowScale,
+        )?.asComposeRenderEffect()
+      } finally {
+        if (tracing) Trace.endSection()
+      }
+      cache.w = wi; cache.h = hi
+      cache.cx = cxi; cache.cy = cyi
+      cache.hw = hwi; cache.hh = hhi; cache.r = ri
+      cache.press = pi; cache.str = si; cache.glow = gi
+      cache.colorArgb = argb; cache.dark = isDark
+      cache.effect = built
+    }
+    renderEffect = cache.effect
   }
-  renderEffect = AndroidLiuliRenderEffectFactory.buildTabsLensEffect(
-    widthPx = size.width,
-    heightPx = size.height,
-    lensCenterX = lensCenterX(),
-    lensCenterY = lensCenterY(),
-    lensHalfWidth = lensHalfWidth(),
-    lensHalfHeight = lensHalfHeight(),
-    lensRadius = lensRadius(),
-    pressProgress = pressProgress(),
-    strength = str,
-    highlightColor = highlightColor,
-    isDark = isDark,
-    landingGlow = landingGlow(),
-    magnify = magnify,
-    transparentLens = transparentLens,
-    bendScale = bendScale,
-    shadowScale = shadowScale,
-  )?.asComposeRenderEffect()
 }
 
 actual fun Modifier.liuliBadgeGlassEffect(
@@ -545,26 +606,69 @@ actual fun Modifier.liuliBadgeGlassEffect(
   badgeHalfWidth: () -> Float,
   badgeHalfHeight: () -> Float,
   isDark: Boolean,
-): Modifier = this.graphicsLayer {
-  if (!enabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || liuliShaderCompileFailed) {
-    renderEffect = null
-    return@graphicsLayer
+): Modifier = composed {
+  val cache = remember {
+    object {
+      var w: Int = -1
+      var h: Int = -1
+      var cx: Int = Int.MIN_VALUE
+      var cy: Int = Int.MIN_VALUE
+      var hw: Int = -1
+      var hh: Int = -1
+      var dark: Boolean = false
+      var effect: androidx.compose.ui.graphics.RenderEffect? = null
+    }
   }
-  val hw = badgeHalfWidth()
-  val hh = badgeHalfHeight()
-  if (size.width < 2f || size.height < 2f || hw < 2f || hh < 2f) {
-    renderEffect = null
-    return@graphicsLayer
+  this.graphicsLayer {
+    if (!enabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || liuliShaderCompileFailed) {
+      renderEffect = null
+      return@graphicsLayer
+    }
+    val hw = badgeHalfWidth()
+    val hh = badgeHalfHeight()
+    if (size.width < 2f || size.height < 2f || hw < 2f || hh < 2f) {
+      renderEffect = null
+      return@graphicsLayer
+    }
+    val cx = badgeCenterX()
+    val cy = badgeCenterY()
+    val wi = size.width.roundToInt()
+    val hi = size.height.roundToInt()
+    val cxi = (cx * 2f).roundToInt()
+    val cyi = (cy * 2f).roundToInt()
+    val hwi = (hw * 2f).roundToInt()
+    val hhi = (hh * 2f).roundToInt()
+
+    if (
+      cache.effect == null ||
+      cache.w != wi || cache.h != hi ||
+      cache.cx != cxi || cache.cy != cyi ||
+      cache.hw != hwi || cache.hh != hhi ||
+      cache.dark != isDark
+    ) {
+      val tracing = Trace.isEnabled()
+      if (tracing) Trace.beginSection("Liuli.BadgeGlass.Build")
+      val built = try {
+        AndroidLiuliRenderEffectFactory.buildBadgeGlassEffect(
+          widthPx = size.width,
+          heightPx = size.height,
+          badgeCenterX = cx,
+          badgeCenterY = cy,
+          badgeHalfWidth = hw,
+          badgeHalfHeight = hh,
+          isDark = isDark,
+        )?.asComposeRenderEffect()
+      } finally {
+        if (tracing) Trace.endSection()
+      }
+      cache.w = wi; cache.h = hi
+      cache.cx = cxi; cache.cy = cyi
+      cache.hw = hwi; cache.hh = hhi
+      cache.dark = isDark
+      cache.effect = built
+    }
+    renderEffect = cache.effect
   }
-  renderEffect = AndroidLiuliRenderEffectFactory.buildBadgeGlassEffect(
-    widthPx = size.width,
-    heightPx = size.height,
-    badgeCenterX = badgeCenterX(),
-    badgeCenterY = badgeCenterY(),
-    badgeHalfWidth = hw,
-    badgeHalfHeight = hh,
-    isDark = isDark,
-  )?.asComposeRenderEffect()
 }
 
 actual fun Modifier.liuliCheckboxCapEffect(
@@ -575,26 +679,67 @@ actual fun Modifier.liuliCheckboxCapEffect(
   capRadius: () -> Float,
   pressProgress: () -> Float,
   isDark: Boolean,
-): Modifier = this.graphicsLayer {
-  if (!enabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || liuliShaderCompileFailed) {
-    renderEffect = null
-    return@graphicsLayer
+): Modifier = composed {
+  val cache = remember {
+    object {
+      var w: Int = -1
+      var h: Int = -1
+      var cx: Int = Int.MIN_VALUE
+      var cy: Int = Int.MIN_VALUE
+      var ch: Int = -1
+      var cr: Int = -1
+      var press: Int = -1
+      var dark: Boolean = false
+      var effect: androidx.compose.ui.graphics.RenderEffect? = null
+    }
   }
-  val ch = capHalf()
-  if (size.width < 2f || size.height < 2f || ch < 2f) {
-    renderEffect = null
-    return@graphicsLayer
+  this.graphicsLayer {
+    if (!enabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || liuliShaderCompileFailed) {
+      renderEffect = null
+      return@graphicsLayer
+    }
+    val ch = capHalf()
+    if (size.width < 2f || size.height < 2f || ch < 2f) {
+      renderEffect = null
+      return@graphicsLayer
+    }
+    val cx = capCenterX()
+    val cy = capCenterY()
+    val cr = capRadius()
+    val lp = pressProgress()
+    val wi = size.width.roundToInt()
+    val hi = size.height.roundToInt()
+    val cxi = (cx * 2f).roundToInt()
+    val cyi = (cy * 2f).roundToInt()
+    val chi = (ch * 2f).roundToInt()
+    val cri = (cr * 2f).roundToInt()
+    val pi = (lp * 100f).roundToInt()
+
+    if (
+      cache.effect == null ||
+      cache.w != wi || cache.h != hi ||
+      cache.cx != cxi || cache.cy != cyi ||
+      cache.ch != chi || cache.cr != cri ||
+      cache.press != pi || cache.dark != isDark
+    ) {
+      val built = AndroidLiuliRenderEffectFactory.buildCheckboxCapEffect(
+        widthPx = size.width,
+        heightPx = size.height,
+        capCenterX = cx,
+        capCenterY = cy,
+        capHalf = ch,
+        capRadius = cr,
+        pressProgress = lp,
+        isDark = isDark,
+      )?.asComposeRenderEffect()
+      cache.w = wi; cache.h = hi
+      cache.cx = cxi; cache.cy = cyi
+      cache.ch = chi; cache.cr = cri
+      cache.press = pi; cache.dark = isDark
+      cache.effect = built
+    }
+    renderEffect = cache.effect
   }
-  renderEffect = AndroidLiuliRenderEffectFactory.buildCheckboxCapEffect(
-    widthPx = size.width,
-    heightPx = size.height,
-    capCenterX = capCenterX(),
-    capCenterY = capCenterY(),
-    capHalf = ch,
-    capRadius = capRadius(),
-    pressProgress = pressProgress(),
-    isDark = isDark,
-  )?.asComposeRenderEffect()
 }
 
 actual fun Modifier.liuliSweepEffect(

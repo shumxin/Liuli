@@ -20,15 +20,29 @@ class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    val initialBenchmarkCase = intent?.getStringExtra("benchmark_case")
+    val initialDarkTheme = intent?.let {
+      if (it.hasExtra("benchmark_dark")) it.getBooleanExtra("benchmark_dark", true) else null
+    }
     setContent {
-      AndroidLiuliCatalogRoot()
+      AndroidLiuliCatalogRoot(
+        initialBenchmarkCase = initialBenchmarkCase,
+        initialDarkTheme = initialDarkTheme,
+      )
     }
   }
 }
 
 @Composable
-private fun AndroidLiuliCatalogRoot() {
-  var controlsState by remember { mutableStateOf(ControlsUiState()) }
+private fun AndroidLiuliCatalogRoot(
+  initialBenchmarkCase: String? = null,
+  initialDarkTheme: Boolean? = null,
+) {
+  var controlsState by remember {
+    mutableStateOf(
+      if (initialDarkTheme != null) ControlsUiState(darkTheme = initialDarkTheme) else ControlsUiState()
+    )
+  }
   var showMaterial3Demo by remember { mutableStateOf(false) }
   val view = LocalView.current
 
@@ -60,5 +74,6 @@ private fun AndroidLiuliCatalogRoot() {
     onControlsStateChange = { controlsState = it },
     onDarkThemeChanged = ::syncSystemBars,
     onOpenMaterial3Demo = { showMaterial3Demo = true },
+    initialBenchmarkCase = initialBenchmarkCase,
   )
 }

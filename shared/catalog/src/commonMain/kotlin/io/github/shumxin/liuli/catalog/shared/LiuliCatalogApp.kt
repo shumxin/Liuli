@@ -73,12 +73,30 @@ fun LiuliCatalogApp(
   onControlsStateChange: ((ControlsUiState) -> Unit)? = null,
   onDarkThemeChanged: (Boolean) -> Unit = {},
   onOpenMaterial3Demo: (() -> Unit)? = null,
+  initialBenchmarkCase: String? = null,
 ) {
   var internalControls by remember { mutableStateOf(ControlsUiState()) }
   val activeControls = controlsState ?: internalControls
   val updateControls: (ControlsUiState) -> Unit = { next ->
     internalControls = next
     onControlsStateChange?.invoke(next)
+  }
+
+  var activeBenchmarkCase by remember(initialBenchmarkCase) { mutableStateOf(initialBenchmarkCase) }
+  if (activeBenchmarkCase != null) {
+    SideEffect {
+      onDarkThemeChanged(activeControls.darkTheme)
+    }
+    LiuliPlatformBackHandler(enabled = true) {
+      activeBenchmarkCase = null
+    }
+    LiuliBenchmarkRoute(
+      initialCaseId = activeBenchmarkCase,
+      controlsState = activeControls,
+      onControlsStateChange = updateControls,
+      onBack = { activeBenchmarkCase = null },
+    )
+    return
   }
 
   var selectedTab by remember { mutableStateOf(CatalogNavKey.Components) }
@@ -298,6 +316,7 @@ fun LiuliCatalogApp(
           uiState = activeControls,
           onUiStateChange = updateControls,
           listState = controlsListState,
+          onOpenBenchmarkLab = { activeBenchmarkCase = LiuliBenchmarkCase.GlassMatrix.id },
         )
       }
     }
