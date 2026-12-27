@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android-test-and-build:
+    name: Android Unit Tests & Catalog Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Run shared & Android unit tests
+        run: ./gradlew testDebugUnitTest --stacktrace
+
+      - name: Assemble Android Catalog (Debug & Release)
+        run: ./gradlew :android:app-catalog:assembleDebug :android:app-catalog:assembleRelease --stacktrace
+
+      - name: Upload Catalog Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: liuli-catalog-release-apk
+          path: android/app-catalog/build/outputs/apk/release/*.apk
+          retention-days: 14
+
+  repo-hygiene:
+    name: License, Notice & Spec Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify required legal and spec files
+        run: |
+          test -f LICENSE
+          test -f NOTICE
+          test -f third-party/shapes/LICENSE
+          python3 -c '
+          import glob, json, sys
+          files = sorted(glob.glob("spec/**/*.json", recursive=True))
+          assert files, "No spec JSON files found"
+          for p in files:
+              with open(p, encoding="utf-8") as f:
+                  json.load(f)
+              print(f"OK: {p}")
+          '

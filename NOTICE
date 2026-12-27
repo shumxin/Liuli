@@ -73,7 +73,8 @@ THIRD-PARTY NOTICES AND ATTRIBUTIONS
 5. Kyant0/Shapes
    https://github.com/Kyant0/Shapes
    Copyright (C) 2026 Kyant
-   Licensed under the Apache License, Version 2.0.
+   Licensed under the Apache License, Version 2.0
+   (see third-party/shapes/LICENSE and third-party/shapes/README.md).
 
    Vendored from `io.github.kyant0:shapes:1.2.1` (`commonMain` sources) into
    `third-party/shapes` and adapted for this repository's Compose Multiplatform

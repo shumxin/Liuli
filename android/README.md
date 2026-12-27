@@ -15,9 +15,9 @@ Open the **repository root** (`Liuli/`) in Android Studio.
       └── :android:adapter:material3 ──> :shared:core:designsystem + androidx.compose.material3
 ```
 
-- **`:shared:core:backdrop` (`androidMain`)**: Zero-copy HWUI `android.graphics.RenderNode` backdrop recording (API 29+) with reference-counted idle de-isolation, cross-window `ViewTreeObserver` tracking, and structural cyclic self-sampling guard.
+- **`:shared:core:backdrop` (`androidMain`)**: Zero-copy HWUI `android.graphics.RenderNode` backdrop recording (API 29+) with GPU compositing layer caching, shared downsampled blurred backdrop layers, static display-list caching (`staticContentKey`), reference-counted idle de-isolation, cross-window `ViewTreeObserver` tracking, and structural cyclic self-sampling guard.
 - **`:shared:core:optics` (`androidMain`)**:
-  - **API 33+ (`FullAgsl`)**: Zero-copy `RenderNode` + hardware blur (with hybrid Fast Kawase AGSL expansion for radii `> 42 px`) + single-pass fused AGSL (`LiuliShaders.LIULI_SURFACE_AGSL`), standalone 3D tinted glass, and lens/badge/checkbox/sweep shaders.
+  - **API 33+ (`FullAgsl`)**: Compositing-layer `RenderNode` batching (avoiding TBDR main-framebuffer splits) + native Skia hardware blur (`RenderEffect.createBlurEffect`) + single-pass fused AGSL (`LiuliShaders.LIULI_SURFACE_AGSL`), standalone 3D tinted glass, and cached lens/badge/checkbox/sweep shaders.
   - **API 31–32 (`BlurFallback`)**: Hardware `RenderEffect.createBlurEffect` + adaptive specular rim & shadow.
   - **API 26–30 / ReduceTransparency (`ScrimFallback`)**: 4-layer lightweight glass fallback.
 - **`:android:adapter:material3`** *(optional)*: Zero-lock-in Material 3 bridge (`ColorScheme.toLiuliColorScheme()`, `LiuliMaterialTheme`, `LiuliMaterialSurface`, `LiuliMaterialIconButton`, `LiuliMaterialFab`, `LiuliMaterialScaffold`) keeping `:shared:core:*` 100% free of Material 3 dependencies.
