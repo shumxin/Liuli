@@ -10,9 +10,18 @@
 
 **Liuli (`io.github.shumxin.liuli`)** is a cross-platform **Liquid Glass** optical design system and component library built with **Kotlin Multiplatform Compose** — sharing 100% of UI components, spring physics, and AGSL/SkSL shaders across **Android** and **HarmonyOS**, with a native **iOS** SwiftUI/Metal target planned on the same design spec ([`spec/`](spec/README.md)).
 
-> **Showcase Media**
->
-> _Drop your recorded 60fps demo `.mp4` (via GitHub attachment URL) or dark/light Hero image here before publishing your first release._
+> Design language, optical shaders, and interaction physics are inspired by and ported from [**bilalgursen/liquid-glass**](https://github.com/bilalgursen/liquid-glass) — rebuilt natively in KMP Compose (AGSL/SkSL) for Android & HarmonyOS.
+
+<p align="center">
+  <a href="https://github.com/shumxin/Liuli/releases/download/v0.1.0/liuli-showcase-1080p.mp4">
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/showcase-still.png">
+      <img src="docs/media/showcase.webp" width="100%" alt="Liuli Liquid Glass showcase: LiuliNavBar, LiuliButton, LiuliTabs, LiuliSwitch, LiuliDialog, LiuliCarousel, and LiuliSweep running at 60fps.">
+    </picture>
+  </a>
+  <br>
+  <sub>Android &amp; HarmonyOS · 1080p real-device showcase · <a href="https://github.com/shumxin/Liuli/releases/download/v0.1.0/liuli-showcase-1080p.mp4">Watch full 44s 60fps MP4 ↗</a></sub>
+</p>
 
 ---
 

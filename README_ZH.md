@@ -10,9 +10,18 @@
 
 **Liuli（`io.github.shumxin.liuli`）** 是一套跨平台 **Liquid Glass（液态玻璃）** 光学设计系统与组件库，基于 **Kotlin Multiplatform Compose** 构建——在 **Android** 与 **HarmonyOS** 之间 100% 共享 UI 组件、阻尼弹簧物理与 AGSL/SkSL 着色器，并基于同一份设计规范（[`spec/`](spec/README.md)）规划原生 **iOS** SwiftUI/Metal 实现。
 
-> **效果演示**
->
-> _发布首个 Release 前，可在此嵌入录制的 60fps 真机宣传 `.mp4`（通过 GitHub 附件链接原位播放）及深浅双色 Hero 拼图。_
+> 光学着色器管线、弹簧物理与核心交互深度致敬并移植自 [**bilalgursen/liquid-glass**](https://github.com/bilalgursen/liquid-glass)，基于 KMP Compose（AGSL / SkSL）面向 Android 与 HarmonyOS 原生重构。
+
+<p align="center">
+  <a href="https://github.com/shumxin/Liuli/releases/download/v0.1.0/liuli-showcase-1080p.mp4">
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/showcase-still.png">
+      <img src="docs/media/showcase.webp" width="100%" alt="Liuli 液态玻璃组件实机演示：LiuliNavBar、LiuliButton、LiuliTabs、LiuliSwitch、LiuliDialog、LiuliCarousel 与 LiuliSweep 60fps 效果。">
+    </picture>
+  </a>
+  <br>
+  <sub>Android &amp; HarmonyOS · 1080p 真机实录演示 · <a href="https://github.com/shumxin/Liuli/releases/download/v0.1.0/liuli-showcase-1080p.mp4">观看完整 44 秒 60fps MP4 ↗</a></sub>
+</p>
 
 ---
 
