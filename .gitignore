@@ -56,6 +56,9 @@ harmony/entry/src/main/cpp/include/lib*_api.h
 *.hsp
 *.app
 
+# Local promo video workspace & renders
+promo-video/
+
 # macOS / OS metadata
 .DS_Store
 **/.DS_Store

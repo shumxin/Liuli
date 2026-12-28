@@ -51,6 +51,7 @@ import io.github.shumxin.liuli.feature.components.LiuliPlaygroundOptionRow
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenPreviewCornerRadius
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenStage
 import io.github.shumxin.liuli.feature.components.LiuliStageBackdrop
+import io.github.shumxin.liuli.feature.components.liuliPromoAnchor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -166,7 +167,9 @@ internal fun sweepCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
           material = LiuliButtonMaterial.Tinted,
           accentColor = if (paid) Color(0xFF30D158) else if (colors.isDark) Color.White else Color(0xFF171717),
           contentColor = if (paid) Color(0xFF0A0A0A) else if (colors.isDark) Color(0xFF171717) else Color.White,
-          modifier = Modifier.onGloballyPositioned { payBtnBounds = it.boundsInRoot() },
+          modifier = Modifier
+            .liuliPromoAnchor("sweep_pay_btn")
+            .onGloballyPositioned { payBtnBounds = it.boundsInRoot() },
           onAction = {
             delay(550L)
             val (origin, originSize) = screenSweep.originFromRootRect(payBtnBounds, density)
@@ -226,7 +229,9 @@ internal fun sweepCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
             text = if (turned) "Play it back" else "Play",
             material = LiuliButtonMaterial.Clear,
             size = LiuliButtonSize.Lg,
-            modifier = Modifier.onGloballyPositioned { playBtnBounds = it.boundsInRoot() },
+            modifier = Modifier
+              .liuliPromoAnchor("sweep_play_btn")
+              .onGloballyPositioned { playBtnBounds = it.boundsInRoot() },
             onClick = {
               val (origin, originSize) = screenSweep.originFromRootRect(playBtnBounds, density)
               scope.launch {

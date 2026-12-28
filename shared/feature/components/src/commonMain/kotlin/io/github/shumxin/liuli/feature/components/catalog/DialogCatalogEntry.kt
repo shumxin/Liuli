@@ -36,6 +36,7 @@ import io.github.shumxin.liuli.feature.components.LiuliHeroStageCard
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenPreviewCornerRadius
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenStage
 import io.github.shumxin.liuli.feature.components.LiuliStageBackdrop
+import io.github.shumxin.liuli.feature.components.liuliPromoAnchor
 import io.github.shumxin.liuli.feature.icons.CatalogIcon
 import io.github.shumxin.liuli.feature.icons.CatalogIcons
 import kotlinx.coroutines.delay
@@ -113,6 +114,7 @@ internal fun dialogCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
     ) {
       LiuliButton(
         text = "✎  $boardName",
+        modifier = Modifier.liuliPromoAnchor("dialog_hero_btn"),
         material = LiuliButtonMaterial.Clear,
         size = LiuliButtonSize.Lg,
         onClick = { renameOpen = true },

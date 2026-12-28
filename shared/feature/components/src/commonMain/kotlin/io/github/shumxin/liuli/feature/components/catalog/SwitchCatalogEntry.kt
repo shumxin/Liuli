@@ -37,6 +37,7 @@ import io.github.shumxin.liuli.feature.components.LiuliPlaygroundSwitchRow
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenPreviewCornerRadius
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenStage
 import io.github.shumxin.liuli.feature.components.LiuliStageBackdrop
+import io.github.shumxin.liuli.feature.components.liuliPromoAnchor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -120,6 +121,7 @@ private fun SwitchDetailShowcase() {
     LiuliSwitch(
       checked = checked,
       onCheckedChange = { checked = it },
+      modifier = Modifier.liuliPromoAnchor("switch_hero"),
       label = "Notifications",
       description = "Banners and sounds",
       size = switchSize,

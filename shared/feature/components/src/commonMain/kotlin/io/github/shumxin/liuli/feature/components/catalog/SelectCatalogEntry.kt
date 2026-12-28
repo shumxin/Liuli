@@ -26,6 +26,7 @@ import io.github.shumxin.liuli.feature.components.LiuliPlaygroundSwitchRow
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenPreviewCornerRadius
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenStage
 import io.github.shumxin.liuli.feature.components.LiuliStageBackdrop
+import io.github.shumxin.liuli.feature.components.liuliPromoAnchor
 
 internal fun selectCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
   id = "select",
@@ -105,6 +106,7 @@ private fun SelectDetailShowcase() {
     LiuliSelect(
       label = "Delivery",
       placeholder = "Choose a speed",
+      modifier = Modifier.liuliPromoAnchor("select_hero"),
       options = deliveryOptions,
       value = speed,
       onValueChange = { speed = it },

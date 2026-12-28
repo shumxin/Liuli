@@ -53,6 +53,7 @@ import io.github.shumxin.liuli.feature.components.LiuliPlaygroundSwitchRow
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenPreviewCornerRadius
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenStage
 import io.github.shumxin.liuli.feature.components.LiuliStageBackdrop
+import io.github.shumxin.liuli.feature.components.liuliPromoAnchor
 
 internal fun tabsCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
   id = "tabs",
@@ -207,11 +208,11 @@ private fun TabsDetailShowcase() {
         highlightColor = activeHighlight,
         selectedContentColor = activeSelectedInk,
         equalWidth = equalWidth && orientation == LiuliTabsOrientation.Horizontal,
-        modifier = if (equalWidth && orientation == LiuliTabsOrientation.Horizontal) {
+        modifier = (if (equalWidth && orientation == LiuliTabsOrientation.Horizontal) {
           Modifier.fillMaxWidth()
         } else {
           Modifier
-        },
+        }).liuliPromoAnchor("tabs_hero"),
       )
     }
   }

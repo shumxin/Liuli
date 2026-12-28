@@ -51,6 +51,7 @@ import io.github.shumxin.liuli.feature.components.LiuliHeroStageCard
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenPreviewCornerRadius
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenStage
 import io.github.shumxin.liuli.feature.components.LiuliStageBackdrop
+import io.github.shumxin.liuli.feature.components.liuliPromoAnchor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -154,6 +155,7 @@ internal fun toastCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
         horizontalAlignment = Alignment.CenterHorizontally,
       ) {
         LiuliToaster(
+          modifier = Modifier.liuliPromoAnchor("toast_pile"),
           hostState = heroToaster,
           title = "Notifications",
           side = LiuliToastSide.Top,
@@ -161,6 +163,7 @@ internal fun toastCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
           LiuliButton(
             text = "Notify",
+            modifier = Modifier.liuliPromoAnchor("toast_notify_btn"),
             material = LiuliButtonMaterial.Clear,
             size = LiuliButtonSize.Md,
             iconPosition = LiuliIconPosition.Start,

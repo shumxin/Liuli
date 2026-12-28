@@ -39,6 +39,7 @@ import io.github.shumxin.liuli.feature.components.LiuliPlaygroundSwitchRow
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenPreviewCornerRadius
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenStage
 import io.github.shumxin.liuli.feature.components.LiuliStageBackdrop
+import io.github.shumxin.liuli.feature.components.liuliPromoAnchor
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -127,6 +128,7 @@ private fun SliderDetailShowcase() {
     LiuliSlider(
       value = brightness,
       onValueChange = { brightness = it },
+      modifier = Modifier.liuliPromoAnchor("slider_hero"),
       valueRange = 0f..100f,
       step = 1f,
       steps = if (showTickMarks) 3 else 0,

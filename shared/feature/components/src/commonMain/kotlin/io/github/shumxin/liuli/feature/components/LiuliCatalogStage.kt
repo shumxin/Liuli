@@ -257,6 +257,7 @@ internal fun LiuliHeroStageCard(
           }
           Box(
             modifier = Modifier
+              .liuliPromoAnchor("stage_backdrop_${option.label}")
               .clip(ContinuousRoundedCornerShape.Capsule)
               .background(pillBg)
               .clickable(
@@ -290,7 +291,11 @@ internal fun LiuliHeroStageCard(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        Box(contentAlignment = Alignment.Center, content = content)
+        Box(
+          modifier = Modifier.liuliPromoAnchor("hero_stage_content"),
+          contentAlignment = Alignment.Center,
+          content = content,
+        )
         if (caption != null) {
           BasicText(
             text = caption,

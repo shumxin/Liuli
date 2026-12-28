@@ -45,6 +45,7 @@ import io.github.shumxin.liuli.core.optics.liuliShaderCompileFailed
 import io.github.shumxin.liuli.feature.components.ComponentDetailRoute
 import io.github.shumxin.liuli.feature.components.ComponentsRoute
 import io.github.shumxin.liuli.feature.components.findLiuliComponentHeader
+import io.github.shumxin.liuli.feature.components.liuliPromoAnchor
 import io.github.shumxin.liuli.feature.controls.ControlsRoute
 import io.github.shumxin.liuli.feature.controls.ControlsUiState
 import io.github.shumxin.liuli.feature.gallery.GalleryRoute
@@ -74,6 +75,8 @@ fun LiuliCatalogApp(
   onDarkThemeChanged: (Boolean) -> Unit = {},
   onOpenMaterial3Demo: (() -> Unit)? = null,
   initialBenchmarkCase: String? = null,
+  initialComponentId: String? = null,
+  initialTab: String? = null,
 ) {
   var internalControls by remember { mutableStateOf(ControlsUiState()) }
   val activeControls = controlsState ?: internalControls
@@ -99,8 +102,15 @@ fun LiuliCatalogApp(
     return
   }
 
-  var selectedTab by remember { mutableStateOf(CatalogNavKey.Components) }
-  var selectedComponentId by remember { mutableStateOf<String?>(null) }
+  val resolvedInitialTab = remember(initialTab) {
+    when (initialTab?.lowercase()) {
+      "gallery" -> CatalogNavKey.Gallery
+      "controls" -> CatalogNavKey.Controls
+      else -> CatalogNavKey.Components
+    }
+  }
+  var selectedTab by remember(resolvedInitialTab) { mutableStateOf(resolvedInitialTab) }
+  var selectedComponentId by remember(initialComponentId) { mutableStateOf(initialComponentId) }
 
   val componentsListState = rememberLazyListState()
   val galleryListState = rememberLazyListState()
@@ -227,6 +237,7 @@ fun LiuliCatalogApp(
       },
       bottomBar = {
         LiuliNavBar(
+          modifier = Modifier.liuliPromoAnchor("nav_bar"),
           items = navItems,
           selectedKey = selectedTab,
           onSelect = { key ->

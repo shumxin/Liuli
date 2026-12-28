@@ -40,6 +40,7 @@ import io.github.shumxin.liuli.feature.components.LiuliPlaygroundSwitchRow
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenPreviewCornerRadius
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenStage
 import io.github.shumxin.liuli.feature.components.LiuliStageBackdrop
+import io.github.shumxin.liuli.feature.components.liuliPromoAnchor
 import kotlinx.coroutines.delay
 
 internal fun actionButtonCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
@@ -119,6 +120,7 @@ private fun ActionButtonDetailContent(
     ) {
       LiuliActionButton(
         text = "Deploy to production",
+        modifier = Modifier.liuliPromoAnchor("action_button_hero"),
         pendingLabel = "Deploying",
         successLabel = "Deployed",
         errorLabel = "Failed, retry",

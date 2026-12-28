@@ -33,6 +33,7 @@ import io.github.shumxin.liuli.feature.components.LiuliPlaygroundSwitchRow
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenPreviewCornerRadius
 import io.github.shumxin.liuli.feature.components.LiuliSpecimenStage
 import io.github.shumxin.liuli.feature.components.LiuliStageBackdrop
+import io.github.shumxin.liuli.feature.components.liuliPromoAnchor
 
 private data class CarouselSlideData(
   val title: String,
@@ -120,6 +121,7 @@ internal fun carouselCatalogSpec(): LiuliComponentSpec = LiuliComponentSpec(
       contentPadding = PaddingValues(vertical = 16.dp),
     ) {
       LiuliCarousel(
+        modifier = Modifier.liuliPromoAnchor("carousel_hero"),
         pageCount = CarouselSlides.size,
         initialPage = 1,
         slideHeight = 132.dp,
