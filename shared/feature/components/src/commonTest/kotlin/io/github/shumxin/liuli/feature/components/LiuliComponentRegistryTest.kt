@@ -17,6 +17,7 @@ class LiuliComponentRegistryTest {
       "button",
       "action-button",
       "tabs",
+      "nav-bar",
       "badge",
       "slide-to-confirm",
       "card",
